@@ -3,7 +3,7 @@ import * as T from 'three'
 import { rng } from '../common/net'
 import { moods } from './biomes'
 import { Clay, clayMaterial, solid, type Finish } from './clay'
-import { cell, type Level } from './ground'
+import { cell, chasmHalf, type Level } from './ground'
 import { shaft } from './giants'
 import type { Glow } from './surface'
 
@@ -385,12 +385,52 @@ export function indoor(lv: Level): Indoor {
     c.box(mood.wall, a.x, 5.1, a.z + cell / 2, 3.8, 1.5, 0.5, s)
   }
   const joins = new Set<string>()
+  // Emergency tape and depth lights stay visible with the breaker off. They
+  // share the room mesh, so even a long shaft costs no extra lights or draws.
+  function chasm(n: number) {
+    const a = lv.rooms[n],
+      c = walls[n],
+      f = decor[n],
+      width = cell / 2 - chasmHalf,
+      amber = { glow: 0.65 },
+      red = { glow: 1.5 }
+    c.box(0x010203, a.x, -24, a.z, 2 * chasmHalf, 0.2, cell, { bevel: 0 })
+    for (const side of [-1, 1]) {
+      const x = a.x + side * chasmHalf
+      c.box(mood.floor, x + (side * width) / 2, -0.12, a.z, width, 0.24, cell, { ...s, bevel: 0 })
+      c.box(0x101821, x + side * 0.15, -12, a.z, 0.3, 24, cell, { bevel: 0 })
+      c.box(0x101821, a.x, -12, a.z + side * (cell / 2 - 0.12), 2 * chasmHalf, 24, 0.25)
+      f.box(0x191f24, x + side * 0.24, 0.01, a.z, 0.48, 0.02, cell)
+      for (let j = 0; j < 20; j++)
+        f.box(0xffb332, x + side * 0.24, 0.024, a.z - 5.7 + j * 0.6, 0.42, 0.012, 0.21, {
+          ...amber,
+          rot: [0, side * 0.55, 0],
+        })
+      // Paired runway chevrons, pointed across the gap from each platform.
+      for (const dz of [-1, 1]) {
+        for (const k of [1, 1.55])
+          f.box(0xffd364, x + side * k, 0.014, a.z + dz * 0.32, 0.13, 0.02, 0.8, {
+            ...amber,
+            rot: [0, side * dz * 0.62, 0],
+          })
+        const z = a.z + dz * 1.6
+        f.tube(0x545e68, x - side * 0.1, -11, z, 0.14, 21.6, 0.14, { ...steel, sides: 6 })
+        f.box(0xff4c21, x - side * 0.04, -0.11, z, 0.09, 0.09, 1.1, red)
+        for (let j = 0; j < 6; j++) {
+          const y = -1.6 - j * 3.1
+          f.box(0x303842, x - side * 0.09, y, z, 0.2, 0.27, 0.56, steel)
+          f.box(0xff361d, x - side * 0.2, y, z, 0.06, 0.11, 0.33, { glow: 1.4 * 0.62 ** j })
+        }
+      }
+    }
+  }
   lv.rooms.forEach((a, n) => {
     const c = walls[n],
       f = decor[n],
       h = cell / 2
     if (a.type === 'stairs') return stairs(n)
-    c.box(mood.floor, a.x, -0.1, a.z, cell, 0.2, cell, { ...s, rough: 0.85, bevel: 0 })
+    if (lv.ground.chasms.includes(a)) chasm(n)
+    else c.box(mood.floor, a.x, -0.1, a.z, cell, 0.2, cell, { ...s, rough: 0.85, bevel: 0 })
     // Ceiling beams, pipes, cables and rubble.
     if (organic) {
       for (let k = -2; k <= 2; k++)
@@ -434,7 +474,7 @@ export function indoor(lv: Level): Indoor {
           u = (r() - 0.5) * 9.6,
           x = a.x + (k < 2 ? (k ? 5.5 : -5.5) : u),
           z = a.z + (k < 2 ? u : k === 2 ? 5.5 : -5.5)
-        if (lv.ground.hit(x, a.y, z, 0.25, 1, 0.1) === undefined)
+        if (!lv.ground.chasmAt(x, z, 0.25) && !lv.ground.hit(x, a.y, z, 0.25, 1, 0.1))
           f.gem(b === 'violet' ? 0x719889 : 0xd8f2fb, x, 0.3, z, 0.34, 1 + r(), 0.34, {
             glow: b === 'violet' ? 0.9 : 0.05,
             rough: 0.12,
@@ -445,7 +485,7 @@ export function indoor(lv: Level): Indoor {
       const x = a.x + (r() - 0.5) * 10.4,
         z = a.z + (r() - 0.5) * 10.4,
         k = 0.08 + r() * 0.2
-      if (!lv.ground.hit(x, a.y, z, 0.2, 1, 0.1))
+      if (!lv.ground.chasmAt(x, z, 0.5) && !lv.ground.hit(x, a.y, z, 0.2, 1, 0.1))
         f.gem([mood.wall, mood.trim, 0x4b5160][i % 3], x, k * 0.25, z, k, k * 0.7, k, {
           rough: 0.95,
           rot: [i, i * 2, 0],

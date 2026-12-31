@@ -12,7 +12,7 @@ import {
   weapons,
   maxHp,
 } from './data'
-import { deck, frontOf, inShip, isInside, type V } from './ground'
+import { chasmHalf, deck, frontOf, inShip, isInside, type V } from './ground'
 import { forward, type Ship } from './space'
 import { inward, mounts } from './raid'
 import { bit, eyeOf, Lock, type Input } from './walk'
@@ -34,6 +34,7 @@ export type Brain = {
   z?: number
   dig?: number // cache it is walking to
   errand?: V // somewhere to be instead of next to the player
+  leap?: number // committed x direction until clear of a shaft
 }
 const flat = (a: V, b: V) => Math.hypot(a.x - b.x, a.z - b.z)
 const bay = [
@@ -160,6 +161,24 @@ function gun(s: Sim, c: Mate, dt: number, out: Input): Input {
   return out
 }
 export function drive(s: Sim, c: Mate, dt: number): Input {
+  const out = plan(s, c, dt),
+    b = c.body,
+    m = c.brain!,
+    gap = s.level.ground.chasmAt(b.x, b.z, 0.6)
+  if (!gap || b.lock !== Lock.free || b.ground) m.leap = undefined
+  if (!gap || b.lock !== Lock.free) return out
+  // Cross square to the lip even if a fight or a new destination turns the bot.
+  const dx = gap.x - b.x,
+    ahead = Math.cos(out.yaw) * out.mx - Math.sin(out.yaw) * out.mz
+  if (b.ground && dx * ahead > 0.05) {
+    if (b.slow || b.tired || b.stamina < 0.15) return { ...out, mx: 0, mz: 0, bits: 0 }
+    if (Math.abs(dx) < chasmHalf + 0.1 && !b.jump) m.leap = Math.sign(dx)
+  }
+  if (!m.leap) return out
+  return { mx: 0, mz: 1, yaw: (-m.leap * Math.PI) / 2, pitch: 0, bits: bit.run | (b.ground ? bit.jump : 0) }
+}
+
+function plan(s: Sim, c: Mate, dt: number): Input {
   const b = c.body,
     m = c.brain!,
     out: Input = { mx: 0, mz: 0, yaw: b.yaw, pitch: b.pitch * 0.9, bits: 0 }
@@ -252,13 +271,6 @@ export function drive(s: Sim, c: Mate, dt: number): Input {
       return out
     }
   }
-  if (s.phase !== 'ground' && s.phase !== 'launch') {
-    if (s.phase === 'space' && !s.raid && inShip(b)) return downtime(s, c, out, go, face)
-    const [x, z] = bay[m.seed % bay.length]
-    if (go({ x, y: b.y, z }, 0.5)) face({ x: 0, y: b.y + 1.5, z: -8 }, 3)
-    out.bits &= ~(bit.jump | bit.run)
-    return out
-  }
   const leader = s.humans
       .filter((h) => h.body.lock !== Lock.dead)
       .sort((p, q) => flat(p.body, b) - flat(q.body, b))[0],
@@ -315,6 +327,14 @@ export function drive(s: Sim, c: Mate, dt: number): Input {
       face({ ...fallen.body, y: fallen.body.y + 0.4 })
       out.bits |= bit.use
     }
+    return out
+  }
+  // A pilot who crawled aboard before launch can still be revived during travel.
+  if (s.phase !== 'ground' && s.phase !== 'launch') {
+    if (s.phase === 'space' && !s.raid && inShip(b)) return downtime(s, c, out, go, face)
+    const [x, z] = bay[m.seed % bay.length]
+    if (go({ x, y: b.y, z }, 0.5)) face({ x: 0, y: b.y + 1.5, z: -8 }, 3)
+    out.bits &= ~(bit.jump | bit.run)
     return out
   }
   // Out from under a giant's foot.
@@ -440,6 +460,7 @@ export function drive(s: Sim, c: Mate, dt: number): Input {
   const catchUp = (to: V) => {
     // Lost for too long: rejoin out of sight instead of standing in a corner.
     if ((m.lost ?? 0) < 5 && m.stuck < 4) return
+    if (s.level.ground.chasmAt(to.x, to.z, 0.5)) return
     m.lost = m.stuck = 0
     Object.assign(b, { x: to.x, y: to.y + 0.1, z: to.z, vx: 0, vy: 0, vz: 0 })
   }

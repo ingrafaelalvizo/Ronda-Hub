@@ -22,6 +22,7 @@ import type { Player } from '../../packages/game-sdk'
 import { quickMessages } from '../../packages/contracts'
 import { games, getGame } from '../../packages/contracts/catalog'
 import { session, type Hub } from './network'
+import { supportsSolo } from './solo-protocol'
 import { earned, Guide, roomLabels, roomSettings } from './goals/guide'
 import { available } from '../../games/pulso/bench/choices'
 import { Avatar, Icon, Faces, Modal, copy } from './ui'
@@ -506,6 +507,11 @@ function Options({ ui }: { ui: UI }) {
   const [max, capacity] = useState(Math.min(current?.max ?? game.max, game.limits(options)[1]))
   const [min, limit] = game.limits(options)
   const start = !propose && (setup || limit === 1) && size >= min
+  const localGame =
+    setup && start && !party && (!current || ui.local) && supportsSolo(game.id) ? game.id : undefined
+  const [local, setLocal] = useState(
+    () => ui.local || !me.registered || ['galaxykeepers', 'distrito', 'fifth-line'].includes(game.id),
+  )
   const seats = setup || propose ? limit : max
   const canFit = seats >= size
   const settings = roomSettings(game, options)
@@ -517,6 +523,15 @@ function Options({ ui }: { ui: UI }) {
       </div>
       <Guide ui={ui} game={game.id} options={options} />
       <div className="setupFields">
+        {localGame && !ui.local && (
+          <label>
+            Connection
+            <select value={local ? 'local' : 'online'} onChange={(e) => setLocal(e.target.value === 'local')}>
+              <option value="local">This device · solo</option>
+              <option value="online">Online room</option>
+            </select>
+          </label>
+        )}
         {settings.map((s) => (
           <label key={s.key}>
             {s.label}
@@ -563,6 +578,11 @@ function Options({ ui }: { ui: UI }) {
           </>
         )}
       </div>
+      {localGame && local && (
+        <small>
+          Play without network delay. Saves stay in this browser. Leaving or reloading ends the round.
+        </small>
+      )}
       {!canFit ? (
         <small>Choose a mode with space for all {size} players.</small>
       ) : (
@@ -585,14 +605,15 @@ function Options({ ui }: { ui: UI }) {
       )}
       <button
         className="primary setupPlay"
-        disabled={!canFit}
+        disabled={!canFit || (ui.local && !localGame)}
         onClick={() => {
           const values = {
             options,
             privacy: limit === 1 ? ('private' as const) : privacy,
             max: current ? max : seats,
           }
-          if (propose) send({ type: 'propose', game: game.id, options })
+          if (localGame && local) ui.startSolo(localGame, options)
+          else if (propose) send({ type: 'propose', game: game.id, options })
           else if (current) {
             send({ type: 'options', ...values })
             if (setup && start) send({ type: 'start' })
@@ -723,7 +744,9 @@ function Profile({ ui }: { ui: UI }) {
           </div>
         ))}
       {!me.registered && ui.state.temporary ? (
-        <small>Guest play is temporary here. A server restart can end your room and reset local progress.</small>
+        <small>
+          Guest play is temporary here. A server restart can end your room and reset local progress.
+        </small>
       ) : !me.registered ? (
         <>
           <small>
@@ -1127,18 +1150,24 @@ export function Panels({ ui }: { ui: UI }) {
               ? 'The game continues while this menu is open.'
               : 'Set up your party before starting.'}
           </p>
-          <button className="soft" onClick={() => open('members')}>
-            <Users />
-            Players in room
-          </button>
-          <button className="soft" onClick={() => open('party')}>
-            <Gamepad2 />
-            Your party
-          </button>
-          <button className="soft" onClick={() => open('friends')}>
-            <UserPlus />
-            Friends
-          </button>
+          {ui.local ? (
+            <small>Running on this device. Return home to start an online room.</small>
+          ) : (
+            <>
+              <button className="soft" onClick={() => open('members')}>
+                <Users />
+                Players in room
+              </button>
+              <button className="soft" onClick={() => open('party')}>
+                <Gamepad2 />
+                Your party
+              </button>
+              <button className="soft" onClick={() => open('friends')}>
+                <UserPlus />
+                Friends
+              </button>
+            </>
+          )}
           <button className="soft" onClick={() => open('settings')}>
             <Settings />
             Settings

@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { HubState, ClientMessage, Room } from '../../packages/contracts'
+import type { GameOptions, Player } from '../../packages/game-sdk'
+import type { SoloGame, SoloRequest, SoloReply } from './solo-protocol'
+
+type Session = { base: HubState; room: Room; snapshot?: unknown }
+const now = () => Date.now()
+
+export function useSolo(
+  online: HubState | undefined,
+  notify: (text: string) => void,
+  events: Set<(data: unknown) => void>,
+) {
+  const [session, setSession] = useState<Session>()
+  const active = useRef<Worker | null>(null)
+  const post = useCallback((request: SoloRequest) => active.current?.postMessage(request), [])
+  const action = useCallback((data: unknown) => post({ type: 'action', data }), [post])
+  const send = useCallback(
+    (message: ClientMessage) => {
+      if (message.type !== 'leave') return
+      if (active.current) post({ type: 'leave' })
+      else setSession(undefined)
+    },
+    [post],
+  )
+  useEffect(() => () => active.current?.terminate(), [])
+
+  function startSolo(game: SoloGame, options: GameOptions) {
+    const base = session?.base ?? online
+    if (!base || base.room || base.party || active.current) return
+    const { id, name, avatar, handle } = base.me
+    const player: Player = { id, name, avatar, handle }
+    const matchId = 'solo-' + Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+    const key = 'ronda-solo/' + id + '/' + game
+    const room: Room = {
+      id: matchId,
+      matchId,
+      game,
+      options,
+      leader: id,
+      phase: 'playing',
+      privacy: 'private',
+      members: [{ ...player, online: true, ready: true, waiting: false }],
+      code: '',
+      max: 1,
+      requests: [],
+      expires: 0,
+      startedAt: Date.now(),
+    }
+    let save: unknown
+    try {
+      save = JSON.parse(localStorage.getItem(key) ?? 'null') ?? undefined
+    } catch {
+      notify('Could not load the solo save on this device.')
+    }
+    let worker: Worker
+    try {
+      worker = new Worker(new URL('./solo.worker.ts', import.meta.url), { type: 'module' })
+    } catch {
+      notify('Local play is unavailable here. Select Online room to play.')
+      return
+    }
+    active.current = worker
+    setSession({ base, room })
+    function close(failed: boolean) {
+      worker.terminate()
+      if (active.current !== worker) return
+      active.current = null
+      setSession(undefined)
+      if (failed) notify('Local game stopped. Try Online room in game setup.')
+    }
+    worker.onerror = () => close(true)
+    worker.onmessage = ({ data: m }: MessageEvent<SoloReply>) => {
+      if (active.current !== worker) return
+      switch (m.type) {
+        case 'view':
+          setSession({ base, room, snapshot: JSON.parse(m.json) })
+          post({ type: 'received' })
+          break
+        case 'event':
+          events.forEach((f) => f(m.data))
+          break
+        case 'save':
+          try {
+            localStorage.setItem(key, JSON.stringify(m.data))
+          } catch {
+            notify('Could not save progress on this device.')
+          }
+          break
+        case 'finish':
+          worker.terminate()
+          active.current = null
+          setSession({ base, room: { ...room, phase: 'finished', results: m.scores } })
+          break
+        default:
+          close(m.type === 'error')
+      }
+    }
+    post({ type: 'start', game, options, player, matchId, save })
+  }
+  // Keep the hub connection for the return home. A disconnect must never pause local controls.
+  return {
+    startSolo,
+    session: session && {
+      state: { ...session.base, room: session.room },
+      snapshot: session.snapshot,
+      now,
+      action,
+      send,
+      ping: 0,
+      status: '',
+    },
+  }
+}

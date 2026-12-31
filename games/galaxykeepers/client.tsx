@@ -29,6 +29,7 @@ import { Stage, type World } from '../common/stage'
 import { Bar, Btn, Coach, Count, Feed, Hud, Key, Modal, Prompts, Slot } from '../common/ui'
 import {
   batteries,
+  canReviveAtStation,
   guns,
   heroes,
   heroIds,
@@ -339,18 +340,22 @@ function Choose({ v, g, me, send }: { v: View; g: Game; me: string; send: GamePr
 function objective(v: View, me: View['crew'][number], cargo: number, carried: number): [string, string] {
   const at = place(v.at),
     captain = v.captain === me.id
-  if (me.lock === Lock.down) return ['Bleeding out', 'A crewmate can stabilize you before you die']
-  if (me.lock === Lock.dead)
-    return [
-      'Spectating',
-      'Revival at Halo Bazaar · ' + (me.recovery === 'aboard' ? 'Free' : rules.cloneFee + ' credits'),
-    ]
+  if (me.lock === Lock.down) {
+    if (v.phase === 'launch' && !inShip(me))
+      return ['Crawl aboard!', 'Ramp closes in ' + Math.ceil(v.left) + 's']
+    return v.crew.some((c) => c.lock < Lock.down)
+      ? ['Call for help', `A crewmate must hold E for ${rules.revive}s before the timer ends`]
+      : [
+          'Emergency tow to Halo Bazaar',
+          inShip(me) ? 'Stay aboard for free revival' : 'Crawl aboard for free revival',
+        ]
+  }
   if (me.dragging)
     return [
       'Dragging ' + v.crew.find((c) => c.id === me.dragging)?.name,
       'Bring them inside the ship for free station revival · G to release',
     ]
-  if (v.crew.some((c) => c.lock === Lock.dead) && v.phase === 'ground' && v.at === 'halo')
+  if (v.crew.some(canReviveAtStation) && v.phase === 'ground' && v.at === 'halo')
     return ['Revive your crew', 'Press E at Supplies on the station']
   if (!me.battery && !inShip(me)) return ['Flashlight depleted', 'Return to the ship to recharge']
   if (v.phase === 'landing') return ['Landing on ' + at?.name, at?.note ?? '']
@@ -432,7 +437,10 @@ function Play({
     seat = me.lock === Lock.seat,
     post = seat ? me.post : 0,
     pilot = seat && !post
-  const [title, sub] = objective(v, me, aboard, carried)
+  const [title, sub] = danger && g.facingChasm()
+    ? ['Chasm · No revival', 'Run straight across and press Space at the striped edge']
+    : objective(v, me, aboard, carried)
+  const helper = me.lock === Lock.down && v.crew.find((c) => c.helps === me.id)
   const unarmedSkill = me.weapon === 'none' && needsWeapon(me.hero),
     cool = b?.cool ?? 0,
     pack = weapons[me.weapon].pack,
@@ -544,13 +552,15 @@ function Play({
               </span>
               <em>
                 {c.lock === Lock.dead
-                  ? c.recovery === 'aboard'
-                    ? 'Recovered'
-                    : c.recovery === 'field'
-                      ? 'Body'
-                      : 'Lost'
+                  ? c.recovery === 'abyss'
+                    ? 'No revival'
+                    : c.recovery === 'aboard'
+                      ? 'Dead · Aboard'
+                      : c.recovery === 'field'
+                        ? 'Dead · Field'
+                        : 'Dead · Lost'
                   : c.lock === Lock.down
-                    ? `Down ${Math.ceil(c.bleed)}`
+                    ? `Down · ${Math.ceil(c.bleed)}s`
                     : c.lock === Lock.held && !c.giantGrab
                       ? 'Caught'
                       : c.lock === Lock.seat
@@ -566,7 +576,9 @@ function Play({
                               : 'Outside'}
               </em>
               <i>
-                <u style={{ width: `${(c.hp / c.max) * 100}%` }} />
+                <u
+                  style={{ width: `${(c.lock === Lock.down ? c.bleed / rules.bleed : c.hp / c.max) * 100}%` }}
+                />
               </i>
             </li>
           ))}
@@ -727,24 +739,29 @@ function Play({
       )}
       {me.lock === Lock.down && (
         <div className="gk-big is-bad">
-          <Heart size={22} />{' '}
-          {v.crew.some((c) => 'helps' in c && c.helps === me.id)
-            ? 'Someone is helping you'
-            : `Bleeding out in ${Math.ceil(me.bleed)}`}
-          <small>You can crawl. Press T to call the crew</small>
+          <Heart size={22} />
+          Down · Bleeding out in {Math.ceil(me.bleed)}s
+          <small>
+            {helper
+              ? helper.name + ' is reviving you'
+              : v.crew.some((c) => c.lock < Lock.down)
+                ? 'WASD to crawl · T to ping the crew'
+                : 'WASD to crawl'}
+          </small>
         </div>
       )}
       {me.lock === Lock.dead && (
         <div className="gk-big gk-spectating">
-          <Skull size={22} /> {g.ui.watch ? 'Watching ' + g.ui.watch : 'Emergency recall'}
+          <Skull size={22} /> Dead · {g.ui.watch ? 'Watching ' + g.ui.watch : 'Emergency recall'}
           <small>
             {g.ui.watch ? 'Click or Space to cycle · ' : ''}
-            {me.recovery === 'aboard'
-              ? 'Body aboard · Free revival'
-              : me.recovery === 'field'
-                ? 'Drag body aboard for free revival'
-                : 'Revival costs ' + rules.cloneFee + ' credits'}{' '}
-            at Halo Bazaar Supplies
+            {me.recovery === 'abyss'
+              ? 'Lost in a chasm · No revival this run'
+              : me.recovery === 'aboard'
+                ? 'Body aboard · Free revival at Halo Bazaar'
+                : me.recovery === 'field'
+                  ? 'Crew can drag your body aboard for free revival at Halo Bazaar'
+                  : 'Revival costs ' + rules.cloneFee + ' credits at Halo Bazaar Supplies'}
           </small>
         </div>
       )}
@@ -763,7 +780,7 @@ function Play({
       </Slot>
       {!post &&
         !v.raid &&
-        me.lock !== Lock.dead &&
+        me.lock < Lock.down &&
         (danger || v.phase === 'space' || (v.phase !== 'ground' && at?.kind === 'danger')) && (
           <Slot at="left" className="gk-coach">
             <Coach

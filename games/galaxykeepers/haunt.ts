@@ -142,7 +142,7 @@ function apparition(s: Sim, c: Mate) {
     const n = roomAt(s.level, x, z)
     if (n < 0) continue
     const y = ground.elevation(x, z)
-    if (Math.abs(y - b.y) > 1.6 || ground.hit(x, y, z, 0.45, 2.7)) continue
+    if (Math.abs(y - b.y) > 1.6 || ground.chasmAt(x, z, 0.5) || ground.hit(x, y, z, 0.45, 2.7)) continue
     if (!ground.sees(eyes(c), { x, y: y + gazeHeight, z }) || s.crew.some((o) => flat(o.body, { x, z }) < 3))
       continue
     const m = s.addMob('shade', { x, y, z })
@@ -162,7 +162,7 @@ export function skinner(s: Sim, m: Beast, dt: number, k: Kit, target: Mate | und
       m.y += Math.max(-rate * dt, Math.min(rate * dt, to - m.y))
     }
   if (m.state === 'pose') {
-    m.y = g.floor(m.x, m.z, m.y + 0.6, 0.3)
+    m.y = g.stride(m.x, m.z, m.y + 0.6, 0.3)
     const near = s.crew.filter(k.prey).sort((a, b) => flat(a.body, m) - flat(b.body, m))[0],
       d = near ? flat(near.body, m) : 99,
       face = { x: m.x, y: m.y + 1.4, z: m.z },
@@ -233,15 +233,15 @@ export function skinner(s: Sim, m: Beast, dt: number, k: Kit, target: Mate | und
     }
     return
   }
-  if (m.state === 'wind' && m.y > g.floor(m.x, m.z, base + 0.8, 0.3) + 1.4) {
+  if (m.state === 'wind' && m.y > g.stride(m.x, m.z, base + 0.8, 0.3) + 1.4) {
     // Hangs overhead for a moment. Dust falls where it lands.
     k.go(0)
     if (m.t > 0.65) set(m, 'drop')
     return
   }
   if (m.state === 'drop') {
-    lift(g.floor(m.x, m.z, m.y, 0.3), 14)
-    if (m.y > g.floor(m.x, m.z, m.y + 0.2, 0.3) + 0.05) return
+    lift(g.stride(m.x, m.z, m.y, 0.3), 14)
+    if (m.y > g.stride(m.x, m.z, m.y + 0.2, 0.3) + 0.05) return
     const hit = s.crew.filter((q) => k.prey(q) && flat(q.body, m) < 1.9 && Math.abs(q.body.y - m.y) < 2)
     for (const q of hit) {
       s.hurt(q, mobs.skinner.damage, { ...m, y: m.y + 2 }, 'skinner', 5)
@@ -250,7 +250,7 @@ export function skinner(s: Sim, m: Beast, dt: number, k: Kit, target: Mate | und
     s.event('slam', m)
     return set(m, 'rest')
   }
-  lift(g.floor(m.x, m.z, m.y + 0.6, 0.3), 9)
+  lift(g.stride(m.x, m.z, m.y + 0.6, 0.3), 9)
   if (m.state === 'rest') {
     k.go(0)
     if (m.t > mobs.skinner.rest) {
@@ -589,7 +589,7 @@ function grasp(s: Sim, m: Giant, dt: number) {
   s.event('wound', b, { id: q.id })
   Object.assign(b, m.goal, { y: floor })
   q.held = 0
-  s.die(q, false, true)
+  s.die(q, 'swallowed')
   waitGiant(s, m)
 }
 export function stepGiant(s: Sim, m: Giant, dt: number) {

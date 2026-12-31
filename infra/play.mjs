@@ -110,11 +110,12 @@ async function start() {
 }
 async function play() {
   checkVersion()
-  const serving = await healthy()
+  const lan = process.argv.includes('--lan')
+  const serving = !lan && (await healthy())
   if (serving && !running(readPid()))
     throw Error('Another instance of Ronda is running at ' + url + '. Choose another PORT.')
   if (!serving) {
-    if (running(readPid('db.pid')))
+    if (!lan && running(readPid('db.pid')))
       throw Error('The database is busy. Wait until startup finishes or run pnpm stop.')
     const pnpm = packageManager()
     const install = needsInstall()
@@ -127,6 +128,15 @@ async function play() {
       pnpm(['build'])
     }
     console.log('Starting Ronda…')
+    if (lan) {
+      const server = spawnSync(process.execPath, ['--import', 'tsx', 'apps/server/lan.ts'], {
+        cwd: root,
+        stdio: 'inherit',
+      })
+      if (server.error) throw server.error
+      process.exitCode = server.status ?? 1
+      return
+    }
     await start()
   } else if (needsBuild()) console.log('Local files changed. Run pnpm stop and restart to apply updates.')
   console.log('Ronda is ready at ' + url + '. Run pnpm stop to close the server.')

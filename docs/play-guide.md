@@ -4,6 +4,10 @@
 
 Click a game image to preview it. **Play** opens **Game setup**. Choose the mode and its settings, read the goal and first move, then start. If you’re alone, supported games offer **Practice solo**. **Create room** also lets you choose privacy and seats before inviting friends.
 
+In **Game setup → Connection**, choose **This device · solo** to run the match in your browser. Load the game while connected. After it starts, controls keep working if the connection drops. Reloading the tab ends the run. Local saves use a separate slot for this browser and profile. Choose **Online room** for shared play, account progress or reconnecting after a reload. Inviting friends or playing with a party always starts an online room.
+
+In GalaxyKeepers, jump across striped gaps with **Space**. A fall is permanent for the contract. For other injuries, hold **E** beside a downed teammate and finish the rescue within **30 seconds**. After that, revive at Halo Bazaar for 67 credits, or for free if you brought their body aboard.
+
 During play, the target button at the top shows your next move and flags urgent moments. Click it for the win condition, controls and achievements for the current activity. Medals stay on this browser for your profile. The match clock keeps running with the guide open.
 
 ## Start with friends

@@ -485,6 +485,9 @@
 .gk-crew .is-down {
   background: #8f1f19dd;
 }
+.gk-crew .is-down u {
+  background: #ffcf73;
+}
 .gk-crew .is-dead {
   opacity: 0.62;
 }

@@ -162,6 +162,14 @@ export function step(b: Body, i: Input, dt: number, g: Ground) {
     return
   }
   const down = b.lock === Lock.down
+  // Local prediction must not snap back onto the far platform while waiting
+  // for the server to confirm a fatal fall.
+  if (!b.ground && g.missedLanding(b)) {
+    b.vx = b.vz = 0
+    b.vy -= 21 * dt
+    b.y += b.vy * dt
+    return
+  }
   const crouch = !down && !!(i.bits & bit.crouch)
   if (crouch) b.crouch = true
   else if (b.crouch) {

@@ -9,6 +9,7 @@ import { getGame } from '../../packages/contracts/catalog'
 import { Hub, identity } from './hub'
 import { check, digest, hashPassword, Rejection, sessionSeconds, Store, user } from './store'
 import { modules } from './registry'
+import { liveWriter } from './live'
 import type { CloudProfiles } from './cloud'
 import { guestExpiry, guestPass } from './guest-pass'
 
@@ -102,13 +103,22 @@ function validAudio(w: Buffer) {
 }
 type Link = { ws: WebSocket; cookie: string; last: number }
 
-export function service(store: Store, cloud?: CloudProfiles, { hosted = false } = {}) {
-  const hub = new Hub(store, modules, cloud, hosted)
+export function service(store: Store, cloud?: CloudProfiles, { hosted = false, lan = false } = {}) {
+  const hub = new Hub(store, modules, cloud, hosted || lan)
   const guestSecret = (hosted && process.env.RONDA_GUEST_SECRET) || ''
   if (cloud) cloud.onError = (id) => hub.error(id, 'Cloud save delayed. Keep this server running to retry.')
   const app = express()
   const server = createServer(app)
-  const sockets = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024, perMessageDeflate: false })
+  const sockets = new WebSocketServer({
+    noServer: true,
+    maxPayload: 512 * 1024,
+    perMessageDeflate: {
+      threshold: 1400,
+      serverNoContextTakeover: true,
+      clientNoContextTakeover: true,
+      zlibDeflateOptions: { level: 1, memLevel: 7 },
+    },
+  })
   const links = new Map<string, Link>()
   const limits = new Limits()
   const metrics = { requests: 0, errors: 0, opened: 0 }
@@ -194,7 +204,12 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false } 
   let pendingLogin = 0
   if (cloud) app.get('/api/firebase/config', (_req, res) => res.json({ apiKey: cloud.backend.apiKey }))
   app.post(
-    ['/api/guest', '/api/login', '/api/register', '/api/logout', ...(cloud ? ['/api/firebase'] : [])],
+    [
+      '/api/guest',
+      '/api/logout',
+      ...(lan ? [] : ['/api/login', '/api/register']),
+      ...(cloud ? ['/api/firebase'] : []),
+    ],
     authLimit,
     express.json({ limit: '4kb' }),
     async (req, res) => {
@@ -482,7 +497,7 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false } 
           check(m && typeof m.type === 'string')
           if (m.type === 'ping') {
             check(Number.isFinite(m.time))
-            ws.send(JSON.stringify({ type: 'pong', time: m.time, now: Date.now() }))
+            ws.send(JSON.stringify({ type: 'pong', time: m.time, now: Date.now() }), { compress: false })
           } else if (m.type === 'game') hub.play(id, m.matchId, m.data)
           else {
             check(limits.consume('hub:' + id, 30), 'Please wait.')
@@ -495,14 +510,20 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false } 
           hub.error(id, message(err))
         }
       })
-      hub.connect(id, (m) => {
-        if (ws.readyState !== WebSocket.OPEN) return
-        if (ws.bufferedAmount > 8 * mb) {
-          conflict(ws, 1013)
-          return
-        }
-        ws.send(JSON.stringify(m))
-      })
+      hub.connect(
+        id,
+        liveWriter((json, complete) => {
+          if (ws.readyState !== WebSocket.OPEN) return
+          if (ws.bufferedAmount > 8 * mb) {
+            conflict(ws, 1013)
+            return
+          }
+          ws.send(json, { compress: !!complete }, (error) => {
+            if (error) ws.terminate()
+            else complete?.()
+          })
+        }),
+      )
     })
   })
   let last = performance.now(),

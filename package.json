@@ -13,6 +13,7 @@
   "scripts": {
     "dev": "concurrently -k \"tsx watch apps/server/index.ts\" \"vite --host 127.0.0.1\"",
     "start": "tsx apps/server/index.ts",
+    "host:lan": "node infra/play.mjs --lan",
     "build": "vite build",
     "build:vercel": "vite build && node infra/build-vercel.mjs",
     "check": "tsc --noEmit",

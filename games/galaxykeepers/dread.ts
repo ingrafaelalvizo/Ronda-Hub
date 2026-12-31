@@ -13,10 +13,8 @@ export class Dread {
   scare() {
     const { w } = this
     this.jolt = 1
-    w.sfx('explosion', undefined, { rate: 1.9, gain: 0.9 })
-    w.sfx('alarm', undefined, { rate: 0.33, gain: 0.9 })
-    w.sfx('glass', undefined, { rate: 0.45, gain: 0.8 })
-    w.sfx('whoosh', undefined, { rate: 0.5, gain: 1 })
+    w.sfx('thud', undefined, { rate: 0.69, gain: 0.36 })
+    w.sfx('whoosh', undefined, { rate: 0.5, gain: 0.46 })
     if (!w.props.reducedMotion) w.shake(0.75)
   }
   update(

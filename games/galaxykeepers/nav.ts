@@ -27,7 +27,7 @@ class Grid {
           this.open[k] = isInside(x) || base > -5 ? 1 : 0
           continue
         }
-        const y = (this.tall[k] = g.floor(x, z, ship ? 1.3 : base + 0.6))
+        const y = (this.tall[k] = g.chasmAt(x, z) ? base : g.floor(x, z, ship ? 1.3 : base + 0.6))
         this.open[k] = (isInside(x) || y > -5) && !g.hit(x, y, z, 0.52, 1.5) ? 1 : 0
       }
     // Doors change state later, so they are checked while flooding.

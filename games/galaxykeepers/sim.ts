@@ -4,6 +4,7 @@ import {
   armory,
   batteries,
   caches,
+  canReviveAtStation,
   frames,
   heroes,
   labIds,
@@ -95,7 +96,7 @@ export type Mate = {
   light: boolean
   battery: number
   flashedAt: number
-  recovery: '' | 'field' | 'aboard' | 'lost'
+  recovery: '' | 'field' | 'aboard' | 'lost' | 'abyss'
   dragging: string
   hold: string
   held_t: number
@@ -182,6 +183,8 @@ export class Sim implements Scene {
   taken: boolean[] = pods.map(() => false)
   credits = 60
   private rescueDebt = 0
+  // A deliberate room exit can be followed by another join in the same expedition.
+  private absent = new Map<string, V & { recovery: Mate['recovery']; visit: number; deadline: number }>()
   alloy = 4
   crystal = 1
   term = 0
@@ -309,7 +312,7 @@ export class Sim implements Scene {
   }
   // The human captain, or the room leader while an AI wears the jacket.
   get captain() {
-    const active = this.humans.filter((c) => c.body.lock !== Lock.dead)
+    const active = this.humans.filter((c) => c.body.lock < Lock.down)
     return (
       (active.find((c) => c.body.hero === 'quill') ?? active.find((c) => c.id === this.lead()) ?? active[0])
         ?.id ?? ''
@@ -372,19 +375,35 @@ export class Sim implements Scene {
   }
   join(id: string, name: string) {
     if (this.mate(id)) return
+    const saved = this.absent.get(id)
+    this.absent.delete(id)
     const bots = this.crew.filter((c) => c.bot)
     const hero = this.freeHero(true)
     // A newcomer replaces the AI with the same hero.
-    const stand = bots.find((c) => c.body.hero === hero && c.body.lock !== Lock.dead)
+    const stand = !saved && bots.find((c) => c.body.hero === hero && c.body.lock !== Lock.dead)
     if (stand) {
       this.stand(stand)
       this.drop(stand)
     }
     const m = this.make(id, name.slice(0, 20), hero, false)
-    if (stand) {
+    if (saved) {
+      const aboard = inShip(saved)
+      const here =
+        aboard || (saved.visit === this.visit && (this.phase === 'ground' || this.phase === 'launch'))
+      Object.assign(m.body, { x: saved.x, y: saved.y, z: saved.z })
+      m.hp = 0
+      m.light = false
+      if (here && !saved.recovery && saved.deadline > this.time) {
+        m.body.lock = Lock.down
+        m.bleed = saved.deadline - this.time
+      } else {
+        m.body.lock = Lock.dead
+        m.recovery = saved.recovery === 'abyss' ? 'abyss' : !here ? 'lost' : aboard ? 'aboard' : 'field'
+      }
+    } else if (stand) {
       Object.assign(m.body, { x: stand.body.x, y: stand.body.y, z: stand.body.z, lock: stand.body.lock })
       m.bag = stand.bag
-      m.hp = Math.max(30, stand.hp)
+      m.hp = stand.body.lock === Lock.down ? 0 : Math.max(30, stand.hp)
       m.bleed = stand.bleed
       m.levels = stand.levels
       if (m.body.lock === Lock.held) m.body.lock = Lock.free
@@ -397,6 +416,10 @@ export class Sim implements Scene {
   leave(id: string) {
     const c = this.mate(id)
     if (!c) return
+    if (c.body.lock >= Lock.down) {
+      const { x, y, z } = c.body
+      this.absent.set(id, { x, y, z, visit: this.visit, deadline: this.time + c.bleed, recovery: c.recovery })
+    }
     this.stand(c)
     for (const q of c.bag) this.place(q, c.body)
     this.drop(c)
@@ -432,7 +455,7 @@ export class Sim implements Scene {
     if (this.phase === 'choose' && !this.sold) this.quota = quotaFor(0, this.strength)
   }
   setHero(c: Mate, hero: HeroId) {
-    if (c.body.lock === Lock.dead || (this.phase !== 'choose' && this.phase !== 'space')) return
+    if (c.body.lock >= Lock.down || (this.phase !== 'choose' && this.phase !== 'space')) return
     if (c.body.hero === hero) return
     const human = this.crew.filter((q) => q !== c && !q.bot && q.body.hero === hero)
     // Lab assignments may repeat. Only one pilot may claim the captain's seat.
@@ -440,7 +463,7 @@ export class Sim implements Scene {
       this.say(heroes[hero].name + ' is already taken')
       return
     }
-    const bot = this.crew.find((q) => q.bot && q.body.hero === hero && q.body.lock !== Lock.dead)
+    const bot = this.crew.find((q) => q.bot && q.body.hero === hero && q.body.lock < Lock.down)
     const old = c.body.hero
     const change = (m: Mate, h: HeroId) => {
       this.stand(m)
@@ -514,6 +537,8 @@ export class Sim implements Scene {
     if (m) m.state = 'rest'
     c.held = 0
     this.releaseBody(c)
+    c.hold = ''
+    c.held_t = 0
     c.hp = 0
     b.lock = Lock.down
     c.bleed = rules.bleed
@@ -526,12 +551,22 @@ export class Sim implements Scene {
     this.event('down', b, { id: c.id })
     this.say(
       c.name +
-        ' is down' +
+        ' is down · ' +
+        rules.bleed +
+        's to revive' +
         (why in mobs ? ' · ' + mobs[why as MobId].name : why === 'giant' ? ' · stepped on by a giant' : ''),
       'bad',
     )
   }
-  die(c: Mate, left = false, swallowed = false) {
+  fallIntoChasm(c: Mate) {
+    const body = c.dragging && this.mate(c.dragging)
+    if (body && body.recovery === 'field') {
+      body.recovery = 'abyss'
+      this.say(body.name + ' was lost in the chasm · No revival', 'bad')
+    }
+    this.die(c, 'abyss')
+  }
+  die(c: Mate, cause: 'bleed' | 'left' | 'swallowed' | 'abyss' = 'bleed') {
     const b = c.body
     if (b.lock === Lock.dead) return
     this.stand(c)
@@ -542,19 +577,29 @@ export class Sim implements Scene {
     c.bleed = 0
     c.light = false
     c.hold = ''
+    c.held_t = 0
+    // Require a new press to start dragging when a revive runs out of time.
+    for (const helper of this.crew) {
+      if (helper.hold !== 'revive:' + c.id) continue
+      helper.hold = ''
+      helper.held_t = 0
+      helper.spent = true
+    }
     c.emote = undefined
     c.queue = []
     c.ack = c.seen
-    c.recovery = left ? 'lost' : inShip(b) ? 'aboard' : 'field'
-    if (!left) for (const q of c.bag) this.place(q, b)
+    const missing = cause === 'left' || cause === 'abyss'
+    c.recovery = cause === 'abyss' ? 'abyss' : cause === 'left' ? 'lost' : inShip(b) ? 'aboard' : 'field'
+    if (!missing) for (const q of c.bag) this.place(q, b)
     c.bag = []
     this.weigh(c)
     this.event('dead', b, { id: c.id })
+    if (cause === 'abyss') return this.say(c.name + ' fell into the chasm · No revival', 'bad')
     this.say(
       c.name +
-        (left
+        (cause === 'left'
           ? ' was left behind'
-          : swallowed
+          : cause === 'swallowed'
             ? ' was swallowed. Drag the body to the ship'
             : c.recovery === 'aboard'
               ? ' awaits free revival at Halo Bazaar'
@@ -696,10 +741,6 @@ export class Sim implements Scene {
     this.skinAt = (100 - p.tier * 12) / this.danger + this.random() * 30
     this.cutAt = this.random() < 0.3 + p.tier * 0.1 ? 80 + this.random() * 80 : Infinity
     this.event('touchdown', { x: 0, y: 0, z: 0 })
-    if (p.id === 'halo' && this.humans.every((c) => c.body.lock === Lock.dead)) {
-      const first = this.humans.find((c) => c.recovery === 'aboard') ?? this.humans[0]
-      if (first) this.reviveAtStation(first)
-    }
     if (p.kind === 'mine') this.mined.add(p.id)
     if (p.kind !== 'danger') return
     this.stock(p.id)
@@ -875,11 +916,11 @@ export class Sim implements Scene {
   private depart() {
     const p = place(this.at)!
     for (const c of this.crew) {
-      if (!inShip(c.body)) this.die(c, true)
+      if (!inShip(c.body)) this.die(c, 'left')
       this.releaseBody(c)
       if (c.body.lock === Lock.dead) {
         if (c.recovery === 'field') c.recovery = 'lost'
-      } else {
+      } else if (c.body.lock !== Lock.down) {
         if (c.body.lock !== Lock.seat) c.body.lock = Lock.free
         c.hp = maxHp(c.body.hero, this.up)
         c.bleed = c.held = 0
@@ -922,8 +963,7 @@ export class Sim implements Scene {
       throttle: 0.6,
     })
     s.fuel = Math.max(0, s.fuel - 3)
-    if (this.crew.some((c) => c.body.lock === Lock.dead))
-      this.say('Visit Supplies at Halo Bazaar to revive fallen crew')
+    if (this.crew.some(canReviveAtStation)) this.say('Visit Supplies at Halo Bazaar to revive fallen crew')
     this.pirates.reset()
     if (p.kind === 'market' && this.cycles <= 0) return this.finish(false)
     if (this.cycles <= 0) {
@@ -963,7 +1003,13 @@ export class Sim implements Scene {
     }
   }
   private reviveAtStation(target: Mate, helper?: Mate) {
-    if (this.phase !== 'ground' || this.at !== 'halo' || target.body.lock !== Lock.dead) return
+    if (
+      this.phase !== 'ground' ||
+      this.at !== 'halo' ||
+      target.body.lock !== Lock.dead ||
+      !canReviveAtStation(target)
+    )
+      return
     if (helper && (helper.body.lock !== Lock.free || !this.near(helper, 'store'))) return
     const price = target.recovery === 'aboard' ? 0 : rules.cloneFee
     if (helper && this.credits < price)
@@ -1059,7 +1105,7 @@ export class Sim implements Scene {
       'good',
     )
   }
-  finish(win: boolean) {
+  finish(win: boolean, lostInChasm = false) {
     if (this.over) return
     const top = (title: string, f: (c: Mate) => number, text: (n: number) => string): Honor[] => {
       const c = this.crew.toSorted((a, b) => f(b) - f(a))[0]
@@ -1069,10 +1115,12 @@ export class Sim implements Scene {
     this.over = {
       win,
       t: this.time,
-      title: win ? 'Keepers of the Galaxy' : 'The Guild took the ship',
-      text: win
-        ? `Every quota paid. ${this.sold} credits of loot sold.`
-        : `You paid ${this.paid} of ${this.quota}. ${this.sold} credits sold in total.`,
+      title: lostInChasm ? 'Lost in the chasm' : win ? 'Keepers of the Galaxy' : 'The Guild took the ship',
+      text: lostInChasm
+        ? 'All pilots fell into a chasm. Halo Bazaar cannot revive them.'
+        : win
+          ? `Every quota paid. ${this.sold} credits of loot sold.`
+          : `You paid ${this.paid} of ${this.quota}. ${this.sold} credits sold in total.`,
       honors: [
         ...top(
           'Best haul',
@@ -1450,8 +1498,8 @@ export class Sim implements Scene {
       return this.event('pick', b, { id: c.id, a: q.value })
     }
     if (what === 'revive') {
-      const t = this.mate(arg)
-      if (t?.body.lock !== Lock.down) return
+      const t = this.mate(id.slice(7))
+      if (t?.body.lock !== Lock.down || t.bleed <= 0) return
       t.body.lock = Lock.free
       t.hp = Math.round(maxHp(t.body.hero, this.up) * 0.45)
       t.bleed = 0
@@ -1625,6 +1673,7 @@ export class Sim implements Scene {
       }
       return
     }
+    if (c.body.lock === Lock.down && a.type !== 'move' && a.type !== 'ping') return
     const captain = id === this.captain
     switch (a.type) {
       case 'move': {
@@ -1880,6 +1929,7 @@ export class Sim implements Scene {
       c.emote = undefined
     if (this.phase !== 'ground') i = { ...i, bits: i.bits & ~(bit.fire | bit.skill) }
     step(b, i, dt, g)
+    if (!b.ground && g.missedLanding(b)) return this.fallIntoChasm(c)
     if (b.y < -20) Object.assign(b, { x: 0, y: deck, z: 3, vy: 0 })
     if (b.shots !== shots) this.attack(c)
     if (b.casts !== casts) this.skill(c)
@@ -1955,25 +2005,33 @@ export class Sim implements Scene {
     while (this.notes.length && this.notes[0].t < this.time - 6) this.notes.shift()
     this.noises = this.noises.filter((n) => n.t > this.time - 0.3)
     if (this.over) return
-    if (!this.humans.length) return
+    const pilots = this.humans
+    if (!pilots.length) return
+    // Resolve the deadline once per tick, before any helper can finish a hold.
+    for (const c of this.crew) {
+      if (c.body.lock !== Lock.down) continue
+      c.bleed -= dt
+      if (c.bleed < 1e-8) this.die(c)
+    }
     for (const c of [...this.crew]) {
       if (c.body.lock === Lock.dead) continue
       if (c.bot) this.runMate(c, drive(this, c, dt), dt)
       else this.control(c, dt)
       this.vitals(c, dt)
     }
+    if (pilots.every((c) => c.recovery === 'abyss')) return this.finish(false, true)
     this.dragBodies()
     this.fall(dt)
     if (this.phase === 'choose') {
       this.left -= dt
-      if (this.left <= 0 || this.humans.every((c) => c.picked)) {
+      if (this.left <= 0 || pilots.every((c) => c.picked)) {
         this.phase = 'space'
         this.quota = quotaFor(0, this.strength)
         this.pirates.reset(true)
         this.say(`The Guild wants ${this.quota} credits within ${this.cycles} cycles`)
       }
     } else if (this.phase === 'space') {
-      if (this.humans.every((c) => c.body.lock === Lock.dead)) this.recall()
+      if (pilots.every((c) => c.body.lock === Lock.dead)) this.recall()
       else this.cruise(dt)
     } else if (this.phase === 'landing') {
       if ((this.left -= dt) <= 0) this.touchdown()
@@ -1982,6 +2040,16 @@ export class Sim implements Scene {
       if ((this.left -= dt) <= 0) this.depart()
       else for (const m of this.mobs) if (m.hp > 0) stepMob(this, m, dt)
     }
+    // Crawling pilots still have the whole rescue window. Only dead crews need a tow.
+    if (this.phase === 'ground' && pilots.every((c) => c.body.lock === Lock.dead)) {
+      if (this.at === 'halo') {
+        const first = pilots.find((c) => c.recovery === 'aboard') ?? pilots.find(canReviveAtStation)
+        if (first) this.reviveAtStation(first)
+      } else {
+        if (!this.wiped) this.say('No pilots alive. Emergency recall', 'bad')
+        if ((this.wiped += dt) > 4) this.launch()
+      }
+    } else this.wiped = 0
   }
   private vitals(c: Mate, dt: number) {
     const b = c.body,
@@ -1994,13 +2062,7 @@ export class Sim implements Scene {
     c.taunt = Math.max(0, c.taunt - dt)
     c.calm += dt
     dread(this, c, dt)
-    if (b.lock === Lock.down) {
-      const helped = this.crew.some((q) => q.hold === 'revive:' + c.id)
-      if (!helped) c.bleed -= dt
-      if (c.bleed <= 0) this.die(c)
-      return
-    }
-    if (b.lock === Lock.dead) return
+    if (b.lock >= Lock.down) return
     if (inShip(b)) c.hp = Math.min(max, c.hp + dt * 12)
     else if (c.calm > 7 && c.hp < max * 0.5) c.hp = Math.min(max * 0.5, c.hp + dt * 5)
     c.hp = Math.min(c.hp, max)
@@ -2178,14 +2240,6 @@ export class Sim implements Scene {
         this.event('turret', from, { to: [{ x: m.x, y: m.y + 0.8, z: m.z }] })
       }
     }
-    // Nobody left standing.
-    if (
-      this.humans.every((c) => c.body.lock === Lock.dead) ||
-      this.crew.every((c) => c.body.lock === Lock.down || c.body.lock === Lock.dead)
-    ) {
-      if (!this.wiped) this.say('The whole crew is down. Emergency recall', 'bad')
-      if ((this.wiped += dt) > 4) this.launch()
-    } else this.wiped = 0
   }
   private projectiles(dt: number) {
     const g = this.level.ground
@@ -2325,7 +2379,7 @@ export class Sim implements Scene {
           fear: r(c.dread),
           hp: Math.ceil(c.hp),
           max: maxHp(b.hero, this.up),
-          bleed: r(c.bleed, 10),
+          bleed: Math.ceil(c.bleed * 10 - 1e-8) / 10,
           giantGrab: c.held < 0,
           bag: c.bag,
           light: c.light,

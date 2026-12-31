@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HubState, ClientMessage, ServerMessage, SessionResponse } from '../../packages/contracts'
 import { quickMessages } from '../../packages/contracts'
+import { useSolo } from './solo'
 
 export async function session(path: string, body?: object) {
   const r = await fetch('/api/' + path, {
@@ -137,6 +138,7 @@ export function useHub() {
     document.addEventListener('visibilitychange', visibility)
     return () => document.removeEventListener('visibilitychange', visibility)
   }, [send])
+  const solo = useSolo(state, notify, listeners.current)
   return {
     state,
     status,
@@ -149,6 +151,9 @@ export function useHub() {
     subscribe,
     now,
     retry: () => retry((v) => v + 1),
+    startSolo: solo.startSolo,
+    local: !!solo.session,
+    ...solo.session,
   }
 }
 export type Hub = ReturnType<typeof useHub> & { state: HubState }

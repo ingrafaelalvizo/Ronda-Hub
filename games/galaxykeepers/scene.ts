@@ -39,6 +39,7 @@ import { actorDetail, crawl, dropModels, item, monster, muzzle, weapon, type Mon
 import { mounts, pitchOf } from './raid'
 import { indoor, type Indoor } from './rooms'
 import type { MateView, View } from './sim'
+import { expeditionMusic, huntCalls, weatherGain } from './sound'
 import { gapTo, reach, turnRate, type Ship } from './space'
 import { Stash } from './stash'
 import { outdoor, visibleScenery, type Glow, type Outdoor } from './surface'
@@ -158,7 +159,7 @@ export class Game {
   private stepAt = 0
   private spectate = 0
   private air = 0
-  private songKey = ''
+  private songKey: ReturnType<typeof expeditionMusic> = null
   private fov = 74
   private tags = new Map<string, HTMLElement>()
   private wasSeat = false
@@ -270,7 +271,7 @@ export class Game {
     this.onUi()
   }
   open(panel: PanelName) {
-    if (this.me?.lock === Lock.dead && panel !== 'settings') return
+    if (this.me && this.me.lock >= Lock.down && panel && panel !== 'settings') return
     if (this.v.over || this.v.phase === 'choose') panel = panel === 'settings' ? panel : ''
     this.set({ panel })
     if (panel) {
@@ -318,6 +319,10 @@ export class Game {
     if (this.ui.panel) return
     if (b.lock === Lock.dead) {
       if (k === 'Mouse0' || k === 'Space') this.spectate++
+      return
+    }
+    if (b.lock === Lock.down) {
+      if (k === 'KeyT') send({ type: 'ping' })
       return
     }
     // A quick press and release may fall between two fixed simulation steps.
@@ -484,7 +489,7 @@ export class Game {
     if (v.me) {
       const old = this.pred.state
       const far = old ? Math.hypot(old.x - v.me.body.x, old.z - v.me.body.z) : 99
-      if (v.me.body.lock === Lock.dead && this.ui.panel && this.ui.panel !== 'settings')
+      if (v.me.body.lock >= Lock.down && this.ui.panel && this.ui.panel !== 'settings')
         this.set({ panel: '' })
       this.pred.confirm(v.me.body as Body, v.me.ack)
       if (!old) {
@@ -673,6 +678,12 @@ export class Game {
     }
     this.skillPress = this.usePress = false
     return { mx: still ? 0 : w.steer, mz: still ? 0 : w.throttle, yaw: this.yaw, pitch: this.pitch, bits }
+  }
+  facingChasm() {
+    const b = this.body
+    if (!b?.ground || b.lock !== Lock.free) return false
+    const gap = this.level.ground.chasmAt(b.x, b.z, 3)
+    return !!gap && Math.abs(gap.y - b.y) < 1 && Math.sign(b.x - gap.x) * Math.sin(this.yaw) > 0.4
   }
   private simulate(dt: number, v: View) {
     if (!this.body || v.over) return
@@ -2174,9 +2185,11 @@ export class Game {
         case 'grab':
           w.sfx('whoosh', at, { rate: 0.7, gain: 0.8 })
           break
-        case 'cry':
-          w.sfx('alarm', at, { rate: 0.45 + ((f.b ?? 0) % 4) * 0.12, gain: 0.4, range: 34 })
+        case 'cry': {
+          const call = huntCalls[mobIds[f.b ?? -1]]
+          if (call) w.sfx(call, at, { range: 35 })
           break
+        }
         case 'spit':
           w.sfx('bubble', at, { rate: 0.7 })
           break
@@ -2198,7 +2211,7 @@ export class Game {
           w.shake(0.4)
           break
         case 'charge':
-          w.sfx('alarm', at, { rate: 0.35, gain: 0.8 })
+          w.sfx('whoosh', at, { rate: 0.46, gain: 0.52, range: 28 })
           break
         case 'crash':
           fx.burst('dust', x, y + 0.6, z, { n: 20, size: 1 })
@@ -2343,12 +2356,12 @@ export class Game {
           if (mine) this.found(f.a ?? 0)
           break
         case 'dusk':
-          w.sfx('bell', undefined, { rate: 0.32, gain: 0.22 })
+          w.sfx('thunder', undefined, { rate: 0.56, gain: 0.22 })
           break
         case 'shed':
           fx.burst('splash', x, y + 1, z, { n: 60, color: [0xc48f78, 0x8c3a3c], size: 0.2, speed: 7 })
-          w.sfx('plop', at, { rate: 0.4, gain: 1.2 })
-          w.sfx('alarm', at, { rate: 0.6, gain: 0.9 })
+          w.sfx('plop', at, { rate: 0.4, gain: 0.28 })
+          w.sfx('whoosh', at, { rate: 0.46, gain: 0.42, range: 27 })
           break
         case 'dustfall':
           fx.burst('dust', x, y, z, { n: 12, dir: [0, -1, 0] })
@@ -2363,26 +2376,25 @@ export class Game {
         case 'rage':
           this.pulse(x, y + 0.15, z, 2, 0xff3a1c)
           fx.burst('steam', x, y + 1.8, z, { n: 14 })
-          w.sfx('explosion', at, { rate: 0.75, gain: 0.9 })
-          w.sfx('alarm', at, { rate: 0.28, gain: 1 })
+          w.sfx('thud', at, { rate: 0.63, gain: 0.33, range: 27 })
+          if (mobIds[f.b ?? -1] === 'brute') w.sfx('hornbackGrowl', at, { rate: 0.83, range: 36 })
           w.shake(0.2)
           break
         case 'tired':
           w.sfx('steam', at, { rate: 0.6 })
           break
         case 'yelp':
-          w.sfx('alarm', at, { rate: 1.9, gain: 0.4 })
+          w.sfx('skitterRasp', at, { rate: 1.19, gain: 0.68, range: 24 })
           break
         case 'lost':
-          w.sfx('servo', at, { rate: 0.5, gain: 0.5 })
+          w.sfx('mothWings', at, { rate: 0.82, gain: 0.52, range: 28 })
           break
         case 'bash':
           fx.burst('dust', x, y, z, { n: 10 })
           w.sfx('crash', at, { rate: 0.6, gain: 1 })
           break
         case 'screech':
-          w.sfx('alarm', at, { rate: 2.6, gain: 0.55 })
-          w.sfx('whoosh', at, { rate: 0.8 })
+          w.sfx('mothWings', at, { range: 40 })
           break
         case 'horn':
           if (mine) w.sfx('whoosh', at, { rate: 0.4, gain: 0.14, range: 44 })
@@ -2412,7 +2424,7 @@ export class Game {
           if (mine) this.dread.scare()
           break
         case 'decoy':
-          w.sfx('bell', at, { rate: 0.7, range: 80 })
+          w.sfx('stepMetal', at, { rate: 0.64, gain: 0.75, range: 80 })
           break
         case 'thump':
           if (!mine) w.sfx('land', at, { gain: 0.6 })
@@ -2670,7 +2682,8 @@ export class Game {
       el.style.top = 50 - py * 50 + '%'
     }
     const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
-    const quiet = v.phase === 'choose' || !!v.over || !!this.ui.panel
+    // A spectator's body can be hundreds of metres away from the watched player.
+    const quiet = v.phase === 'choose' || !!v.over || !!this.ui.panel || b?.lock === Lock.dead
     if (!quiet && b) {
       const d = (p: V) => Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z)
       const pilot = b.lock === Lock.seat
@@ -2743,7 +2756,7 @@ export class Game {
         const chat = far < 9 && !down && !caught && inShip(b) && c.line
         const h = down ? 0.9 : heroes[c.hero].height + 0.3
         const text = body
-          ? c.name + ' · ' + (v.crew.some((q) => q.dragging === c.id) ? 'In tow' : 'Recover body')
+          ? c.name + ' · Dead · ' + (v.crew.some((q) => q.dragging === c.id) ? 'In tow' : 'Recover body')
           : down
             ? `${c.name} is down · ${Math.ceil(c.bleed)} s`
             : caught
@@ -2933,7 +2946,7 @@ export class Game {
     const a = this.w.audio,
       zone = this.ui.zone,
       out = this.wall && zone === 'ground' ? moods[this.wall.biome] : undefined,
-      cabin = !!b && inShip(b)
+      cabin = this.ui.watch ? inShip(this.w.camera.position) : !!b && inShip(b)
     const s = v.ship
     a.loop('ship', 'hum', { gain: zone === 'inside' ? 0 : cabin || v.phase === 'space' ? 0.16 : 0, freq: 55 })
     const burn =
@@ -2952,9 +2965,7 @@ export class Game {
       a.loop('air' + k, k, {
         gain:
           out?.loop === k && this.wall!.biome !== 'market' && this.wall!.biome !== 'moon'
-            ? cabin
-              ? 0.06
-              : 0.2
+            ? weatherGain[k] * (cabin ? 0.3 : 1)
             : 0,
         freq: k === 'hum' ? 82 : 60,
       })
@@ -2964,7 +2975,7 @@ export class Game {
       freq: 49 + wind * 26,
     })
     a.loop('deep', 'hum', {
-      gain: zone === 'inside' ? 0.3 : 0,
+      gain: zone === 'inside' ? 0.055 : 0,
       freq: 41 + Math.sin(performance.now() / 4000) * 3,
     })
     a.loop('vent', 'wind', { gain: zone === 'inside' ? 0.07 : 0, freq: 40 })
@@ -2974,7 +2985,7 @@ export class Game {
       this.w.sfx(
         (['clank', 'servo', 'wood', 'steam'] as const)[Math.floor(Math.random() * 4)],
         { x: c.x + Math.cos(k) * 18, y: 2, z: c.z + Math.sin(k) * 18 },
-        { rate: 0.5, gain: 0.9, range: 60 },
+        { rate: 0.5, gain: 0.42, range: 60 },
       )
     }
     a.loop('cable', 'electric', { gain: v.raid?.clamp ? 0.2 : 0, freq: 70 })
@@ -2988,25 +2999,10 @@ export class Game {
       this.yaw,
       !!b && Math.hypot(b.vx, b.vz) > 1,
     )
-    // Keep environmental cues audible. Battle music belongs to pirate raids.
-    const next = v.over
-      ? v.over.win
-        ? 'party'
-        : 'space'
-      : v.phase === 'choose'
-        ? 'lofi'
-        : v.music && !v.raid && (cabin || v.phase === 'space')
-          ? 'party'
-          : v.at === 'halo'
-            ? 'market'
-            : v.phase === 'space' && v.raid
-              ? 'battle'
-              : zone === 'inside' || (v.phase === 'ground' && v.at !== 'quarry')
-                ? ''
-                : 'space'
+    const next = expeditionMusic(v, zone, cabin)
     if (next !== this.songKey) {
       this.songKey = next
-      a.music((next || null) as never, next === 'battle' ? 0.75 : 0.9)
+      a.music(next, next === 'wastes' ? 0.68 : next === 'battle' ? 0.75 : 0.9)
     }
     a.intensity = next === 'battle' ? 0.9 : next === 'party' ? 0.8 : 0.4
   }

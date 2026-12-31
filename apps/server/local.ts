@@ -3,8 +3,8 @@ import { resolve } from 'node:path'
 import { Store } from './store'
 
 // PGlite is embedded. One local process per data directory, including CLI maintenance.
-export function localStore() {
-  const dir = resolve(process.env.DATA_DIR || 'data')
+export function localStore(directory = process.env.DATA_DIR || 'data') {
+  const dir = resolve(directory)
   mkdirSync(dir, { recursive: true })
   const file = resolve(dir, 'db.pid')
   if (existsSync(file)) {

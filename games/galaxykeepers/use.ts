@@ -1,5 +1,5 @@
 // What the E key does right now. The server and the client share the choice so the prompt never lies.
-import { caches, heroes, improvised, items, mobs, type HeroId } from './data'
+import { caches, canReviveAtStation, heroes, improvised, items, mobs, rules, type HeroId } from './data'
 import { eyeOf, look, Lock, type Body } from './walk'
 import { inShip, type Level, type V } from './ground'
 import type { Ship } from './space'
@@ -68,8 +68,8 @@ export function choose(s: Scene, id: string, b: Body): Option | undefined {
       offer(
         {
           id: 'revive:' + p.id,
-          label: 'Stabilize ' + (p.name ?? heroes[p.hero].name),
-          hold: 2.6,
+          label: 'Revive ' + (p.name ?? heroes[p.hero].name),
+          hold: rules.revive,
           x: p.x,
           y: p.y + 0.4,
           z: p.z,
@@ -112,7 +112,7 @@ export function choose(s: Scene, id: string, b: Body): Option | undefined {
       offer({ ...q, label: no || q.label, id: no ? 'nothing' : 'helm', hold: 0 }, 2.6)
       continue
     }
-    if (q.id === 'store' && crew.some((m) => m.lock === Lock.dead)) {
+    if (q.id === 'store' && crew.some(canReviveAtStation)) {
       offer({ ...q, label: 'Supplies · Revive crew', hold: 0 }, 2.9)
       continue
     }

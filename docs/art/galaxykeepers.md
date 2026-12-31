@@ -75,9 +75,15 @@ Skitters hunt in packs. Hornbacks charge, so step aside, and wounded ones rage. 
 
 Jumpscares need a real creature next to you and leave a long pause in between. Heartbeat, breathing and whispers follow how scared your hero is. **Reduced motion** in Settings softens the scares.
 
-Hold **E** to stabilize a bleeding crewmate before they die. Once dead, you can only spectate. Click or press **Space** to switch between surviving friends. Anyone left outside when the ship departs dies.
+**Downed** crew have 30 seconds. Stand beside them and hold **E** to complete the rescue before time runs out. The clock keeps counting during the hold.
 
-Hold **E** near a body to drag it back to the ship. **G** lets go. At **Halo Bazaar**, visit **Supplies & recovery** to revive a crewmate for 67 credits, or for free if their body made it aboard. If every human pilot dies, an emergency tow brings the ship to Halo. The station restores one pilot and collects any unpaid balance from future salvage sales.
+**Dead** crew can only spectate. Click or press **Space** to switch between surviving friends. Anyone left outside when the ship departs dies.
+
+Hold **E** near a body to drag it back to the ship. **G** lets go. At **Halo Bazaar**, visit **Supplies & recovery** to revive a crewmate for 67 credits, or for free if their body made it aboard. When all human pilots die, an emergency tow can bring the ship to Halo. The station restores an eligible pilot and collects any unpaid balance from future salvage sales.
+
+**Chasms** can appear in some facilities. Look for the striped edges. Line up with the opposite platform, move forward and press **Space** before the edge. Falling in kills you immediately and takes you out for the rest of this run, even at Halo. If every human pilot is lost to a chasm, the contract ends.
+
+Outside on hostile worlds, a soft score fades in. Inside, listen for directional cues from Skitters, Listeners, Hornbacks and Lampmoths. Gloam makes no sound.
 
 ## Outside on danger worlds
 

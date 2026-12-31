@@ -776,7 +776,7 @@ export const rules = {
   day: 350, // seconds until the ship must leave
   dusk: 165, // giants show on the horizon
   night: 205,
-  bleed: 45,
+  bleed: 30,
   revive: 2.6,
   tank: 100,
   landing: 5.5,
@@ -786,6 +786,8 @@ export const rules = {
   battery: 150, // seconds of continuous light
   chargeTime: 12,
 }
+export const canReviveAtStation = ({ recovery }: { recovery?: string }) =>
+  recovery === 'aboard' || recovery === 'field' || recovery === 'lost'
 export const quotaFor = (term: number, crew: number) => {
   const base = rules.quota[term] ?? 1900 + (term - 4) * 750
   // Somebody who flies without any crew gets a smaller contract that also grows slower.

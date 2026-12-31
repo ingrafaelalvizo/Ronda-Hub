@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { heroes, places, rules, type HeroId } from './data'
+import { canReviveAtStation, heroes, places, rules, type HeroId } from './data'
 import { generate, inShip, inside, isInside, roomAt } from './ground'
 import { Nav } from './nav'
 import { Sim, type Mate } from './sim'
@@ -307,6 +307,145 @@ describe('danger', () => {
     run(s, rules.bleed + 0.5)
     expect(a.body.lock).toBe(Lock.dead)
     expect(a.recovery).toBe('field')
+  })
+  it('counts a rescue hold against the 30 seconds, even if the helper acts first', () => {
+    const s = crew(['quill', 'daxer'])
+    touch(s, 'moss')
+    s.mobs = []
+    const [helper, down] = s.crew
+    put(down, 0, 0, 14)
+    put(helper, 0, 0, 15.4)
+    s.hurt(down, 999, helper.body, 'brute')
+    expect(down.bleed).toBe(30)
+    run(s, 28)
+    hold(s, helper.id, bit.use, 119 / 60, { yaw: 0, pitch: -0.6 })
+    expect(helper.hold).toBe('revive:' + down.id)
+    expect(down.body.lock).toBe(Lock.down)
+    expect(s.view(down.id).crew[1].bleed).toBeGreaterThan(0)
+    hold(s, helper.id, bit.use, dt, { yaw: 0, pitch: -0.6 })
+    expect(down.body.lock).toBe(Lock.dead)
+    expect(down.recovery).toBe('field')
+    expect(helper.hold).toBe('')
+    expect(helper.revives).toBe(0)
+    hold(s, helper.id, bit.use, 1, { yaw: 0, pitch: -0.6 })
+    expect(helper.dragging).toBe('')
+  })
+  it('preserves the full crawl window when alone before towing the pilot to Halo', () => {
+    const s = crew()
+    touch(s, 'moss')
+    s.mobs = []
+    const a = s.crew[0]
+    put(a, 0, 0, 14)
+    s.hurt(a, 999, a.body, 'brute')
+    run(s, 29)
+    expect(s.phase).toBe('ground')
+    expect(a.body.lock).toBe(Lock.down)
+    run(s, 1)
+    expect(a.body.lock).toBe(Lock.dead)
+    run(s, 4.4 + rules.launch + rules.landing)
+    expect(s.at).toBe('halo')
+    expect(a.body.lock).toBe(Lock.free)
+    expect(s.view(a.id).rescueDebt).toBe(7)
+  })
+  it('keeps the timer running after crawling aboard and prevents changing heroes to escape it', () => {
+    const s = crew(['quill', 'root'])
+    touch(s, 'moss')
+    const [a, b] = s.crew
+    s.hurt(a, 999, b.body, 'brute')
+    s.launch()
+    run(s, rules.launch + 0.5)
+    expect(s.phase).toBe('space')
+    s.setHero(a, 'daxer')
+    expect(a.body.lock).toBe(Lock.down)
+    expect(a.hp).toBe(0)
+    expect(a.bleed).toBeCloseTo(30 - rules.launch - 0.5)
+    run(s, 30 - rules.launch - 0.5)
+    expect(a.body.lock).toBe(Lock.dead)
+    expect(a.recovery).toBe('aboard')
+  })
+  it('never offers or accepts station revival for chasm victims, including on an emergency tow', () => {
+    const s = crew(['quill', 'root'])
+    touch(s, 'moss')
+    const [a, b] = s.crew
+    s.fallIntoChasm(a)
+    expect(a.body.lock).toBe(Lock.dead)
+    expect(a.recovery).toBe('abyss')
+    expect(a.bleed).toBe(0)
+    put(b, 0, 0, 14)
+    s.die(b)
+    run(s, 4.4 + rules.launch + rules.landing)
+    expect(s.at).toBe('halo')
+    expect(b.body.lock).toBe(Lock.free)
+    expect(s.view(b.id).rescueDebt).toBe(7)
+    expect(s.view(b.id).crew.filter(canReviveAtStation)).toHaveLength(0)
+    const store = s.level.spots.find((q) => q.id === 'store')!
+    put(b, store.x, store.y, store.z)
+    s.credits = 100
+    s.action(b.id, { type: 'revive', id: a.id, key: '', n: 0 })
+    expect(s.credits).toBe(100)
+    expect(a.body.lock).toBe(Lock.dead)
+    expect(a.recovery).toBe('abyss')
+  })
+  it('keeps the countdown and death penalties when a player leaves and rejoins the same run', () => {
+    const s = crew(['quill', 'daxer', 'root'])
+    touch(s, 'moss')
+    s.mobs = []
+    const [a, b] = s.crew
+    put(a, 0, 0, 14)
+    s.hurt(a, 999, b.body, 'brute')
+    s.fallIntoChasm(b)
+    s.leave(a.id)
+    s.leave(b.id)
+    run(s, 10)
+    s.join(a.id, a.name)
+    s.join(b.id, b.name)
+    expect(s.mate(a.id)!.body.lock).toBe(Lock.down)
+    expect(s.mate(a.id)!.bleed).toBeCloseTo(20)
+    expect(s.mate(b.id)!.body.lock).toBe(Lock.dead)
+    expect(s.mate(b.id)!.recovery).toBe('abyss')
+    s.leave(a.id)
+    run(s, 21)
+    s.join(a.id, a.name)
+    expect(s.mate(a.id)!.body.lock).toBe(Lock.dead)
+    expect(s.mate(a.id)!.recovery).toBe('field')
+    s.leave(a.id)
+    s.launch()
+    run(s, rules.launch + 0.2)
+    s.join(a.id, a.name)
+    expect(s.mate(a.id)!.recovery).toBe('lost')
+  })
+  it('allows an AI crewmate to complete a rescue after launch', () => {
+    const s = crew(['quill'], 2)
+    touch(s, 'moss')
+    const a = s.mate('p0')!,
+      helper = s.crew.find((q) => q.bot)!
+    s.launch()
+    run(s, rules.launch - 0.2)
+    put(a, 0, 1.2, 3)
+    put(helper, 0, 1.2, 4.4)
+    a.body.lock = Lock.down
+    a.hp = 0
+    a.bleed = rules.bleed
+    run(s, 5)
+    expect(s.phase).toBe('space')
+    expect(a.body.lock).toBe(Lock.free)
+    expect(helper.revives).toBe(1)
+  })
+  it('ends a run if a chasm takes the last pilot and the body in tow, even with bots aboard', () => {
+    const s = crew(['quill', 'root'], 3)
+    touch(s, 'moss')
+    const a = s.mate('p0')!,
+      b = s.mate('p1')!
+    put(a, 0, 0, 14)
+    s.die(a)
+    b.dragging = a.id
+    s.fallIntoChasm(b)
+    s.tick(dt)
+    expect(a.recovery).toBe('abyss')
+    expect(b.recovery).toBe('abyss')
+    expect(b.dragging).toBe('')
+    expect(s.over?.win).toBe(false)
+    expect(s.over?.title).toContain('chasm')
   })
   it('blocks a dead captain, hands off command, lets a friend tow and release the body and revives free only on station', () => {
     const s = crew(['quill', 'root'])

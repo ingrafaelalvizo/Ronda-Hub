@@ -153,7 +153,7 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
   if (m.stun > 0) {
     m.stun -= dt
     if (m.kind === 'skinner' || m.kind === 'moth')
-      m.y += Math.max(-9 * dt, g.floor(m.x, m.z, m.y + 0.3, 0.3) - m.y)
+      m.y += Math.max(-9 * dt, g.stride(m.x, m.z, m.y + 0.3, 0.3) - m.y)
     if (m.state !== 'stun') {
       s.release(m)
       set(m, 'stun')
@@ -314,7 +314,7 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
     // A crawler on the ceiling still uses the doorways.
     const x = m.x,
       z = m.z,
-      p = m.kind === 'skinner' ? { x, y: g.floor(x, z, g.elevation(x, z) + 0.8, 0.2), z } : m,
+      p = m.kind === 'skinner' ? { x, y: g.stride(x, z, g.elevation(x, z) + 0.8, 0.2), z } : m,
       hit = slide(p, m.vx * dt, m.vz * dt, r, Math.min(2.4, spec.height), g)
     m.x = p.x
     m.z = p.z
@@ -324,7 +324,7 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
       m.z = z
     }
     if (m.kind === 'skinner') return hit
-    const y = g.floor(m.x, m.z, m.y + 0.6, r)
+    const y = g.stride(m.x, m.z, m.y + 0.6, r)
     m.y += (y - m.y) * Math.min(1, dt * 14)
     return hit
   }

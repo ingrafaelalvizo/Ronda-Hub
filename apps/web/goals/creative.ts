@@ -9,8 +9,9 @@ import type { Studio } from '../../../games/studio16/shared'
 import type { View as Lab } from '../../../games/paradox/wire'
 import type { View as Circuit } from '../../../games/pista/net'
 import type { View as Keepers } from '../../../games/galaxykeepers/sim'
-import { place, rules } from '../../../games/galaxykeepers/data'
+import { canReviveAtStation, place, rules } from '../../../games/galaxykeepers/data'
 import { inShip } from '../../../games/galaxykeepers/ground'
+import { Lock } from '../../../games/galaxykeepers/walk'
 
 function warning(seconds: number, label: string) {
   return seconds > 0 && seconds <= 6 ? `${label} · ${Math.ceil(seconds)}s` : undefined
@@ -780,10 +781,23 @@ const galaxykeepers: GoalReader = ({ state, id, options }) => {
     if (!s || !me) return 'Pick a role and fly to a world with loot'
     if (s.over) return 'See how the expedition went'
     if (s.phase === 'choose') return me.picked ? 'Waiting for the crew' : 'Pick a lab role or hero and join the crew'
-    if (me.lock === 4) return me.recovery==='field'?'Recover the body for free station revival':'Spectate · Revival at Halo Bazaar ' + (me.recovery==='aboard'?'is free':'costs '+rules.cloneFee+' credits')
-    if (me.lock === 3) return 'A crewmate can stabilize you before you bleed out'
+    if (me.recovery === 'abyss') return 'Spectate · Chasm deaths are permanent this run'
+    if (me.lock === Lock.dead) {
+      if (me.recovery === 'field') return 'Spectate · Crew can bring you aboard for free revival'
+      const price = me.recovery === 'aboard' ? 'is free' : `costs ${rules.cloneFee} credits`
+      return 'Spectate · Revival at Halo Bazaar ' + price
+    }
+    if (me.lock === Lock.down) {
+      const help = s.crew.some((c) => c.lock < Lock.down)
+        ? 'A crewmate can hold E to revive you'
+        : inShip(me)
+          ? 'Stay aboard for free station revival'
+          : 'Crawl aboard for free station revival'
+      return `Down · ${Math.ceil(me.bleed)}s left · ${help}`
+    }
     if (me.dragging) return 'Bring the body aboard for free revival · G to release'
-    if (s.phase==='ground'&&at?.kind==='market'&&s.crew.some(c=>c.lock===4))return 'Revive fallen crew at Supplies'
+    if (s.phase === 'ground' && at?.kind === 'market' && s.crew.some(canReviveAtStation))
+      return 'Revive fallen crew at Supplies'
     if (s.phase==='ground'&&me.battery===0&&!inShip(me))return 'Return to the ship to recharge your flashlight'
     if (s.phase === 'space') {
       if (s.cycles <= 0) return 'Sell your cargo at Halo Bazaar'
@@ -798,7 +812,7 @@ const galaxykeepers: GoalReader = ({ state, id, options }) => {
     if (loot > 0) return me.x > 220 ? 'Carry the loot out and to the ship' : 'Drop the loot in the cargo bay'
     return me.x > 220 ? 'Scan with Z and search for valuables or a club' : 'Find the main entrance'
   }
-  const down = s?.crew.find((c) => c.lock === 3 && c.id !== id)
+  const down = me && me.lock < Lock.down && s?.crew.find((c) => c.lock === Lock.down)
   return {
     win:
       String(options.contract) === '99'
@@ -810,7 +824,7 @@ const galaxykeepers: GoalReader = ({ state, id, options }) => {
       s?.phase === 'launch'
         ? 'Ramp closes in ' + Math.ceil(s.left) + 's'
         : down
-          ? down.name + ' is down'
+          ? `${down.name} is down · ${Math.ceil(down.bleed)}s · Hold E to revive`
           : s?.phase === 'ground' && at?.kind === 'danger' && rules.day - s.day < 60
             ? 'Ship leaves in ' + Math.max(0, Math.ceil(rules.day - s.day)) + 's'
             : undefined,
@@ -825,7 +839,7 @@ const galaxykeepers: GoalReader = ({ state, id, options }) => {
       ['Z', 'Scan nearby loot and its value on the ground'],
       ['J / U', 'Emotes or shipboard locker'],
       ['Space + direction', 'Boost while jumping as Quiller'],
-      ['E', 'Interact, stabilize or drag a body. Revive at Halo Bazaar Supplies.'],
+      ['E', `Interact, revive within ${rules.bleed}s or drag bodies aboard. Chasm falls are permanent.`],
       ['B', 'Paint and turrets in space. Change ship at Halo Bazaar'],
       ['G / 1–6', 'Drop or select an item'],
       ['F', 'Flashlight · Recharge aboard the ship. Flash three times to repel Gloam.'],

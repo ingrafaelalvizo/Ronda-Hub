@@ -29,6 +29,7 @@ export type Cache = V & { kind: CacheKind; yaw: number; room: number; deep: numb
 export const deck = 1.2 // ship floor height above the landing pad
 export const inside = 400 // interiors sit far to the side of the surface
 export const cell = 12
+export const chasmHalf = 1 // metres either side of the centre, across the entire room
 export const grid = 7
 export const indoorReach = 68
 const step = 0.55
@@ -43,6 +44,7 @@ export class Ground {
   open: boolean[] = [] // per door index
   rampOpen = false
   descents: number[] = [] // z centres of stairs between successive, offset floors
+  chasms: Room[] = []
   limit = 0 // walkable radius of the surface, 0 in space
   private cells = new Map<number, number[]>()
   constructor(public height: (x: number, z: number) => number = () => -60) {}
@@ -73,8 +75,23 @@ export class Ground {
     for (const mid of this.descents) y -= Math.max(0, Math.min(4, (z - mid + 4) / 2))
     return y
   }
+  chasmAt(x: number, z: number, margin = 0) {
+    for (const q of this.chasms)
+      if (Math.abs(x - q.x) < chasmHalf + margin && Math.abs(z - q.z) < cell / 2) return q
+  }
+  // Allow the last fraction of a landing, but never a whole step up from below the lip.
+  missedLanding(p: V) {
+    const gap = this.chasmAt(p.x, p.z)
+    return gap !== undefined && p.y < gap.y - 0.12
+  }
+  // Creatures bound across the shaft. Pathfinding treats it as a level crossing.
+  stride(x: number, z: number, top: number, r: number) {
+    const q = this.chasmAt(x, z)
+    return q ? q.y + 0.7 * (1 - ((x - q.x) / chasmHalf) ** 2) : this.floor(x, z, top, r)
+  }
   // Highest surface below `top` under a round footprint.
   floor(x: number, z: number, top: number, r = 0.2) {
+    if (this.chasmAt(x, z, -r * 0.7)) return -60
     let y = this.elevation(x, z)
     for (const s of this.slopes)
       if (this.rampOpen && x > s.x0 && x < s.x1 && z > s.z0 - 0.1 && z < s.z1) {
@@ -151,7 +168,17 @@ export class Ground {
               if (edge > t && edge < next) next = edge
             }
         const end = o.y + d.y * next - this.elevation(o.x, o.z + d.z * next)
-        if (end < 0) return t + ((next - t) * Math.max(0, above)) / (Math.max(0, above) - end)
+        if (end < 0) {
+          const hit = t + ((next - t) * Math.max(0, above)) / (Math.max(0, above) - end)
+          const q = this.chasmAt(o.x + hit * d.x, o.z + hit * d.z)
+          if (!q) return hit
+          // A beam entering a shaft stops at its far wall, not an invisible floor.
+          return Math.min(
+            best,
+            d.x ? (q.x + Math.sign(d.x) * chasmHalf - o.x) / d.x : Infinity,
+            d.z ? (q.z + (Math.sign(d.z) * cell) / 2 - o.z) / d.z : Infinity,
+          )
+        }
         above = end
         t = next
       }
@@ -731,6 +758,30 @@ function interior(lv: Level, p: Place, r: () => number, crew: number) {
   const last = rooms[deepest]
   lv.vault = { x: last.x, y: last.y + 0.5, z: last.z }
   furnish(lv, rng((lv.seed * 2713 + 77) >>> 0), deepest)
+  // Cut only straight crossings with two clear run-ups. Keep the seeded layout,
+  // room contents, stairs, gates, side passages and crawl vents intact.
+  for (let level = 1; level <= floors; level++) {
+    const options = rooms.filter((a, n) => {
+      if (a.level !== level || a.depth < 2 || n === far || a.type === 'stairs' || a.type === 'machine')
+        return false
+      const links = lv.links.get(n)!
+      if (links.length !== 2 || links.some((m) => rooms[m].j !== a.j)) return false
+      if (rooms.some((q) => q !== a && q.chamber === a.chamber)) return false
+      if (
+        lv.breaker?.room === n ||
+        lv.caches.some((q) => q.room === n && Math.abs(q.x - a.x) < chasmHalf + 0.65)
+      )
+        return false
+      return [-1, 1].every((dz) => {
+        const m = at.get(key(a.i, a.j + dz))
+        return m === undefined || !vents.has(pair(n, m))
+      })
+    })
+    if (!options.length || r() > 0.85) continue
+    g.chasms.push(options[Math.floor(r() * options.length)])
+    if (g.chasms.length === 2) break
+  }
+  lv.loot = lv.loot.filter((q) => !g.chasmAt(q.x, q.z, 0.7))
 }
 const depthOf: Record<CacheKind, number> = {
   locker: 0.56,
@@ -867,7 +918,8 @@ export function roomPoint(lv: Level, n: number, r: () => number, radius = 0.6) {
     const x = a.x + (r() - 0.5) * (cell - 2.4),
       z = a.z + (r() - 0.5) * (cell - 2.4)
     const y = lv.ground.elevation(x, z)
-    if (!lv.ground.hit(x, y, z, radius, 1.6, 0.1)) return { x, y, z }
+    if (!lv.ground.chasmAt(x, z, radius + 0.4) && !lv.ground.hit(x, y, z, radius, 1.6, 0.1))
+      return { x, y, z }
   }
   return { x: a.x + (a.type === 'stairs' ? 0 : 1.9), y: a.y, z: a.z }
 }

@@ -658,7 +658,7 @@ function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
       <div className="lobbyPanel">
         <div className="spread">
           <h1>{waiting ? 'Next round' : final ? 'Round complete' : 'Lobby'}</h1>
-          {host && !waiting && (
+          {host && !waiting && !ui.local && (
             <Icon label="Room settings" onClick={() => open('options', r.game)}>
               <Settings2 />
             </Icon>
@@ -666,7 +666,9 @@ function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
         </div>
         <div className="row">
           <Lock />
-          {{ friends: 'Friends only', private: 'Invite only', public: 'Public' }[r.privacy]}{' '}
+          {ui.local
+            ? 'On this device'
+            : { friends: 'Friends only', private: 'Invite only', public: 'Public' }[r.privacy]}{' '}
           <span className="quiet">·</span> {r.members.length} of {r.max} players
         </div>
         {waiting && (
@@ -826,10 +828,16 @@ function Active({ ui }: { ui: UI }) {
             <Menu />
           </Icon>
           <strong>{game.name}</strong>
-          <button className="barBtn" onClick={() => open('members')}>
-            <Users />
-            {r.members.length}/{r.max}
-          </button>
+          {ui.local ? (
+            <small className="row">
+              <Monitor /> Solo · local
+            </small>
+          ) : (
+            <button className="barBtn" onClick={() => open('members')}>
+              <Users />
+              {r.members.length}/{r.max}
+            </button>
+          )}
           {r.max > 1 && (
             <button className="barBtn" onClick={() => open('invite', 'room')}>
               <UserPlus />
@@ -846,10 +854,14 @@ function Active({ ui }: { ui: UI }) {
         {!waiting && <GoalBar key={r.matchId ?? r.id} ui={ui} />}
         <div className="row">
           {ping > 130 && <small>{ping} ms</small>}
-          <Icon label="Quick chat" onClick={() => open('quick')}>
-            <MessageCircle />
-          </Icon>
-          <Notifications ui={ui} />
+          {!ui.local && (
+            <>
+              <Icon label="Quick chat" onClick={() => open('quick')}>
+                <MessageCircle />
+              </Icon>
+              <Notifications ui={ui} />
+            </>
+          )}
           <Icon label={volume > 0 ? 'Mute' : 'Unmute'} onClick={() => setVolume(volume > 0 ? 0 : 0.77)}>
             {volume > 0 ? <Volume2 /> : <VolumeX />}
           </Icon>
@@ -943,11 +955,11 @@ function App() {
   }, [room?.id, room?.phase])
   useEffect(() => {
     const follow = () => {
-      if (invitation()) open('join', invitation())
+      if (invitation() && !hub.local) open('join', invitation())
     }
     window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
-  }, [])
+  }, [hub.local])
   useEffect(() => {
     document.documentElement.classList.toggle('reduced', reduced)
   }, [reduced])

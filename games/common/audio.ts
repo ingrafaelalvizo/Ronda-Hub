@@ -14,7 +14,7 @@ type Layer = {
   fm?: [number, number] // modulator ratio, depth in Hz
   drive?: number
 }
-type Recipe = { l: Layer[]; wet?: number; vary?: number }
+type Recipe = { l: Layer[]; wet?: number; vary?: number; gap?: number }
 const n = (f: number, t: number, g: number, o: Partial<Layer> = {}): Layer => ({ w: 'noise', f, t, g, ...o })
 const o = (w: OscillatorType, f: number, t: number, g: number, x: Partial<Layer> = {}): Layer => ({
   w,
@@ -242,6 +242,33 @@ export const recipes = {
   cheer: { l: [n(1100, 1.5, 0.3, { a: 0.3, q: 0.7, curve: 1.5 }), n(2500, 1.3, 0.15, { a: 0.4, q: 1.2, curve: 1.5 })], wet: 0.4 },
   bell: { l: [o('sine', 880, 1.4, 0.18, { fm: [3.5, 700], curve: 3 }), o('sine', 1760, 0.9, 0.06, { curve: 3 })], wet: 0.5 },
   thunder: { l: [n(320, 2.4, 0.8, { a: 0.06, to: 60, type: 'lowpass', curve: 1.4 }), n(1900, 0.35, 0.3, { to: 300 })], vary: 0.2, wet: 0.7 },
+  // Galaxy Keepers. Short, breathy calls leave room for footsteps and voice chat.
+  listenerBreath: {
+    l: [
+      n(440, 0.38, 0.3, { a: 0.14, to: 950, q: 1.8 }),
+      n(860, 1.28, 0.28, { d: 0.28, a: 0.2, to: 270, q: 1.2, curve: 1.4 }),
+      o('sine', 168, 1.12, 0.036, { d: 0.32, a: 0.18, to: 91, fm: [0.06, 19], curve: 1.4 }),
+    ],
+    vary: 0.1, wet: 0.34, gap: 3,
+  },
+  hornbackGrowl: {
+    l: [
+      o('triangle', 116, 1.36, 0.06, { a: 0.12, to: 51, fm: [0.29, 54], curve: 1.4 }),
+      n(460, 1.13, 0.34, { a: 0.15, to: 160, curve: 1.3 }),
+      n(920, 0.67, 0.2, { d: 0.11, a: 0.1, to: 390, q: 1.6 }),
+    ],
+    vary: 0.11, wet: 0.24, gap: 1.6,
+  },
+  skitterRasp: {
+    l: [0, 0.11, 0.28].map((d) => n(1950 - d * 2200, 0.23, 0.24, { d, a: 0.022, to: 480, q: 1.9 })),
+    vary: 0.17, wet: 0.23, gap: 2.5,
+  },
+  mothWings: {
+    l: [0, 0.21, 0.37, 0.49].map((d) =>
+      n(570 + d * 1400, 0.36, 0.28, { d, a: 0.068, to: 260, q: 0.78, curve: 1.8 }),
+    ),
+    vary: 0.1, wet: 0.12, gap: 1.4,
+  },
 } satisfies Record<string, Recipe>
 export type Sfx = keyof typeof recipes
 
@@ -290,7 +317,7 @@ const moods = {
   medieval: { bpm: 92, root: 50, chords: [[0, 7, 12], [-2, 5, 10], [3, 7, 10], [-5, 2, 7]], scale: [0, 2, 3, 5, 7, 9, 10], pad: 'triangle', drums: 'soft', swing: 0 },
   party: { bpm: 118, root: 52, chords: [[0, 4, 7], [5, 9, 12], [-3, 0, 4], [-5, -1, 2]], scale: [0, 2, 4, 7, 9], pad: 'square', drums: 'four', swing: 0.1 },
 } as const
-export type Mood = keyof typeof moods
+export type Mood = keyof typeof moods | 'wastes'
 const hz = (note: number) => 440 * 2 ** ((note - 69) / 12)
 
 export class Sound {
@@ -357,10 +384,10 @@ export class Sound {
     const c = this.ctx
     if (!c || !this.level || c.state !== 'running') return
     // Identical cues inside the gap merge into one. This keeps crowded scenes clean.
-    const last = this.last.get(name) ?? -1
-    if (c.currentTime - last < (p.gap ?? 0.025) || this.live > 48) return
-    this.last.set(name, c.currentTime)
     const recipe: Recipe = recipes[name]
+    const last = this.last.get(name) ?? -Infinity
+    if (c.currentTime - last < (p.gap ?? recipe.gap ?? 0.025) || this.live > 48) return
+    this.last.set(name, c.currentTime)
     const rate = (p.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (recipe.vary ?? 0.02))
     const out = c.createGain()
     out.gain.value = p.gain ?? 1
@@ -510,6 +537,7 @@ export class Sound {
     if (this.song) {
       const old = this.song
       window.clearInterval(old.timer)
+      old.gain.gain.cancelScheduledValues(c.currentTime)
       old.gain.gain.setTargetAtTime(0, c.currentTime, 0.4)
       window.setTimeout(() => old.gain.disconnect(), 2500)
       this.song = undefined
@@ -531,6 +559,23 @@ export class Sound {
     this.song = song
   }
   private compose(song: NonNullable<Sound['song']>) {
+    if (song.mood === 'wastes') {
+      // A low pedal under a drifting minor second. Schedule one slow swell at a
+      // time so passing through an airlock never leaves a melody playing inside.
+      const i = song.step++ % 8,
+        t = Math.max(song.next, this.ctx!.currentTime),
+        root = hz(i === 4 || i === 5 ? 37 : 38),
+        upper = hz([57, 58, 57, 53, 52, 53, 50, 49][i])
+      song.next = t + [5.6, 6.4, 5.8, 8.2][i % 4]
+      if (!this.level) return
+      this.layer(o('triangle', root, 8.4, 0.065, { a: 2.3, curve: 1.1 }), 1, song.gain, t)
+      this.layer(o('sine', root * 2.006, 7, 0.043, { a: 3.1, curve: 1 }), 1, song.gain, t)
+      if (i % 4 !== 3) {
+        this.layer(o('sine', upper, 5.8, 0.029, { a: 2.6, to: upper * 0.987, curve: 1 }), 1, song.gain, t)
+        this.layer(o('sine', upper + 0.8, 5, 0.018, { a: 2, curve: 1.2 }), 1, song.gain, t + 1.3)
+      }
+      return
+    }
     const m = moods[song.mood],
       step = song.step++,
       sixteenth = 60 / m.bpm / 4,

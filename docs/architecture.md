@@ -1,6 +1,10 @@
 # Arquitectura y alta de juegos
 
-El workspace de pnpm comparte herramientas y versiones en la raíz. React y Vite sirven la interfaz. El catálogo importa manifiestos pequeños. El cliente se carga mediante `import.meta.glob` al entrar en la partida. En el servidor, `apps/server/registry.ts` registra las funciones que crean simulaciones. La página descargada por el jugador no importa los módulos de servidor.
+El workspace de pnpm comparte herramientas y versiones en la raíz. React y Vite sirven la interfaz. El catálogo importa manifiestos pequeños. El cliente se carga mediante `import.meta.glob` al entrar en la partida. En el servidor, `apps/server/registry.ts` registra las funciones que crean simulaciones.
+
+Para las partidas individuales compatibles, `apps/web/solo.worker.ts` carga bajo demanda una sola simulación de la lista de `solo-engine.ts` y ejecuta los mismos pasos de 1/60 s. El trabajador procesa los controles del jugador, guarda el progreso en el navegador a través de la página y espera confirmación de cada vista antes de enviar la siguiente. El servidor no acepta resultados ni proyectos de ese trabajador. El hub puede reconectarse en segundo plano.
+
+En las salas en línea, el servidor negocia la compresión de vistas grandes por WebSocket. Cada conexión mantiene una escritura de vista activa y como máximo una vista pendiente, que se sustituye por la más reciente. Se conservan los eventos y las acciones de la sala. El modo `pnpm host:lan` usa este mismo servidor en una dirección privada con una base de datos separada para invitados.
 
 ## Flujo
 

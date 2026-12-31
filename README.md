@@ -37,13 +37,19 @@ Cloud access is off by default. [Firebase setup and save behavior](docs/firebase
 
 Choose **Invite → Copy link** from home. Have a second player open that link in a different browser profile or a private window. Two tabs in one profile share a session. With a six-character code, choose **Join with code**. Links from the earlier Spanish version also work until their codes expire.
 
+### Solo on this device
+
+Choose **Play → Connection → This device · solo** for a local simulation in GalaxyKeepers, Code Blue Hospital, Car Mechanic, Flight Crew, OceanSurvival, Fifth Line, Rain District, Reef Rescue, Skybreak and Tide Club when the mode supports one player. Once loaded, the game can continue through a network outage. Closing or reloading the page ends the match. Local saves are separate from online progress. Choose **Online room** to use server saves, allow invites or reconnect to an active room.
+
 Once everyone appears in **Your party**, click **Play**. For a particular mode choose **Create room** first. In a room invite, check **Include party invite** to let guests join the group. Codes expire after 30 minutes and can be renewed. The party can propose a **Switch game** vote. More than half the group must agree. **Leave → Leave for home** exits the match.
 
 Start in **Roleplay** to hand-fly a jet in Flight Crew, run a shift in Code Blue Hospital or work on an engine swap in Car Mechanic. **Openworld** includes the oceans of OceanSurvival and the star system in GalaxyKeepers. **Horror** includes the shark hunt in Reef Rescue and the dark facilities in GalaxyKeepers. Try **War** for jet combat or team firefights, **Art** for music, drawing and dubbing, and **Engineering** for the garage, circuit bench and portal lab. You can also browse **Sports** and **Strategy**.
 
 ### Two computers on a trusted private network
 
-The default server listens only on this computer. To run a private LAN session deliberately, stop it and restart from the project folder in PowerShell.
+For a player-hosted session on your own Wi-Fi or Ethernet, open **Host LAN.cmd** on one Windows computer or run `pnpm host:lan`. Everyone, including the host, opens the printed address on port 3211. Choose **Create room** and share its invitation. Keep the host terminal open throughout the game. Press Ctrl+C to stop. This guest-only host uses a separate database in `data/lan`. If you have multiple adapters, set `LAN_IP` to the private IPv4 address you want to use before starting. Use only a trusted private network. No port forwarding is needed.
+
+The regular server listens only on this computer. To share that same database on a private LAN, stop it and restart from the project folder in PowerShell.
 
 ```powershell
 pnpm.cmd stop
