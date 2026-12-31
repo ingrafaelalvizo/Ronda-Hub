@@ -10,7 +10,7 @@ type Press = PointerEvent<HTMLButtonElement>
 
 // A short server timeout and pointer capture protect against stuck controls if a tab
 // loses focus or the pilot changes seats before releasing the pointer.
-function useHold(change: (on: boolean) => void, every = 95) {
+export function useHold(change: (on: boolean) => void, every = 95) {
   const hold = useRef(0)
   const latest = useRef(change)
   latest.current = change
@@ -182,7 +182,13 @@ export function Cockpit({
         </header>
         <button className="fc-rated" disabled={!owner} onClick={key('T')} title="Full or idle thrust · T">
           <ChevronsUp size={16} />
-          {!s.started ? 'Take off' : s.power > 0.5 ? 'Idle thrust' : 'Full thrust'}
+          {!s.started
+            ? s.school
+              ? 'Start final'
+              : 'Take off'
+            : s.power > 0.5
+              ? 'Idle thrust'
+              : 'Full thrust'}
         </button>
         {toggle('P', s.assist ? 'Director on' : 'Director off', s.assist, 'Toggle automatic guidance')}
         {!s.flight ? (
@@ -206,7 +212,7 @@ export function Cockpit({
       </div>
       <div className="fc-frame fc-horizon">
         <header>
-          <span>{s.assist ? 'DIRECTOR' : s.stabilise ? 'LEVEL' : 'MANUAL'}</span>
+          <span>{s.assist ? 'DIRECTOR' : s.guided ? 'HAND FLY' : s.stabilise ? 'LEVEL' : 'MANUAL'}</span>
           {owner ? (
             <>
               <Move size={12} />

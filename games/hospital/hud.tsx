@@ -3,10 +3,24 @@ import { useEffect, useReducer, useRef } from 'react'
 import { Activity, Droplet, Hammer, Hand, Moon, Stethoscope, Sun, Thermometer } from 'lucide-react'
 import type { GameProps } from '../../packages/game-sdk'
 import { Bar, Key } from '../common/ui'
-import { backup, clueKeys, cond, dose, orders, meds, needText, signs, tools, type Need } from './data'
+import {
+  backup,
+  careLabel,
+  clueKeys,
+  cond,
+  dose,
+  orderFor,
+  procedures,
+  meds,
+  needText,
+  signs,
+  tools,
+  type Need,
+} from './data'
 import { major, pendulum, plan, rhythm, stepOf, titles, zoneOf, type Op, type StepDef } from './proc'
 import type { Game } from './scene'
-import { first, type PatientView, type View } from './sim'
+import { siteOf } from './map'
+import { first, suits, type PatientView, type View } from './sim'
 
 export const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
 // Redraw a small tree with the predicted state, about 30 times a second.
@@ -116,7 +130,7 @@ export function Work({ v, g }: { v: View; g: Game }) {
     list = plan(o.kind, o.seed, o.level, o.site),
     aide = g.aide
   if (!s) return null
-  const test = o.kind === 'exam' && p?.check && !p.known ? tools.find((t) => t.key === p.check) : undefined
+  const test = o.kind === 'exam' ? tools[g.tool] : undefined
   const recent = performance.now() / 1000 - g.slip.t < 1.4
   const big = major.includes(o.kind)
   const m = aide || s.tag === 'machine' ? undefined : meterOf(o, s)
@@ -171,7 +185,9 @@ export function Work({ v, g }: { v: View; g: Game }) {
                 ? 'Getting the next tool'
                 : s.kind === 'pour'
                   ? `${o.dose} in the bag`
-                  : (test?.name ?? s.text)}
+                  : test && p?.clues[test.key]
+                    ? signs[test.key][p.clues[test.key]!]
+                    : (test?.name ?? s.text)}
           </strong>
           <p>
             {aide
@@ -180,7 +196,9 @@ export function Work({ v, g }: { v: View; g: Game }) {
                 : o.kind === 'cpr'
                   ? 'Hold left mouse to squeeze the air bag. Hold F to charge the defibrillator.'
                   : 'Hold left mouse to keep the patient still.'
-              : (test?.how ?? s.tip)}
+              : test && p?.clues[test.key]
+                ? 'Choose another tool or start care.'
+                : (test?.how ?? s.tip)}
           </p>
           <footer>
             {aide ? (
@@ -202,7 +220,8 @@ export function Work({ v, g }: { v: View; g: Game }) {
                 {s.kind === 'pour' ? (
                   <>
                     <span>
-                      <Key>E</Key>Pack it
+                      <Key>E</Key>
+                      {p ? 'Give medicine' : 'Pack it'}
                     </span>
                     <span>
                       <Key>R</Key>Other bottle
@@ -264,53 +283,108 @@ export function Exam({ v, g, send }: { v: View; g: Game; send: GameProps['send']
     o = g.op,
     p = v.patients.find((q) => q.id === run?.patient)
   if (!run || !o || !p || g.aide) return null
-  const i = p.check ? clueKeys.indexOf(p.check) : -1
-  const tool = tools[i],
-    Icon = icons[i]
-  if (!p.known && tool)
-    return (
-      <div className="cb-tools" role="toolbar" aria-label="Focused check">
-        <button type="button" className="is-on" onClick={() => g.pickTool(i)}>
-          <Key>{String(i + 1)}</Key>
-          <Icon size={22} />
-          <b>{tool.name}</b>
-          <small>{tool.how}</small>
-          <i style={{ width: Math.min(1, o.a[i] ?? 0) * 100 + '%' }} />
-        </button>
-      </div>
-    )
+  const need = p.plan[0]
+  const site = siteOf(p.site)
+  const here = need && site && suits[need].includes(site.kind) && need !== 'rx' && need !== 'rest'
+  const start = (key: string) => send({ type: 'procedure', key, id: p.id })
+  const confirm = () => send({ type: 'order', key: orderFor(p.known), id: p.id })
+  const required = tools.find((tool) => tool.key === p.check)
+  const spot = need ? placeOf(need) : ''
+  const noKits = site && site.kind !== 'xray' && !v.kits[site.kind === 'resus' ? 'ward' : site.kind]
+  const blocked = site?.id === v.broken
   return (
-    <aside className="cb-book" aria-label="Treatment orders">
-      <header>
-        <Activity size={17} />
-        <strong>Treatment orders</strong>
-        <span>{p.hp} HP</span>
-      </header>
-      <div>
-        <p>
-          <b>{cond(p.known).name}</b>
-          <br />
-          {p.check && p.clues[p.check] && signs[p.check][p.clues[p.check]!]}
-        </p>
-        {orders.map(([key, title, sub]) => {
-          const failed = p.struck.includes(key)
+    <>
+      <div className="cb-tools" role="toolbar" aria-label="Examination tools">
+        {tools.map((tool, i) => {
+          const Icon = icons[i],
+            result = p.clues[tool.key]
           return (
             <button
-              key={key}
+              key={tool.key}
               type="button"
-              disabled={failed}
-              onClick={() => send({ type: 'order', key, id: p.id })}
+              aria-label={tool.name}
+              aria-pressed={g.tool === i}
+              className={(g.tool === i ? 'is-on ' : '') + (result ? 'is-done' : '')}
+              onClick={() => g.pickTool(i)}
             >
-              <b>{title}</b>
-              <small>{failed ? 'Made the patient worse' : sub}</small>
+              <Key>{String(i + 1)}</Key>
+              <Icon size={22} />
+              <b>{tool.name}</b>
+              <small>
+                {result
+                  ? signs[tool.key][result]
+                  : !p.known && required === tool
+                    ? 'Required check'
+                    : tool.how}
+              </small>
+              <i style={{ width: Math.min(1, o.a[i] ?? 0) * 100 + '%' }} />
             </button>
           )
         })}
-        <p className="cb-risk" role="status">
-          {p.struck.length ? 'Patient deteriorating. Reconsider the order.' : 'A wrong order can be fatal.'}
-        </p>
       </div>
-    </aside>
+      <aside className="cb-book" aria-label="Treatment orders">
+        <header>
+          <Activity size={17} />
+          <strong>{first(p)}’s care</strong>
+          <span>{p.hp} HP</span>
+        </header>
+        <div>
+          {!need ? (
+            <p>
+              <b>Unknown condition</b>
+              <br />
+              Use the {required?.name.toLowerCase()} on the white rings to reveal the care plan.
+            </p>
+          ) : (
+            <>
+              <p>Recommended for {p.arrest ? 'collapse' : cond(p.known).name.toLowerCase()}</p>
+              <button
+                type="button"
+                className="cb-recommended"
+                onClick={() => {
+                  if (here) start(need)
+                  else if (p.need === 'exam') confirm()
+                  else send({ type: 'quit' })
+                }}
+              >
+                <b>{careLabel[need]}</b>
+                <small>
+                  {here
+                    ? 'Start now'
+                    : need === 'rx'
+                      ? 'Fill at the pharmacy'
+                      : p.site.startsWith('ward') && need === 'rest'
+                        ? 'Continue observation'
+                        : 'Move to the ' + spot}
+                </small>
+              </button>
+              {need !== 'rest' && !here && (
+                <button type="button" onClick={() => start(need)}>
+                  <b>Use portable kit here</b>
+                  <small>{need === 'rx' ? 'Prepare and give medicine now' : '15% lower care quality'}</small>
+                </button>
+              )}
+              <p className="cb-risk" role="status">
+                {blocked
+                  ? 'Repair the machine first.'
+                  : noKits
+                    ? 'Cart empty. Bring a supply box.'
+                    : 'Other procedures can hurt this patient. Completing one may cost a life.'}
+              </p>
+              <div className="cb-options">
+                {procedures
+                  .filter((key) => key !== need)
+                  .map((key) => (
+                    <button type="button" key={key} onClick={() => start(key)}>
+                      <b>{careLabel[key]}</b>
+                    </button>
+                  ))}
+              </div>
+            </>
+          )}
+        </div>
+      </aside>
+    </>
   )
 }
 // Everything a doctor needs to know, in one card.
@@ -330,9 +404,10 @@ export function Chart({ p, v, rx }: { p: PatientView; v: View; rx?: boolean }) {
       {p.allergy >= 0 && <p className="is-bad">Allergic to {meds[p.allergy].name}</p>}
       {rx && med !== undefined && (
         <p>
-          {swap ? `Use ${meds[backup(med)].name} instead` : `For: ${meds[med].use.toLowerCase()}`}
-          <br />
-          {v.level === 0 ? `${due} ${due === 1 ? 'pill' : 'pills'}` : '1 pill per 20 kg, rounded'}
+          {swap ? 'Use backup ' : ''}
+          <b>
+            {meds[swap ? backup(med) : med].name} · {due} {due === 1 ? 'pill' : 'pills'}
+          </b>
         </p>
       )}
       {!rx && (
@@ -349,7 +424,7 @@ export function Chart({ p, v, rx }: { p: PatientView; v: View; rx?: boolean }) {
           <div className="cb-plan">
             {(p.plan.length ? p.plan : [p.need]).map((n, i) => (
               <span key={n + i} className={i === 0 ? 'is-now' : ''}>
-                {n === 'exam' && !p.known ? 'Focused check' : n ? titleOf(n as Need) : 'All done'}
+                {n === 'exam' && !p.known ? 'Examine first' : n ? careLabel[n] : 'All done'}
               </span>
             ))}
           </div>
@@ -362,6 +437,4 @@ export function Chart({ p, v, rx }: { p: PatientView; v: View; rx?: boolean }) {
     </article>
   )
 }
-const titleOf = (n: Need) =>
-  n === 'exam' ? 'Choose treatment' : n === 'rest' ? 'Ward' : n === 'rx' ? 'Medicine' : titles[n]
 export const placeOf = (n: string) => needText[n as Need]?.[1] ?? ''

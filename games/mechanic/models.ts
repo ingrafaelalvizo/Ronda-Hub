@@ -2,6 +2,7 @@
 import * as T from 'three'
 import { clay, type Clay, type Finish } from './clay'
 import { cylinders, type Kind, type V3 } from './data'
+import { props } from './props'
 
 const steel = 0xb4bac1,
   iron = 0x59626b,
@@ -105,6 +106,7 @@ function tyre(c: Clay, flat: boolean) {
     })
 }
 const build: Record<Kind, (c: Clay) => void> = {
+  ...props,
   wheel: (c) => tyre(c, false),
   disc: (c) => {
     c.at([0, 0, 0], [0, 0, -Math.PI / 2], () => {

@@ -952,7 +952,7 @@ function decorate(waiting: Clay, all: Map<string, Clay>, signs: Signs) {
   ]
   for (const [text, color, x, y, z, yaw, art] of posters) signs.poster(text, color, x, y, z, yaw, art)
   // Mask dispenser and hand gel in the hall
-  const hall = new Clay()
+  const hall = all.get('hall') ?? new Clay()
   hall.box(0xffffff, 1.16, 1.3, 3, 0.12, 0.42, 0.5, { rough: 0.35, bevel: 0.03 })
   hall.box(0x7fd0e8, 1.23, 1.22, 3, 0.03, 0.14, 0.36, { rough: 0.9 })
   hall.box(0xe8685c, 1.225, 1.42, 3, 0.012, 0.09, 0.09, { bevel: 0.004 })

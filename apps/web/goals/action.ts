@@ -14,18 +14,26 @@ const vuelo: GoalReader = ({ state: s, id, options }) => {
     needsKit = s?.jobs?.[0]?.kind === 7 && !me?.carrying
   const km = s && (s.length * (s.alt ? 0.65 : 1) - s.d) / 1000
   const landing = ['Approach', 'Flare'].includes(s?.phase)
+  const school = options.route === 'final'
+  const raise = s?.invert ? '↓' : '↑'
   const section = me?.z < -5.9 ? 1 : me?.z < 5.2 ? 2 : 4
   const unbelted = s?.squall > 0 && s.belts !== 7
   const assigned = (role: string) =>
     s?.roles?.[id] !== role && Object.values(s?.roles ?? {}).includes(role) && s.elapsed - s.faultAt < 12
   const engineer = s?.roles?.[id] === 'Engineer'
   const controls: Goal['controls'] = [
-    ['T', 'Take off or cut thrust'],
-    ['Arrows', 'Pitch and bank'],
+    ['J', 'Hand-fly with speed and course support, or return to the director'],
+    ['↑ / ↓', 'Set the flight path. Release to hold it when hand-flying'],
+    ['← / →', 'Bank left or right'],
+    ['T', school ? 'Begin an assisted approach' : 'Assisted takeoff, then full or idle thrust'],
+    ['T after landing', 'Toggle reverse thrust'],
+    ['Y on final', 'Retry the approach'],
     ['W / S', 'Adjust thrust'],
     ['P', 'Toggle flight director'],
     ['M', 'View the route map'],
     ['I', 'Toggle wing anti-ice'],
+    ['K', 'Toggle windshield wipers'],
+    ['Crew', 'Assign roles and choose a relief duty'],
     ['R', 'Level the wings'],
     ['G / F', 'Gear or flaps'],
     ['Drag', 'Thrust levers or yoke'],
@@ -46,8 +54,17 @@ const vuelo: GoalReader = ({ state: s, id, options }) => {
     ['Airline', 'Propose a design or manage the fleet before takeoff'],
   ]
   if (options.route === 'free') controls.push(['H', 'Begin approach'])
-  let next = 'T to take off with the flight director'
-  if (s?.landed) next = 'Touchdown · check your landing grade'
+  let next = school ? 'J to fly the approach · T for auto land' : 'J to hand-fly · T for assisted takeoff'
+  if (s?.landed)
+    next =
+      pilot && !walking && !me?.exterior && s.v > 8
+        ? s.reverse
+          ? 'Hold B to stop on the runway'
+          : 'T for reverse thrust · hold B to brake'
+        : 'Touchdown · check your landing grade'
+  else if (me?.exterior) next = 'C or click to return to the cockpit'
+  else if (s?.phase === 'Rotate' && pilot && !s.assist) next = 'Hold ' + raise + ' to lift the nose and climb'
+  else if (s?.phase === 'Flare' && pilot && !s.assist) next = 'Ease up toward a −1° path for touchdown'
   else if (s?.cargo)
     next = assigned('Dispatch')
       ? 'Dispatch must match the cargo symbols'
@@ -71,7 +88,9 @@ const vuelo: GoalReader = ({ state: s, id, options }) => {
           : pilot
             ? 'Send crew to the forward left extinguisher'
             : 'V to reach the forward left power panel'
-  else if (pilot && s?.ice > 12 && !s.antiIce)
+  else if (engineer && s?.wx?.name === 'Thunderstorm' && !s.antiIce)
+    next = 'Click Heat wings before ice builds up'
+  else if (pilot && s?.ice > 8 && !s.antiIce)
     next = walking ? 'V to reach anti-ice on the flight deck' : 'I to clear ice from the wings'
   else if (s && (!s.bus || !s.sensor))
     next = assigned('Engineer')
@@ -96,7 +115,8 @@ const vuelo: GoalReader = ({ state: s, id, options }) => {
           ? 'Ask your crew for the tower code'
           : 'Match the radio to the tower code'
   else if (walking) {
-    if (unbelted)
+    if (school) next = 'V to check the approach from the cockpit'
+    else if (unbelted)
       next = !(s.belts & section) ? 'B to buckle this cabin section' : 'Move to the next unbuckled section'
     else if (me.holding > 0) next = 'Stay beside this passenger to finish'
     else if (me.making) next = 'Stop the preparation meter in the green zone'
@@ -110,18 +130,30 @@ const vuelo: GoalReader = ({ state: s, id, options }) => {
       next = 'Go to seat ' + (1 + Math.floor(seat / 7)) + 'ABCDEFG'[seat % 7] + ' and press E'
     else if (pilot) next = 'V to return to the flight deck'
     else next = me.carrying ? 'Watch the cabin for a call light' : 'E at the wing exits to collect a tray'
-  } else if (!pilot) next = 'V to enter the cabin and help passengers'
-  else if (s?.started || s?.power > 0.5) {
-    if (!s.flight) next = 'H when ready to approach the runway'
-    else if (landing && !s.gear && s.y > 2) next = 'G to lower the landing gear'
-    else if (!s.assist) next = 'P to let the director guide the plane'
-    else if (landing) next = 'Keep the director on through touchdown'
-    else if (seat != null || unbelted) next = 'V to enter the cabin and help your crew'
-    else next = 'Keep the director on and watch for alerts'
+  } else if (!pilot)
+    next = school
+      ? 'Call out speed, gear and slope for the pilot'
+      : 'V to enter the cabin and help passengers'
+  else if (s?.started || s?.power > 0.05) {
+    if (!s.y && !s.assist) next = 'Hold ' + raise + ' at ' + Math.round(s.rotation * 1.944) + ' kt to rotate'
+    else if (landing && km < 4.6 && !s.gear && s.y > 2) next = 'G to lower the landing gear'
+    else if (landing && km < 4.6 && !s.flaps) next = 'F to extend the flaps'
+    else if (!landing && s.gear && s.y > 22) next = 'G to retract the landing gear'
+    else if (!landing && s.flaps && s.v > 94) next = 'F to retract the flaps'
+    else if (s.wx?.name === 'Thunderstorm' && !s.antiIce) next = 'I for wing heat · K for wipers'
+    else if (s.wx?.shear > 0.1) next = 'Watch for sink · follow the path cue'
+    else if (!s.flight) next = 'H when ready to approach the runway'
+    else if (s.guided) next = 'Tap ↑/↓ to match the gold path cue'
+    else if (!s.assist) next = 'Centre the magenta bars · P for assistance'
+    else if (landing) next = 'J to hand-fly or let the director land'
+    else if (unbelted) next = 'Crew → Buckle rows, or V to help in person'
+    else if (seat != null) next = 'Crew → Serve calls, or V to help in person'
+    else next = 'Open Crew to assign roles and relief duties'
   }
   return {
-    win:
-      options.route === 'free'
+    win: school
+      ? 'Follow the glide slope and land on runway 36. Practice does not change your career.'
+      : options.route === 'free'
         ? 'Explore freely, then press H and land before fuel runs out.'
         : 'Land safely at ' +
           (options.destination === 'harbor'
@@ -156,12 +188,18 @@ const vuelo: GoalReader = ({ state: s, id, options }) => {
                     ? 'Turbulence · secure the cabin'
                     : s.advisory
                       ? s.advisory.role + ' · ' + s.advisory.system + ' · ' + seconds(s.advisory.seconds)
-                      : undefined,
-    medals: [
-      ['Cabin care', 'Help a passenger in person', me?.helped > 0],
-      ['Troubleshooter', 'Fix a fault or buckle a cabin section', me?.fixes > 0],
-      ['Soft landing', 'Land together with a grade of 70 or more', !!s?.landed && s.quality >= 70],
-    ],
+                      : s.wx?.name || undefined,
+    medals: school
+      ? [
+          ['Hand landing', 'Adjust the final path yourself and land', !!s?.handLanding],
+          ['First try', 'Land without retrying the approach', !!s?.landed && !s.retries],
+          ['Smooth arrival', 'Touch down at less than 2.4 m/s', !!s?.landed && s.touch < 2.4],
+        ]
+      : [
+          ['Cabin care', 'Help a passenger in person', me?.helped > 0],
+          ['Troubleshooter', 'Fix a fault or buckle a cabin section', me?.fixes > 0],
+          ['Soft landing', 'Land together with a grade of 70 or more', !!s?.landed && s.quality >= 70],
+        ],
   }
 }
 

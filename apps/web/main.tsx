@@ -42,6 +42,9 @@ import {
   Flag,
   Dices,
   Spade,
+  Club,
+  Disc3,
+  Pyramid,
   Mic,
   Layers,
   Code2,
@@ -133,11 +136,15 @@ export function BrandTitle({ game }: { game: Manifest }) {
 }
 const genres = [
   { name: 'All', ids: [] },
+  { name: 'Openworld', ids: ['ocean', 'galaxykeepers', 'vuelo'] },
+  { name: 'Horror', ids: ['galaxykeepers', 'aleta'] },
+  { name: 'Art', ids: ['studio16', 'tinta', 'cabina'] },
+  { name: 'Gambling', ids: ['poker', 'roulette', 'plinko', 'blackjack'] },
+  { name: 'Roleplay', ids: ['mechanic', 'hospital', 'vuelo', 'hackathon', 'ocean', 'galaxykeepers'] },
+  { name: 'War', ids: ['distrito', 'fifth-line', 'cielo', 'pacto'] },
   { name: 'Engineering', ids: ['mechanic', 'pulso', 'paradox'] },
-  { name: 'Creative', ids: ['studio16', 'tinta', 'cabina'] },
-  { name: 'Action', ids: ['ocean', 'galaxykeepers', 'hospital', 'distrito', 'fifth-line', 'cielo', 'aleta'] },
-  { name: 'Sports & flight', ids: ['costa', 'mareas', 'vuelo', 'cielo'] },
-  { name: 'Strategy', ids: ['hackathon', 'pacto', 'borough', 'spectrum', 'blackjack'] },
+  { name: 'Sports', ids: ['costa', 'mareas'] },
+  { name: 'Strategy', ids: ['hackathon', 'pacto', 'borough', 'spectrum', 'poker'] },
 ]
 const glyphs: Record<string, typeof Gamepad2> = {
   studio16: Music2,
@@ -157,6 +164,9 @@ const glyphs: Record<string, typeof Gamepad2> = {
   borough: Dices,
   spectrum: Layers,
   blackjack: Spade,
+  poker: Club,
+  roulette: Disc3,
+  plinko: Pyramid,
   cabina: Mic,
   hackathon: Code2,
   pacto: Castle,
@@ -421,9 +431,11 @@ function Home({ ui }: { ui: UI }) {
             ? parseInt(g.en.duration) <= 3
             : parseInt(g.en.duration) > 3),
     )
-    .sort(
-      (a, b) => Number(a.max < (party?.members.length ?? 1)) - Number(b.max < (party?.members.length ?? 1)),
-    )
+    .sort((a, b) => {
+      const fit = Number(a.max < count) - Number(b.max < count)
+      const ids = genres[genre].ids
+      return fit || ids.indexOf(a.id) - ids.indexOf(b.id)
+    })
   const showcase = !tab && !query && !genre && size === 'all' && duration === 'all'
   const ordered = showcase ? featuredFirst(listed, day) : listed
   return (
@@ -529,7 +541,7 @@ function Home({ ui }: { ui: UI }) {
         {!!listed.length && (
           <section className="more">
             <h2>
-              {showcase ? 'More games' : 'Results'}{' '}
+              {showcase ? 'More games' : genre && !query ? genres[genre].name : 'Results'}{' '}
               <small>{showcase ? listed.length - 2 : listed.length}</small>
             </h2>
             <div className="games shelf">
@@ -608,13 +620,14 @@ function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
           : ''
   const botSetting = game.settings.find((s) => s.key === botKey)
   const blackjack = game.id === 'blackjack'
+  const casino = blackjack || game.capabilities.includes('casino')
   const awarded = game.id === 'distrito' || game.id === 'pacto' || game.id === 'hackathon'
   const ranked =
     game.capabilities.includes('competitive') && !(game.id === 'pulso' && r.options.mode === 'workshop')
   const top = Math.max(...(r.results || []).map((s) => s.points))
   function total(points: number) {
     if (game.id === 'hackathon') return points + (points === 1 ? ' file' : ' files')
-    if (blackjack) return '$' + points.toLocaleString('en-US')
+    if (casino) return '$' + points.toLocaleString('en-US')
     if (game.id === 'pacto' && r?.options.win === 'standing') {
       const count = Math.floor(points / 10000)
       return count + (count === 1 ? ' land' : ' lands')
@@ -688,7 +701,7 @@ function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
           ranked &&
           (awarded
             ? r.results?.some((s) => s.detail.startsWith('Draw'))
-            : tied && (!blackjack || r.results?.some((s) => s.detail.endsWith('Top stack')))) &&
+            : tied && (!casino || r.results?.some((s) => s.detail.endsWith('Top stack')))) &&
           !['teams', 'duel'].includes(String(r.options.mode)) && <span>Tie for first place</span>}
         <div className="list">
           {final
@@ -700,10 +713,11 @@ function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
                     <div className="row">
                       {(awarded
                         ? s.detail.startsWith('Winner')
-                        : blackjack
+                        : casino
                           ? s.detail.endsWith('Top stack') ||
-                            ((r.options.mode === 'practice' ||
-                              (r.options.mode === 'table' && r.results?.length === 1)) &&
+                            (blackjack &&
+                              (r.options.mode === 'practice' ||
+                                (r.options.mode === 'table' && r.results?.length === 1)) &&
                               s.points > 1000)
                           : i === 0 && !tied && ranked) && <Trophy color="#f4c361" />}
                       <div>

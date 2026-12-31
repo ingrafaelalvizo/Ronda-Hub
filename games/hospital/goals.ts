@@ -1,5 +1,7 @@
 import type { GoalReader } from '../../apps/web/goals/types'
-import type { Need } from './data'
+import { careLabel, tools, type Need } from './data'
+import { objects } from './objects'
+import { rooms, type RoomId } from './map'
 import { first, type PatientView, type View } from './sim'
 
 const bring: Record<Need, string> = {
@@ -33,11 +35,19 @@ const there = (p: PatientView) => {
 function advice(v: View, id: string) {
   const me = v.crew.find((c) => c.id === id)
   if (v.over) return 'See how the shift went'
+  const object = v.items.find((i) => i.owner === id)
+  if (object) {
+    if (object.kind === 'heart') return 'Squeeze the heart with G for steady hands'
+    if (object.kind === 'cup') return 'Sip coffee with G to move faster'
+    if (object.kind === 'bell') return 'Press G to ring the bell or Q to set it down'
+    return 'Use G near a patient to cheer them up'
+  }
   if (v.run?.op.kind === 'exam') {
     const patient = v.patients.find((p) => p.id === v.run?.patient)
-    return patient?.known
-      ? 'Read the chart and choose a treatment'
-      : 'Finish the highlighted check to confirm the condition'
+    if (!patient) return 'Review the chart'
+    if (patient.plan[0]) return first(patient) + ' · ' + careLabel[patient.plan[0]] + ' recommended'
+    const tool = tools.find((t) => t.key === patient.check)
+    return 'Examine ' + first(patient) + ' with the ' + (tool?.name.toLowerCase() ?? 'highlighted tool')
   }
   if (v.run)
     return v.run.doc === id
@@ -57,7 +67,10 @@ function advice(v: View, id: string) {
   const rx = open.find((p) => p.need === 'rx' && p.site)
   if (rx) return `Fetch medicine for ${first(rx)} from the pharmacy`
   const ready = open.find((p) => p.need && p.need !== 'rest' && there(p))
-  if (ready) return `${ready.need === 'exam' ? 'Review care for' : 'Treat'} ${first(ready)}`
+  if (ready) {
+    const place = rooms[ready.site as RoomId]?.name ?? 'Emergency'
+    return `${first(ready)} in ${place} · ${ready.plan[0] ? careLabel[ready.plan[0]] : 'Examine first'}`
+  }
   const well = open.find((p) => p.need === 'rest' && p.heal >= 1)
   if (well) return `Send ${first(well)} home from the ward`
   const move = open.find((p) => p.need && !there(p))
@@ -78,13 +91,13 @@ export const goals: GoalReader = ({ state, id }) => {
     progress: v?.crew ? `${v.cured}/${v.target} cured · $${v.money}` : undefined,
     urgent: down && v && !v.over ? `${first(down)} needs CPR in ${down.arrest}s` : undefined,
     controls: [
-      ['WASD', 'Walk. Hold Shift to run.'],
-      ['E', 'Interact: lead, treat, fetch, repair. Hold when asked.'],
-      ['Q', 'Let go of a patient or put things down. In surgery, soak up fluid.'],
-      ['Mouse', 'Look around. In a treatment it is your hand: hold left to work.'],
-      ['Right mouse', 'Hold your breath for a very steady hand.'],
-      ['F', 'Sleep gas in surgery. Assistants charge the defibrillator.'],
-      ['X', 'Step away from a treatment. Your progress stays.'],
+      ['WASD', 'Walk. Shift runs and V switches view.'],
+      ['G', 'Grab or use a prop. R rotates, wheel adjusts reach and left click tosses.'],
+      ['E', 'Lead, treat or repair. Hold when asked.'],
+      ['B', 'Reopen bedside care. Use 1–5 for exam tools.'],
+      ['Mouse', 'Look around. Hold left to work and right to steady your hand.'],
+      ['Q', 'Drop or let go. In surgery, Q absorbs fluid and F adds sleep gas.'],
+      ['X', 'Step away. Progress on the recommended procedure stays.'],
     ],
     medals: [
       ['Steady hand', 'Finish a treatment without a single slip.', !!me?.perfect],

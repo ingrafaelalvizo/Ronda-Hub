@@ -69,7 +69,7 @@ try {
       if (game.practice) await click(p, 'Practice solo')
       const target = p
         .locator(
-          ['borough', 'spectrum', 'blackjack'].includes(id)
+          ['borough', 'spectrum', 'blackjack', 'poker', 'plinko', 'roulette'].includes(id)
             ? '.active > :nth-child(2):not(.loading)'
             : '.active canvas',
         )
@@ -92,6 +92,20 @@ try {
       if (id === 'blackjack') {
         await p.locator('.bj-deal').click()
         await p.waitForTimeout(1300)
+      }
+      if (id === 'roulette') {
+        for (const bet of ['Red', '29', '12', '27', '2nd 12']) await click(p, 'Bet ' + bet)
+        await p.mouse.move(200, 120)
+        await p.locator('.rl-space i').nth(4).waitFor()
+      }
+      if (id === 'plinko') {
+        await click(p, '5')
+        await click(p, 'Drop 5 · $250')
+        await p.waitForTimeout(1800)
+      }
+      if (id === 'poker') {
+        await p.locator('.pk-actions .gold').click()
+        await p.waitForTimeout(480)
       }
       if (id === 'cielo') {
         await p.keyboard.down('ArrowRight')
@@ -122,20 +136,32 @@ try {
       }
       await body.screenshot({ path: out + '/' + id + '.jpg', quality: 92 })
       // Use the same card faces and harbor SVG for the posters, without the surrounding controls.
-      const poster = ['borough', 'spectrum', 'blackjack'].includes(id)
-      if (id === 'blackjack') {
-        const faces = [-1, -1, 25, 0].map((card) => renderToStaticMarkup(createElement(Card, { card })))
+      const poster = ['borough', 'spectrum', 'blackjack', 'poker', 'roulette', 'plinko'].includes(id)
+      if (id === 'poker' || id === 'blackjack') {
+        const cards = id === 'poker' ? [9, 10, 11, 12, 0] : [-1, -1, 25, 0]
+        const faces = cards.map((card) => renderToStaticMarkup(createElement(Card, { card })))
         const stacks = [10, 100, 50].map((amount) => renderToStaticMarkup(createElement(Chip, { amount })))
         const felt = renderToStaticMarkup(createElement(Felt))
         await p.evaluate(
-          ({ faces, stacks, felt }) => {
+          ({ faces, stacks, felt, id }) => {
             const stage = document.createElement('div')
             stage.id = 'poster-art'
             stage.className = 'bj-table still'
             stage.style.cssText =
               'position:fixed;inset:0 auto auto 0;z-index:10000;width:916px;height:640px;--width:314px'
             stage.innerHTML = felt + faces.join('')
+            if (id === 'poker') {
+              stage.style.background = 'radial-gradient(ellipse at 55% 35%,#308d86,#083243)'
+              stage.style.setProperty('--width', '265px')
+            }
             stage.querySelectorAll('.bj-card').forEach((el, i) => {
+              if (id === 'poker') {
+                el.style.cssText =
+                  'position:absolute;left:325px;top:61px;margin:0;animation:none;transform-origin:50% 160%;transform:rotate(' +
+                  (i * 14 - 28) +
+                  'deg)'
+                return
+              }
               const [x, y, r] = [
                 [137, 114, -25],
                 [492, 97, 26],
@@ -165,8 +191,23 @@ try {
             })
             document.body.append(stage)
           },
-          { faces, stacks, felt },
+          { faces, stacks, felt, id },
         )
+      } else if (id === 'roulette' || id === 'plinko') {
+        await p.evaluate((id) => {
+          const board = document.querySelector(id === 'roulette' ? '.rl-stage' : '.pl-field')
+          board.id = 'poster-art'
+          board.style.cssText =
+            'position:fixed;top:0;left:0;z-index:1000;width:916px;height:640px;overflow:hidden;display:block;background:' +
+            (id === 'roulette' ? 'radial-gradient(#248364,#07392f)' : 'radial-gradient(#53298f,#15123f)')
+          board.querySelector('canvas').style.cssText =
+            id === 'roulette'
+              ? 'width:920px;height:794px;transform:rotate(-18deg);position:absolute;top:-40px'
+              : 'width:1090px;position:absolute;top:-88px;left:-87px'
+          document.querySelector('.gamebar').style.visibility = 'hidden'
+          board.querySelector('.rl-headline')?.remove()
+        }, id)
+        await p.waitForTimeout(180)
       } else if (poster) {
         await p.evaluate((id) => {
           const stage = document.createElement('div')
@@ -209,6 +250,7 @@ try {
         path: out + '/' + id + '-scene.png',
       })
       if (poster) await p.locator('#poster-art').evaluate((el) => el.remove())
+      await p.locator('.gamebar').evaluate((el) => (el.style.visibility = ''))
       await sharp(canvas)
         .resize({ width: 458 })
         .jpeg()

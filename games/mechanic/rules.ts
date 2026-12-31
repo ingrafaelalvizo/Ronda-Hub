@@ -16,6 +16,7 @@ import {
   levels,
   liftMax,
   machines,
+  paintLimit,
   pallet,
   rail,
   railZ,
@@ -25,7 +26,9 @@ import {
   slots,
   sockets,
   stand,
+  swatches,
   torques,
+  widths,
   type Class,
   type JobId,
   type Level,
@@ -54,6 +57,8 @@ export type Part = {
   fresh?: 1 // came from the shelf
   rust?: number // hammer blows left
   stuck?: 1 // hangs on the magnet hands
+  lit?: boolean
+  played?: number // time of last playful action this car
 }
 export type Crew = {
   id: string
@@ -95,6 +100,7 @@ export type State = {
     pay: number
   }
   jobs: JobId[]
+  paintwork: string
   lift: number
   u: number // hoist position along the rail
   hook: number // hook height
@@ -129,6 +135,9 @@ export type Op =
   | ['hit', string]
   | ['pour', string, number]
   | ['shake']
+  | ['play']
+  | ['paint', number, number, number, number, number]
+  | ['wash']
 export type Fx = (kind: string, at: V3, note?: string) => void
 
 export const broken = 9
@@ -161,6 +170,7 @@ export function leadPos(s: State, id: string): V3 {
   const l = s.leads[id]
   if (l.at) return socketPos(s, l.at)
   if (id === 'hook') return [s.u, s.hook, railZ]
+  if (id === 'scanner') return leads.scanner.rest
   return shift([0, s.lift, 0], leads[id].rest)
 }
 export const partPos = (s: State, id: string): V3 => {
@@ -338,11 +348,11 @@ export function coast(s: State, p: Part, dt: number, fx?: Fx) {
   if (p.y > top + rest) return
   const hard = -p.vy
   p.y = top + rest
-  if (hard > 1.1) {
+  if (hard > 1.1 && p.k !== 'cat') {
     fx?.('land', [p.x, p.y, p.z], p.k)
-    p.vy = hard * 0.24
-    p.vx *= 0.6
-    p.vz *= 0.6
+    p.vy = hard * (p.k === 'ball' ? 0.8 : 0.24)
+    p.vx *= p.k === 'ball' ? 0.87 : 0.6
+    p.vz *= p.k === 'ball' ? 0.87 : 0.6
   } else {
     p.vy = 0
     p.vx *= Math.exp(-dt * 9)
@@ -408,6 +418,41 @@ export function act(s: State, who: string, op: Op, fx: Fx = () => {}): string | 
     fx('aside', [p.x, p.y, p.z], p.k)
   }
   switch (op[0]) {
+    case 'wash':
+      if (s.parts[me.held]?.k !== 'brush') return 'Take the brush first'
+      s.paintwork = ''
+      fx('wash', eyes)
+      return
+    case 'paint': {
+      if (s.parts[me.held]?.k !== 'brush') return 'Take the brush first'
+      if (s.paintwork.length >= paintLimit) return 'Paint full. Backspace washes the car'
+      const [, x, y, color, size, join] = op
+      if (
+        ![x, y, color, size, join].every(Number.isInteger) ||
+        x < 0 ||
+        x >= 1024 ||
+        y < 0 ||
+        y >= 1024 ||
+        color < 0 ||
+        color > swatches.length ||
+        !widths[size] ||
+        (join !== 0 && join !== 1)
+      )
+        return 'Invalid stroke'
+      const style = (color * widths.length + size) * 2 + join
+      s.paintwork += ((style * 1024 + x) * 1024 + y).toString(36).padStart(5, '0')
+      return
+    }
+    case 'play': {
+      const p = s.parts[me.held]
+      if (!p || !['cat', 'mug', 'lamp', 'blower'].includes(p.k)) return 'Take it first'
+      if (s.t - (p.played ?? -1) < (p.k === 'lamp' ? 0.2 : 0.55)) return
+      p.played = s.t
+      if (p.k === 'lamp') p.lit = !p.lit
+      if (p.k === 'blower') blow(s, me)
+      fx('play', eyes, p.k)
+      return
+    }
     case 'grab': {
       const id = op[1],
         p = s.parts[id]
@@ -415,7 +460,7 @@ export function act(s: State, who: string, op: Op, fx: Fx = () => {}): string | 
       const d = kinds[p.k]
       if (p.k === 'block') return 'Far too heavy. Use the hoist'
       if (p.by && !p.stuck) return 'Somebody is holding that'
-      if (!can(d.verb)) return 'Not your job'
+      if (!d.prop && !can(d.verb)) return 'Not your job'
       if (me.lead) return 'Your hands are full'
       if (slots[p.at]) {
         const why = whyNotOff(s, p.at)
@@ -455,7 +500,8 @@ export function act(s: State, who: string, op: Op, fx: Fx = () => {}): string | 
       if (!p) return 'Nothing to drop'
       const [, x, y, z, vx, vy, vz] = op
       if (Math.hypot(x - me.x, z - me.z) > 1.7) return 'Too far'
-      const k = Math.min(1, 9 / (Math.hypot(vx, vy, vz) || 1)) * (1 - kinds[p.k].weight * 0.45)
+      const k =
+        p.k === 'cat' ? 0 : Math.min(1, 9 / (Math.hypot(vx, vy, vz) || 1)) * (1 - kinds[p.k].weight * 0.45)
       Object.assign(p, {
         x,
         y: Math.max(kinds[p.k].rest, Math.min(2.6, y)),
@@ -475,7 +521,8 @@ export function act(s: State, who: string, op: Op, fx: Fx = () => {}): string | 
       if (!(i in me.belt) || me.lead) return 'Your hands are full'
       const p = s.parts[me.held],
         next = me.belt[i]
-      if (p && !['ratchet', 'gun', 'hammer'].includes(p.k)) return 'That does not go on the belt'
+      if (p && !['ratchet', 'gun', 'hammer', 'brush', 'lamp', 'blower'].includes(p.k))
+        return 'That does not go on the belt'
       if (!p && !next) return 'This belt loop is empty'
       me.belt[i] = me.held
       me.held = next
@@ -487,10 +534,11 @@ export function act(s: State, who: string, op: Op, fx: Fx = () => {}): string | 
         l = s.leads[id]
       if (!l) return 'Nothing there'
       if (l.by) return 'Somebody is holding that'
-      if (id === 'hook' ? !can('heavy') && !can('wire') : !can('wire')) return 'Not your job'
+      if (id !== 'scanner' && (id === 'hook' ? !can('heavy') && !can('wire') : !can('wire')))
+        return 'Not your job'
       if (id === 'hook' && s.load && !s.parts[s.load].at) return 'The engine is hanging on it'
       const at = leadPos(s, id)
-      if (id !== 'hook' && !isOpen(s)) return 'Open the hood first'
+      if (id !== 'hook' && id !== 'scanner' && !isOpen(s)) return 'Open the hood first'
       const full = putAside(at) ?? (me.lead ? 'Your hands are full' : undefined)
       if (full) return full
       if (l.at) fx(leads[id].family === 'batt' ? 'spark' : /^(top|bot)/.test(id) ? 'hose' : 'unplug', at, id)
@@ -509,7 +557,7 @@ export function act(s: State, who: string, op: Op, fx: Fx = () => {}): string | 
       if (Object.values(s.leads).some((l) => l.at === key)) return 'Something is already there'
       if (k.engine && !s.parts[key[0]]) return 'Nothing there'
       if (id !== 'hook' && k.engine && blockAt(s, key[0]) !== 'engine') return 'The engine is not in the car'
-      if (id !== 'hook' && !isOpen(s)) return 'Open the hood first'
+      if (id !== 'hook' && id !== 'scanner' && !isOpen(s)) return 'Open the hood first'
       if (k.on && slots[k.on] && !filled(s, k.on)) return `The ${name(k.on)} is missing`
       if (id === 'hook') {
         const e = key[0] as 'a' | 'b',
@@ -522,6 +570,10 @@ export function act(s: State, who: string, op: Op, fx: Fx = () => {}): string | 
       }
       s.leads[id] = { at: key, by: '' }
       me.lead = ''
+      if (id === 'scanner') {
+        for (const p of Object.values(s.parts)) if (p.bad && slots[p.at]) p.seen = 1
+        fx('found', socketPos(s, key))
+      }
       fx('plug', socketPos(s, key), id)
       if (k.family === 'batt') fx('spark', socketPos(s, key))
       return
@@ -541,7 +593,7 @@ export function act(s: State, who: string, op: Op, fx: Fx = () => {}): string | 
     case 'hit': {
       const p = s.parts[op[1]]
       if (s.parts[me.held]?.k !== 'hammer') return 'Needs the hammer'
-      if (!p) return
+      if (!p || p.k === 'cat') return
       const at = partPos(s, op[1])
       fx('hit', at, p.k)
       if (p.rust && slots[p.at] && !slots[p.at].over.some((o) => filled(s, o))) {
@@ -585,6 +637,31 @@ export function act(s: State, who: string, op: Op, fx: Fx = () => {}): string | 
           wake(p)
           fx('shake', [me.x, 1.1, me.z])
         }
+  }
+}
+// A short burst dries spills and sends loose objects skittering, leaving shelf stock and pets alone.
+function blow(s: State, me: Crew) {
+  const dx = -Math.sin(me.yaw) * Math.cos(me.pitch),
+    dy = Math.sin(me.pitch),
+    dz = -Math.cos(me.yaw) * Math.cos(me.pitch)
+  const hit = (x: number, y: number, z: number, radius: number) => {
+    x -= me.x
+    y -= me.low ? 1.02 : 1.6
+    z -= me.z
+    const along = x * dx + y * dy + z * dz
+    return (
+      along > 0 &&
+      along < 3.5 &&
+      Math.hypot(x - dx * along, y - dy * along, z - dz * along) < radius + along * 0.17
+    )
+  }
+  for (const q of s.puddles) if (hit(q.x, 0, q.z, q.r)) q.r -= 0.36
+  s.puddles = s.puddles.filter((q) => q.r > 0.08)
+  for (const p of Object.values(s.parts)) {
+    if (p.at || p.by || p.k === 'cat' || kinds[p.k].weight > 0.25 || (!kinds[p.k].prop && p.y > 0.3)) continue
+    if (!hit(p.x, p.y, p.z, 0.13)) continue
+    wake(p)
+    Object.assign(p, { vx: dx * 4, vy: 1.8 + Math.max(0, dy) * 2, vz: dz * 4 })
   }
 }
 // Continuous controls: everything a hand turns, pumps, cranks or pushes.
@@ -725,6 +802,7 @@ export const hosesShut = (s: State) =>
   ['topr', 'tope', 'botr', 'bote'].every((l) => s.leads[l].at) && filled(s, 'radiator')
 export const sumpOpen = (s: State, e: string) => (s.bolts[e + '.sump:0'] ?? 0) < 0.6
 export const inEngineBay = (s: State, p: Part) =>
+  !kinds[p.k].prop &&
   !p.at &&
   !p.by &&
   Math.abs(p.x) < 0.66 &&

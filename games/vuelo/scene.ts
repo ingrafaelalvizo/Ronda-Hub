@@ -27,6 +27,9 @@ export function run(w: World) {
     lastFire = 0,
     lastPower = 0,
     lastAdvisory = '',
+    lastFlash = false,
+    lastShear = false,
+    stallAt = -1,
     resolved = 0,
     iceAlarm = false
   w.padMap[0] = 'KeyT'
@@ -61,7 +64,10 @@ export function run(w: World) {
     if (!iceAlarm && s.ice >= 8) a.play('alarm', { gain: 0.48 })
     iceAlarm = s.ice >= 8
     a.intensity = s.rain > 0.42 || s.fire || !s.bus || s.squall > 0 ? 0.91 : 0.19
-    a.loop('breeze', 'wind', { gain: ((cabin ? 0.08 : 0.24) * s.v) / 150, freq: 130 + s.v })
+    a.loop('breeze', 'wind', {
+      gain: ((cabin ? 0.08 : 0.24) * s.v) / 150 + s.wx.shear * 0.24,
+      freq: 130 + s.v,
+    })
     a.loop('turbine', 'jet', { gain: s.thrust * (cabin ? 0.12 : 0.25), freq: 34 + s.thrust * 60 })
     a.loop('pressurise', 'hum', { gain: cabin ? 0.084 : 0, freq: 72 })
     a.loop('people', 'crowd', { gain: cabin ? 0.08 : 0, freq: 135 })
@@ -72,6 +78,17 @@ export function run(w: World) {
     a.loop('taxi', 'roll', { gain: s.y === 0 ? Math.min(0.3, s.v * 0.004) : 0, freq: 40 + s.v })
     a.loop('fire', 'fire', { gain: s.fire && !cabin ? 0.18 : 0, freq: 125 })
     if (w.props.paused) return
+    if (!lastFlash && s.wx.flash > 0) a.play('thunder', { gain: cabin ? 0.16 : 0.35 })
+    lastFlash = s.wx.flash > 0
+    if (!lastShear && s.wx.shear > 0) {
+      a.play('alarm', { gain: 0.44 })
+      w.shake(0.18)
+    }
+    lastShear = s.wx.shear > 0
+    if (s.stall && !s.landed && s.elapsed > stallAt) {
+      a.play('alarm', { gain: 0.52 })
+      stallAt = s.elapsed + 1.7
+    }
     const key = s.advisory ? s.advisory.system + ':' + s.advisory.active : ''
     if (key && key !== lastAdvisory && !s.fire) a.play(s.advisory.active ? 'alarm' : 'notify', { gain: 0.6 })
     if (s.resolved > resolved) a.play('star', { gain: 0.44 })
@@ -276,7 +293,7 @@ export function run(w: World) {
     jet.hull.visible = outside
     inside.cabin.visible = !outside
     root.position.set(s.x, s.y + 5.065, -s.d)
-    root.rotation.set(s.y > 0 || s.landed ? s.pitch : 0, -s.yaw, -s.roll, 'YXZ')
+    root.rotation.set(s.pitch, -s.yaw, -s.roll, 'YXZ')
     w.focus!.copy(root.position)
     jet.update(dt, t, s)
     w.camera.position.copy(root.position)

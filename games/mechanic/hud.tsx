@@ -1,7 +1,7 @@
 // Everything drawn over the garage: work order, torque dial, shop manual, crew, report.
 import type { CSSProperties, ReactNode } from 'react'
 import { Btn, Count, Key, Stars } from '../common/ui'
-import { classNames, kinds, roles, verbText, wireColors, type Class } from './data'
+import { classNames, kinds, roles, swatches, verbText, widths, wireColors, type Class } from './data'
 import { headlines } from './inspect'
 import type { Play } from './play'
 import type { Crew } from './rules'
@@ -12,7 +12,31 @@ export const clock = (s: number) =>
   `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`
 const wires = ['#e23b32', '#e9b824', '#3fae58', '#3f86e0']
 
-export function WorkOrder({ v }: { v: View }) {
+export function WorkOrder({ v, page = 0 }: { v: View; page?: number }) {
+  if (v.diagnostics) {
+    const n = v.diagnostics.length,
+      pages = Math.ceil(n / 4),
+      active = page % Math.max(1, pages)
+    return (
+      <section className="cm-order cm-diagnostics" aria-label="Live diagnostics">
+        <header>
+          <b>Live scan</b>
+          <span>{n ? n + (n === 1 ? ' fault' : ' faults') : 'All clear'}</span>
+        </header>
+        <ul>
+          {v.diagnostics.slice(active * 4, active * 4 + 4).map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+        {pages > 1 && (
+          <small>
+            V · Next page ({active + 1}/{pages})
+          </small>
+        )}
+        {!n && <p>Ready for a test drive</p>}
+      </section>
+    )
+  }
   const found = Object.values(v.parts).filter((p) => p.bad && p.seen)
   const lines = [
     ...new Map(
@@ -44,6 +68,7 @@ export function WorkOrder({ v }: { v: View }) {
           ))}
         </ol>
       )}
+      <p className="cm-find">G · Find scanner, brush &amp; more</p>
     </section>
   )
 }
@@ -155,7 +180,19 @@ export function Level({ play }: { play: Play }) {
   )
 }
 export function Belt({ v, c, play }: { v: View; c: Crew; play?: Play }) {
-  const held = v.parts[c.held]
+  const held = play?.m?.parts[c.held] ?? v.parts[c.held],
+    color = play?.rig.brushColor ?? 0
+  const help =
+    held &&
+    {
+      cat: 'Click to pet · Q to set down',
+      mug: 'Click to sip · Q to set down',
+      lamp: 'Click to switch ' + (held.lit ? 'off' : 'on'),
+      blower: 'Click to dry spills or blow loose objects',
+      ball: 'Hold and release to throw',
+      cone: 'Click to drop · Hold to throw',
+      gun: 'Right click flips direction',
+    }[held.k as string]
   return (
     <div className="cm-belt">
       {c.belt.map((id, i) => (
@@ -165,7 +202,27 @@ export function Belt({ v, c, play }: { v: View; c: Crew; play?: Play }) {
         </span>
       ))}
       {held && <b>{kinds[held.k].name}</b>}
-      {held?.k === 'gun' && play && <em>Right click flips direction</em>}
+      {help && <em>{help}</em>}
+      {c.lead === 'scanner' && <b>Diagnostic cable · Click the front port</b>}
+      {held?.k === 'brush' && play && (
+        <em className="cm-palette">
+          <span>
+            {[...swatches, undefined].map((q, i) => (
+              <i
+                key={i}
+                className={i === color ? 'is-active' : ''}
+                style={{ background: q === undefined ? '#fff' : hex(q) }}
+              >
+                {q === undefined ? '×' : ''}
+              </i>
+            ))}
+            {color === swatches.length ? 'Erase' : 'Paint'} · {widths[play.brushSize]} px
+          </span>
+          Hold to draw · RMB color · Wheel size
+          <br />
+          Backspace to wash{Object.keys(v.crew).length === 1 && ' · Clock paused'}
+        </em>
+      )}
     </div>
   )
 }

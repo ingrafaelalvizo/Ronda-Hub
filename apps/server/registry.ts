@@ -18,6 +18,9 @@ import aleta from '../../games/aleta/server'
 import borough from '../../games/borough/server'
 import spectrum from '../../games/spectrum/server'
 import blackjack from '../../games/blackjack/server'
+import poker from '../../games/poker/server'
+import roulette from '../../games/roulette/server'
+import plinko from '../../games/plinko/server'
 import ocean from '../../games/ocean/server'
 import mechanic from '../../games/mechanic/server'
 import hospital from '../../games/hospital/server'
@@ -42,6 +45,9 @@ export const modules = new Map<string, (context: GameContext) => GameServer>([
   ['borough', borough],
   ['spectrum', spectrum],
   ['blackjack', blackjack],
+  ['poker', poker],
+  ['roulette', roulette],
+  ['plinko', plinko],
   ['ocean', ocean],
   ['mechanic', mechanic],
   ['hospital', hospital],

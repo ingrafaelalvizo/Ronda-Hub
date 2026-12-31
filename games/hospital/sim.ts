@@ -3,6 +3,8 @@ import { clamp, rng } from '../common/net'
 import type { GameOptions, Score } from '../../packages/game-sdk'
 import {
   backup,
+  careLabel,
+  carePlan,
   checkFor,
   orders,
   orderFor,
@@ -15,10 +17,12 @@ import {
   meds,
   names,
   needText,
+  procedures,
   surnames,
   upgradeIds,
   upgrades,
   type Clues,
+  type ClueKey,
   type EventKind,
   type Illness,
   type Need,
@@ -41,6 +45,7 @@ import {
   type StationId,
 } from './map'
 import { route, toward } from './nav'
+import { closestItem, fly, makeObjects, release, type Item } from './objects'
 import {
   advance,
   assist,
@@ -87,6 +92,7 @@ export type Patient = {
   mood: number
   need: Need[]
   known: string
+  check?: ClueKey
   clues: Partial<Clues>
   struck: string[]
   heal: number
@@ -105,6 +111,7 @@ export type Patient = {
   wait: number
   goal?: P
   home: string
+  cheered?: boolean
 }
 type Carry = { kind: 'med'; med: number; dose: number } | { kind: 'box' }
 type Stats = {
@@ -144,6 +151,7 @@ type Crew = {
   hold?: { id: string; t: number; need: number; text: string }
   stats: Stats
   tip: number
+  item?: Item
 }
 type Run = {
   key: string
@@ -196,7 +204,7 @@ export const suits: Record<Need, SiteKind[]> = {
   cpr: ['exam', 'resus', 'ward', 'theatre', 'xray'],
 }
 type Prompt = {
-  k: 'E' | 'Q'
+  k: 'E' | 'Q' | 'B'
   text: string
   sub?: string
   hold?: number
@@ -241,6 +249,7 @@ export class Sim {
   past = new Map<string, Crew>()
   patients: Patient[] = []
   nurses: Nurse[] = []
+  items = makeObjects()
   runs = new Map<string, Run>()
   kits: Record<Zone, number> = { exam: 5, theatre: 5, ward: 5 }
   ups = new Set<Upgrade>()
@@ -356,6 +365,10 @@ export class Sim {
     return [84, 66, 54][this.level] / this.capacity
   }
   private drop(c: Crew) {
+    if (c.item) {
+      release(c.item, c.body, c.look)
+      c.item = undefined
+    }
     for (const p of this.patients) {
       if (p.lead === c.id) this.release(p)
       if (p.push === c.id) p.push = ''
@@ -372,7 +385,7 @@ export class Sim {
     }
   }
   // ---- Actions ----
-  action(id: string, a: { type: string; key: string; id: string; n: number }) {
+  action(id: string, a: { type: string; key: string; id: string; n: number; x?: number; z?: number }) {
     const c = this.crew.get(id)
     if (!c) return
     if (a.type === 'walk') {
@@ -381,6 +394,24 @@ export class Sim {
     } else if (a.type === 'hand') {
       const v = unpackHand(a.key)
       if (v && v.seq > c.ack && c.hands.length < 30) c.hands.push(v)
+    } else if (a.type === 'item') {
+      if (this.phase === 'over' || c.op || c.lead || c.push || c.carry) return
+      if (!c.item) {
+        const item = closestItem(this.items, c.body, c.look)
+        if (a.key !== 'grab' || !item || this.items.indexOf(item) !== a.n) return
+        c.hold = undefined
+        c.item = item
+        item.owner = id
+        item.yaw = 0
+        item.moving = false
+        this.pop('pick', c.body)
+      } else if (a.key === 'toss' || a.key === 'drop') {
+        const pitch = Number.isFinite(a.x) ? clamp(a.x!, -0.65, 1.4) : 0
+        const reach = Number.isFinite(a.z) ? a.z! : 0.7
+        release(c.item, c.body, c.look, pitch, a.key === 'toss' ? 7 : 0, reach)
+        this.pop('throw', c.body)
+        c.item = undefined
+      } else if (a.key === 'use') this.useItem(c, c.item)
     } else if (a.type === 'use') {
       if (this.phase === 'over' || c.op) return
       const want = this.prompts(c).find((p) => p.k === a.key)
@@ -389,12 +420,43 @@ export class Sim {
       else want.run()
     } else if (a.type === 'quit') this.quit(c)
     else if (a.type === 'order') this.order(c, a.key, a.id)
+    else if (a.type === 'procedure') this.procedure(c, a.key, a.id)
     else if (a.type === 'buy') this.buy(c, a.key as Upgrade)
     else if (a.type === 'open' && this.phase === 'prep') {
       this.phase = 'open'
       this.phaseT = 0
       this.note('Doors are open', 'good')
     }
+  }
+  private useItem(c: Crew, obj: Item) {
+    if (this.time - obj.used < 0.65) return
+    obj.used = this.time
+    if (obj.kind === 'cup') {
+      c.coffee = 45
+      c.tea = 0
+    }
+    if (obj.kind === 'heart') {
+      c.tea = 30
+      c.coffee = 0
+    }
+    this.pop('play', c.body, obj.kind)
+    if (obj.kind === 'cup' || obj.kind === 'bell') return
+    const p = this.patients.find(
+      (q) =>
+        !q.cheered &&
+        !q.well &&
+        !q.arrest &&
+        q.stage !== 'leave' &&
+        near(q, c.body) < 2.3 &&
+        roomAt(q.x, q.z) === roomAt(c.body.x, c.body.z),
+    )
+    if (!p) return
+    p.cheered = true
+    p.mood = Math.min(100, p.mood + 24)
+    this.speak(p, obj.kind === 'duck' ? 'Quack! I needed that.' : 'Thanks, doctor. I feel braver!')
+    this.pop('heart', p)
+    c.stats.help++
+    c.stats.points += 10
   }
   private buy(c: Crew, id: Upgrade) {
     if (!upgradeIds.includes(id) || this.phase === 'over') return
@@ -438,7 +500,7 @@ export class Sim {
     }
     this.runs.delete(run.key)
     const p = this.patient(run.patient)
-    if (p && run.op.kind !== 'exam' && run.op.kind !== 'cpr') p.saved = run.op
+    if (p && run.op.kind === p.need[0] && run.op.kind !== 'exam' && run.op.kind !== 'rx') p.saved = run.op
   }
   private crewUp(run: Run) {
     run.op.crew = run.aides.length + (run.nurse ? 0.5 : 0)
@@ -519,7 +581,7 @@ export class Sim {
     const list: (Prompt & { d: number })[] = [],
       me = c.body
     const add = (
-      k: 'E' | 'Q',
+      k: Prompt['k'],
       text: string,
       at: P,
       run: () => void,
@@ -539,7 +601,7 @@ export class Sim {
         d: d + off * 0.45 + (o.bias ?? 0),
       })
     }
-    if (c.op) return []
+    if (c.op || c.item) return []
     const led = this.patient(c.lead)
     if (led) {
       const need: Need = led.arrest ? 'cpr' : (led.need[0] ?? 'rest')
@@ -573,6 +635,8 @@ export class Sim {
         d = s ? Math.min(near(me, p), near(me, local(s, 0.8, 0)) + 0.5) : near(me, p)
       if (d > (s ? 2 : 1.9) || p.stage === 'leave' || p.stage === 'roll') continue
       this.offer(c, p, s, add)
+      if (s && !p.well && !this.runs.has(p.id) && (p.need[0] !== 'exam' || p.arrest))
+        add('B', 'Examine or choose a procedure', p, () => this.begin(c, p.id, 'exam', p, p))
     }
     for (const s of stations) if (near(me, s) < 1.5) this.service(c, s.id, s, add)
     if (this.broken) {
@@ -584,9 +648,8 @@ export class Sim {
         })
     }
     list.sort((a, b) => a.d - b.d)
-    const E = list.find((p) => p.k === 'E'),
-      Q = list.find((p) => p.k === 'Q' && (!E || (p.x === E.x && p.z === E.z)))
-    return [E, Q].filter((p) => p !== undefined)
+    const main = list.find((p) => p.k === 'E') ?? list[0]
+    return main ? list.filter((p) => p.x === main.x && p.z === main.z) : []
   }
   private offer(
     c: Crew,
@@ -668,7 +731,7 @@ export class Sim {
       }
       if (need !== 'rest') {
         const zone = zoneOf[s.kind],
-          empty = need !== 'exam' && zone && !this.kits[zone]
+          empty = need !== 'exam' && zone && !this.kits[zone] && !p.saved
         if (empty)
           add('E', 'No kits left', p, () => this.tell(c, 'Bring a box from Supply to the cart'), {
             sub: 'Restock the ' + cartName[zone] + ' cart',
@@ -680,7 +743,9 @@ export class Sim {
             sub: p.saved
               ? 'Continue: ' + titles[need as Kind]
               : need === 'exam'
-                ? undefined
+                ? p.known
+                  ? careLabel[cond(p.known).plan[0]] + ' recommended'
+                  : 'Examine to find the cause'
                 : titles[need as Kind],
           })
         add('Q', 'Lead ' + who + ' away', p, () => this.lead(c, p))
@@ -815,7 +880,7 @@ export class Sim {
     if (this.runs.has(key) || c.op) return
     const s = siteOf(p?.site ?? '')
     let op = p?.saved && p.saved.kind === kind ? p.saved : undefined
-    if (p) p.saved = undefined
+    if (p && op) p.saved = undefined
     if (!op) {
       const seed = 1 + Math.floor(this.r() * 9999)
       op = start(
@@ -823,15 +888,17 @@ export class Sim {
         seed,
         this.level,
         p && ['xray', 'cast', 'therapy'].includes(kind)
-          ? p.known === 'numbLeg'
+          ? p.known === 'numbLeg' || p.known === 'leg'
             ? 'leg'
-            : p.known
+            : p.known === 'toy' || p.known === 'numb'
+              ? p.known
+              : 'arm'
           : key === 'fix'
             ? this.broken?.id
             : '',
       )
       const zone = s && zoneOf[s.kind]
-      if (zone && !['exam', 'cpr'].includes(kind)) this.kits[zone]--
+      if (zone && !['exam', 'cpr', 'rx'].includes(kind)) this.kits[zone]--
     }
     op.lamp = this.ups.has('lamp') ? 1 : 0
     op.fast = (kind === 'xray' && this.ups.has('xray')) || (kind === 'cpr' && this.ups.has('defib')) ? 1 : 0
@@ -895,12 +962,13 @@ export class Sim {
       p.id !== patient ||
       p.arrest ||
       p.known !== p.ill ||
+      p.need[0] !== 'exam' ||
       p.struck.includes(key)
     )
       return
     const order = orders.find(([id]) => id === key)
     if (!order) return
-    const required = checkFor(p.ill)
+    const required = p.check
     if (required && !p.clues[required]) return
     if (orderFor(p.ill) !== key) {
       p.struck.push(key)
@@ -915,14 +983,40 @@ export class Sim {
       this.speak(p, 'I feel worse, doctor')
       return
     }
-    // Keep ward monitoring prescribed by a prior CPR rescue.
-    const observe = p.need.includes('rest')
-    p.need = [...cond(p.ill).plan]
-    if (observe && !p.need.includes('rest')) p.need.push('rest')
-    p.score.push(clamp(1 - run.op.slips * 0.1, 0, 1))
-    c.stats.points += 20
+    this.confirm(c, run, p)
     this.finishRun(run)
     this.note(first(p) + ' · ' + needText[p.need[0]][0], 'info')
+  }
+  private confirm(c: Crew, run: Run, p: Patient) {
+    p.need = carePlan(p.known, p.need, 0)
+    p.score.push(clamp(1 - run.op.slips * 0.1, 0, 1))
+    c.stats.points += 20
+  }
+  private procedure(c: Crew, key: string, patient: string) {
+    const run = this.runs.get(c.op),
+      p = this.patient(run?.patient)
+    if (
+      this.phase === 'over' ||
+      !run ||
+      run.doc !== c.id ||
+      run.op.kind !== 'exam' ||
+      !p ||
+      p.id !== patient ||
+      !p.site ||
+      p.well ||
+      (!p.known && !p.arrest)
+    )
+      return
+    const kind = procedures.find((k) => k === key)
+    if (!kind) return
+    const site = siteOf(p.site)!
+    const zone = zoneOf[site.kind]
+    if (zone && !this.kits[zone] && kind !== 'cpr' && kind !== 'rx' && p.saved?.kind !== kind)
+      return this.tell(c, 'Restock the ' + cartName[zone] + ' cart first')
+    if (site.id === this.broken?.id && kind !== 'cpr') return this.tell(c, 'Repair the machine first')
+    if (!p.arrest && p.need[0] === 'exam' && cond(p.ill).plan[0] === kind) this.confirm(c, run, p)
+    this.finishRun(run)
+    this.begin(c, p.id, kind, p, p)
   }
   private finishRun(run: Run) {
     for (const id of [run.doc, ...run.aides]) {
@@ -1021,8 +1115,25 @@ export class Sim {
     this.finishRun(run)
     if (!c) return
     c.stats.slips += op.slips
+    if (p && op.kind !== (p.arrest ? 'cpr' : p.need[0])) {
+      // The patient still needs the original treatment. Never award a save,
+      // discharge, or assistant points for completing the wrong procedure.
+      const invasive = major.includes(op.kind)
+      c.stats.wrong++
+      p.score.push(0)
+      p.hp -= invasive ? 35 : 12
+      p.mood = Math.max(0, p.mood - 14)
+      this.rate(invasive ? -4 : -2)
+      if (p.hp <= 0) return this.transfer(p, true)
+      const next = carePlan(p.known, p.need, p.arrest)[0]
+      this.note(first(p) + ' · ' + careLabel[next] + ' still needed. Reputation fell.', 'bad')
+      this.speak(p, 'That didn’t help, doctor!')
+      this.pop('bad', p, 'Wrong procedure')
+      return
+    }
     if (op.kind === 'rx') {
       c.carry = { kind: 'med', med: op.pick, dose: op.dose }
+      if (p) return this.give(c, p)
       this.pop('pick', c.body, `${op.dose} ${meds[op.pick].name}`)
       return
     }
@@ -1075,7 +1186,8 @@ export class Sim {
       c.stats.surgerySlips += op.slips
     }
     this.pop(q > 0.94 ? 'perfect' : 'good', p, q > 0.94 ? 'Perfect!' : q > 0.7 ? 'Well done' : 'It will do')
-    this.advanceNeed(p, q, c)
+    const site = siteOf(p.site)
+    this.advanceNeed(p, site && !suits[op.kind].includes(site.kind) ? q * 0.85 : q, c)
   }
   private rate(n: number) {
     this.rep = clamp(this.rep + n, 0, 100)
@@ -1127,7 +1239,7 @@ export class Sim {
       )
   }
   // ---- Patients ----
-  arrive(ill?: Illness, o: { vip?: boolean; critical?: boolean; slot?: number } = {}) {
+  arrive(ill?: Illness, o: { vip?: boolean; critical?: boolean; slot?: number; mystery?: boolean } = {}) {
     if (this.patients.length >= 16) return
     this.arrivals++
     const age = this.r() < 0.18 ? 0 : this.r() < 0.25 ? 2 : 1
@@ -1161,7 +1273,7 @@ export class Sim {
       hp: 88 - cond(kind).urgency * 12,
       mood: 100,
       need: ['exam'],
-      known: checkFor(kind) ? '' : kind,
+      known: kind,
       clues: {},
       struck: [],
       heal: 0,
@@ -1177,6 +1289,11 @@ export class Sim {
       score: [],
       wait: 0,
       home: '',
+    }
+    // Most referrals come with a diagnosis. Keep the first arrival simple.
+    if (o.mystery ?? (this.arrivals > 1 && p.look % 10 === 0)) {
+      p.known = ''
+      p.check = checkFor(kind)
     }
     if (o.critical) {
       const slot = o.slot ?? 0
@@ -1295,7 +1412,8 @@ export class Sim {
           p.pose = p.ride === 2 ? 'lie' : p.ride ? 'seat' : 'walk'
           const s = seats[p.seat],
             front = s ? { x: s.x - Math.sin(s.yaw) * 0.62, z: s.z - Math.cos(s.yaw) * 0.62 } : p.goal
-          if (this.go(p, front, 2, dt, 0.25)) {
+          // A low table can block the exact point in front of a seat.
+          if (this.go(p, front, 2, dt, 0.25) || (s && near(p, s) < 1.45)) {
             p.goal = undefined
             if (s) {
               p.x = s.x
@@ -1394,7 +1512,7 @@ export class Sim {
     p.asleep = false
     const run = this.runs.get(p.id)
     if (run) {
-      p.saved = run.op.kind === 'exam' ? undefined : run.op
+      if (run.op.kind === p.need[0] && run.op.kind !== 'exam' && run.op.kind !== 'rx') p.saved = run.op
       this.finishRun(run)
     }
     if (p.stage !== 'site' && !p.lead) {
@@ -1573,7 +1691,7 @@ export class Sim {
         if (!p || p.arrest || p.well || (p.lead && p.lead !== n.id) || this.runs.has(p.id)) return done()
         if (!n.lead) {
           if (p.stage !== 'wait' && p.stage !== 'site' && p.stage !== 'roam') return done()
-          if (this.go(n, p, pace, dt, 1.25)) {
+          if (this.go(n, p, pace, dt, p.pose === 'seat' ? 1.85 : 1.25)) {
             this.take(p, n.id)
             n.lead = p.id
           }
@@ -1581,7 +1699,14 @@ export class Sim {
         }
         const s = this.freeSite(p.need[0] ?? 'rest', p, p)
         if (!s) return done()
-        if (this.go(n, local(s, 1.15, 0.3), p.ride === 2 ? 2 : 2.5, dt, 0.35) && near(p, s) < 2.6) {
+        // Give followers time to catch up, then use the same placement rule
+        // as a human escort if a chair or low table has trapped the follower.
+        if (!this.go(n, local(s, 1.05, 0.2), p.ride === 2 ? 2 : 2.5, dt, 0.25)) {
+          t.t = 0
+          return
+        }
+        t.t += dt
+        if (near(p, s) < 2.6 || t.t > 2) {
           this.settle(p, s)
           n.lead = ''
           done()
@@ -1589,7 +1714,7 @@ export class Sim {
         return
       }
       case 'send':
-        if (!p || p.heal < 1 || p.stage !== 'site') return done()
+        if (!p || p.heal < 1 || p.stage !== 'site' || this.runs.has(p.id)) return done()
         if (this.go(n, local(siteOf(p.site)!, 1.05, 0), pace, dt, 0.4)) {
           t.t += dt
           if (t.t > 1.5) {
@@ -1701,7 +1826,7 @@ export class Sim {
     const care = this.patients.find((p) => p.trouble && p.trouble.t > 7 && free(p.id))
     if (care) return { kind: 'care', id: care.id, t: 0 }
     const ready = this.patients.find(
-      (p) => p.stage === 'site' && p.need[0] === 'rest' && p.heal >= 1 && free(p.id),
+      (p) => p.stage === 'site' && p.need[0] === 'rest' && p.heal >= 1 && !this.runs.has(p.id) && free(p.id),
     )
     if (ready) return { kind: 'send', id: ready.id, t: 0 }
     const move = this.patients.filter((p) => {
@@ -1729,6 +1854,7 @@ export class Sim {
     this.phaseT += dt
     for (const c of this.crew.values()) this.stepCrew(c, dt, keys(c.id))
     if (this.phase === 'over') return
+    for (const obj of this.items) if (fly(obj, dt)) this.pop('bounce', obj)
     if (this.phase === 'prep') {
       if (this.phaseT > 25) {
         this.phase = 'open'
@@ -1891,11 +2017,11 @@ export class Sim {
       }
     }
     if (op.kind === 'exam' && p) {
-      const required = checkFor(p.ill)
-      if (required && !p.known && op.a[clueKeys.indexOf(required)] >= 1) {
-        p.clues[required] = cond(p.ill).clues[required]
-        p.known = p.ill
-        this.pop('clue', p, required, c.id)
+      const tool = clueKeys[sample.k]
+      if (tool && !p.clues[tool] && op.a[sample.k] >= 1) {
+        p.clues[tool] = cond(p.ill).clues[tool]
+        if (tool === p.check) p.known = p.ill
+        this.pop('clue', p, tool, c.id)
       }
     }
     if (op.done) this.complete(run)
@@ -1992,6 +2118,10 @@ export class Sim {
     const c = this.crew.get(id),
       f = (n: number) => Math.round(n * 100) / 100
     const run = c && this.runs.get(c.op)
+    const grab =
+      c && !c.item && !c.carry && !c.op && !c.lead && !c.push
+        ? closestItem(this.items, c.body, c.look)
+        : undefined
     return {
       t: f(this.time),
       phase: this.phase,
@@ -2019,6 +2149,15 @@ export class Sim {
       ambulance: this.ambulance < 0 ? -1 : f(this.ambulance),
       event: this.event && { kind: this.event.kind, t: f(this.event.t), title: eventText[this.event.kind] },
       notes: this.notes,
+      items: this.items.map(({ kind, x, y, z, yaw, owner, used }) => ({
+        kind,
+        x: f(x),
+        y: f(y),
+        z: f(z),
+        yaw: f(yaw),
+        owner,
+        used: f(used),
+      })),
       crew: [...this.crew.values()].map((q) => ({
         id: q.id,
         name: q.name,
@@ -2065,14 +2204,17 @@ export class Sim {
         yaw: f(p.yaw),
         speed: f(p.speed),
         stage: p.stage,
-        pose: p.pose,
+        pose:
+          p.pose === 'sit' && ['cpr', 'xray', ...major].includes(this.runs.get(p.id)?.op.kind ?? '')
+            ? 'lie'
+            : p.pose,
         ride: p.ride,
         site: p.site,
         hp: Math.round(p.hp),
         mood: Math.round(p.mood),
         need: p.need[0] ?? '',
-        plan: p.known ? p.need : [],
-        check: checkFor(p.ill),
+        plan: p.known || p.arrest ? carePlan(p.known, p.need, p.arrest) : [],
+        check: p.check,
         known: p.known,
         // Visible symptoms only. The illness itself stays on the server until somebody finds it.
         mark: markOf[p.ill] ?? '',
@@ -2099,6 +2241,7 @@ export class Sim {
           : 0,
       })),
       me: c && {
+        grab: grab ? this.items.indexOf(grab) : -1,
         body: { ...c.body },
         ack: c.ack,
         prompts:

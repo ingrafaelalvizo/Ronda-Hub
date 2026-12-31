@@ -82,6 +82,39 @@
   text-decoration: line-through;
   text-decoration-thickness: 2px;
 }
+.cm .cm-find {
+  margin-top: 8px;
+  color: #1c6b62;
+  font-weight: 800;
+  font-size: 12px;
+}
+.cm .ui-prompts {
+  max-width: max(180px, calc(100vw - 372px));
+}
+.cm .cm-diagnostics {
+  background: #10262d;
+  color: #f3fff9;
+  box-shadow:
+    0 0 0 4px #37515a,
+    0 7px 20px #0006;
+}
+.cm-diagnostics::before {
+  display: none;
+}
+.cm-diagnostics header {
+  color: #60efd5;
+  border-color: #38796e;
+}
+.cm-diagnostics header span,
+.cm-diagnostics small {
+  color: #aef7e7;
+  font-weight: 700;
+}
+.cm-diagnostics li::before {
+  content: '› ';
+  color: #ffcb69;
+  font-weight: 900;
+}
 .cm-timer {
   width: 148px;
   padding: 6px 12px 9px;
@@ -391,9 +424,8 @@
 .cm-belt > b,
 .cm-belt > em {
   position: absolute;
-  left: 50%;
+  left: 0;
   bottom: calc(100% + 6px);
-  transform: translateX(-50%);
   white-space: nowrap;
   padding: 2px 11px;
   font-size: 13px;
@@ -404,6 +436,28 @@
 }
 .cm-belt > em {
   bottom: calc(100% + 32px);
+}
+.cm-belt > .cm-palette {
+  padding: 7px 11px;
+  text-align: center;
+  line-height: 1.4;
+}
+.cm-palette span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 6px;
+}
+.cm-palette i {
+  width: 16px;
+  height: 16px;
+  color: #241e17;
+  font: 800 15px/16px sans-serif;
+  border-radius: 50%;
+}
+.cm-palette .is-active {
+  outline: 2px solid white;
+  outline-offset: 2px;
 }
 .cm-marks {
   position: absolute;
@@ -679,6 +733,9 @@
   color: #6d5647;
 }
 @media (max-width: 1100px), (max-height: 680px) {
+  .cm .ui-prompts {
+    max-width: max(180px, calc(100vw - 310px));
+  }
   .cm-order {
     width: 204px;
     padding: 15px 11px 9px;

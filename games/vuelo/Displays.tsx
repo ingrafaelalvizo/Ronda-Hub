@@ -95,6 +95,15 @@ export function Horizon({ s }: { s: any }) {
             />
           ))}
           <path d="M0 -50L-5 -41H5Z" fill="#ffe575" transform={'rotate(' + -roll + ')'} />
+          {s.started && !s.assist && (
+            <g stroke="#ff85f9" fill="none" strokeWidth="3">
+              <path
+                d="M-39 0H39"
+                transform={'translate(0 ' + clamp((s.path - s.guidance) * 280, -36, 36) + ')'}
+              />
+              <path d="M0 -27V28" transform={'translate(' + clamp(-s.x * 0.52, -40, 40) + ' 0)'} />
+            </g>
+          )}
           <path d="M-56 0h32v6 M-4 0h8 M56 0h-32v6" stroke="#071222" strokeWidth="6" fill="none" />
           <path d="M-56 0h32v6 M-4 0h8 M56 0h-32v6" stroke="#ffdd58" strokeWidth="3" fill="none" />
         </g>

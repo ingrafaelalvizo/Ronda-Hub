@@ -1,8 +1,8 @@
 # Ronda
 
-Ronda is a local, English-language hub for 21 desktop browser games. Guests can form a party, vote to change games, save designs and return to the same profile. Two games are featured each day. Both slots change at local midnight. Every game gets both slots over a 21-day cycle.
+Ronda is a local, English-language hub for 24 desktop browser games. Guests can form a party, vote to change games, save designs and return to the same profile. Two games are featured each day. Both slots change at local midnight. Every game gets both slots over a 24-day cycle.
 
-Blackjack seats up to six players. Play solo against the dealer, invite friends or reserve two seats for bots. Each match starts with $1,000 per player in play money. Chips have no cash value and reset every match.
+Choose **Gambling** for [Poker, Roulette, Plinko and Blackjack](docs/play-guide.md#gambling). Each game seats up to six players. Everyone starts with $1,000 in play money. Chips have no cash value and reset every match.
 
 [Play Ronda](http://127.0.0.1:3210/) · [Controls for every game](docs/play-guide.md) · [Engineering workshops](docs/play-guide.md#engineering) · [Current scope and verification](docs/PROGRESS.md)
 
@@ -39,7 +39,7 @@ Choose **Invite → Copy link** from home. Have a second player open that link i
 
 Once everyone appears in **Your party**, click **Play**. For a particular mode choose **Create room** first. In a room invite, check **Include party invite** to let guests join the group. Codes expire after 30 minutes and can be renewed. The party can propose a **Switch game** vote. More than half the group must agree. **Leave → Leave for home** exits the match.
 
-Try **Flight Crew** to walk the cabin while someone else flies. For a co-op night try **GalaxyKeepers**, **Code Blue Hospital** or an engine swap in **Car Mechanic**. In **OceanSurvival** everyone hatches as a sea animal and tries to grow up. For competitive play try **Rain District** or **Skybreak**. Use **Engineering** for the garage, the circuit bench and the portal lab, **Creative** for recording, drawing and dubbing, and **Strategy** for city building, trading, cards or the **Hackathon** file heist.
+Start in **Roleplay** to hand-fly a jet in Flight Crew, run a shift in Code Blue Hospital or work on an engine swap in Car Mechanic. **Openworld** includes the oceans of OceanSurvival and the star system in GalaxyKeepers. **Horror** includes the shark hunt in Reef Rescue and the dark facilities in GalaxyKeepers. Try **War** for jet combat or team firefights, **Art** for music, drawing and dubbing, and **Engineering** for the garage, circuit bench and portal lab. You can also browse **Sports** and **Strategy**.
 
 ### Two computers on a trusted private network
 

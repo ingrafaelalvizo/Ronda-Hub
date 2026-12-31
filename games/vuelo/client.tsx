@@ -13,8 +13,6 @@ import {
   HeartPulse,
   Bell,
   Check,
-  ArrowRight,
-  ArrowLeft,
   ArrowUp,
   ArrowDown,
 } from 'lucide-react'
@@ -23,6 +21,7 @@ import { Stage } from '../common/stage'
 import { clamp, distance, timeCode } from '../common/net'
 import { ports, destination, alternate } from './plans'
 import { Cockpit } from './Cockpit'
+import { GuidanceStrip, WeatherNotice } from './GuidanceStrip'
 import { repairPoints } from './systems'
 import { SystemsPanel } from './SystemsPanel'
 import { Chart } from './FlightPanel'
@@ -35,6 +34,8 @@ import {
   seatName,
   seatPos,
   roles,
+  crewDuties,
+  type CrewDuty,
   requests,
   nearestSeat,
   sector,
@@ -100,13 +101,12 @@ export default function Flight(p: GameProps) {
       {label}
     </button>
   )
-  const viewLabel = s.assist ? 'Director' : s.stabilise ? 'Level' : 'Manual'
+  const viewLabel = s.assist ? 'Director' : s.guided ? 'Hand-flying' : s.stabilise ? 'Level' : 'Manual'
   const nearPower = station?.action === 'reset'
   const atRadio = station?.action === 'radio'
   const medical = job?.kind === 7 && (!me.carrying || (me.dish && !me.cart))
   const group = sector(me.z)
   const buckle = s.squall > 0 && !(s.belts & (1 << group))
-  const final = s.phase === 'Approach' || s.phase === 'Flare'
   const stationKey = nearPower && s.fire === 2 ? 'foam' : nearPower && s.leak ? 'crossfeed' : station?.action
   const useful =
     stationKey === 'reset'
@@ -163,7 +163,11 @@ export default function Flight(p: GameProps) {
               <span>{(Math.max(0, remain) / 1000).toFixed(1)} km</span>
               <Wind size={14} />
               {s.weather === 'wind' || s.weather === 'storm'
-                ? s.wind.toFixed(1) + ' m/s'
+                ? !s.started
+                  ? s.weather === 'storm'
+                    ? 'Storms'
+                    : 'Crosswind'
+                  : s.wind.toFixed(1) + ' m/s'
                 : s.weather === 'cloud'
                   ? 'Cloudy'
                   : 'Clear'}
@@ -247,11 +251,44 @@ export default function Flight(p: GameProps) {
                 )}
                 {owner ? (
                   <>
+                    <p>
+                      Relief crew ·{' '}
+                      {s.readyAt > s.elapsed && s.started ? Math.ceil(s.readyAt - s.elapsed) + 's' : 'Ready'}
+                    </p>
+                    <div className="cl-buttons">
+                      {Object.entries(crewDuties)
+                        .filter(([key]) => !s.school || key === 'standby' || key === 'weather')
+                        .map(([key, label]) => btn(label, 'duty', key, s.support === key))}
+                    </div>
+                    <small>
+                      {s.support === 'weather'
+                        ? 'Crew manages wing heat, the belt sign and speed in wind shear.'
+                        : s.support === 'safety'
+                          ? 'Crew secures a section every three seconds in turbulence.'
+                          : s.support === 'service'
+                            ? 'Crew answers a passenger call every nine seconds.'
+                            : 'Pick one extra duty. Switching takes three seconds.'}
+                    </small>
                     {other.map((q) => (
-                      <button key={q.id} onClick={() => send({ type: 'offer', id: q.id })}>
-                        {s.offer === q.id ? 'Waiting for ' : 'Hand over to '}
-                        {q.name}
-                      </button>
+                      <div key={q.id} className="fc-member">
+                        <p>{q.name}</p>
+                        <select
+                          aria-label={'Assign role to ' + q.name}
+                          value={s.roles[q.id]}
+                          onChange={(e) => {
+                            if (!p.paused) send({ type: 'assign', id: q.id, key: e.target.value })
+                            e.target.blur()
+                          }}
+                        >
+                          {roles.slice(1).map((v) => (
+                            <option key={v}>{v}</option>
+                          ))}
+                        </select>
+                        <button onClick={() => !p.paused && send({ type: 'offer', id: q.id })}>
+                          {s.offer === q.id ? 'Waiting for ' : 'Hand over to '}
+                          {q.name}
+                        </button>
+                      </div>
                     ))}
                     {!cabin && (
                       <>
@@ -287,6 +324,9 @@ export default function Flight(p: GameProps) {
                 )}
                 <p>Intercom</p>
                 <div className="cl-buttons">{signals.map((v) => btn(v, 'ping', v))}</div>
+                <p>
+                  Relief · {crewDuties[s.support as CrewDuty]} · {s.delegated} tasks
+                </p>
                 {!cabin && <>{s.a.length === 1 && !!s.request && btn('Send cabin assistance', 'service')}</>}
                 {allowed('Dispatch') &&
                   s.d < s.length * 0.65 - 6400 &&
@@ -320,7 +360,7 @@ export default function Flight(p: GameProps) {
                 <p>
                   {cabin
                     ? 'WASD walk · Shift run · Drag to look · R turn around · F sit · E help · B buckle · Q bin · Hold Space to brace'
-                    : 'W/S thrust · Arrows fly · Q/E rudder · B brake · P director · R level · [ ] trim · G gear · F flaps · L lights'}
+                    : 'J hand-fly · ↑/↓ set path · P director or manual · R level · W/S thrust · ←/→ bank · Q/E rudder · B brake · [ ] trim · G gear · F flaps · Y retry final'}
                 </p>
               </section>
             )}
@@ -337,6 +377,7 @@ export default function Flight(p: GameProps) {
           )}
           {!s.landed && (
             <div className="cl-log">
+              <WeatherNotice s={s} role={role} deck={!cabin} choose={choose} />
               {!s.check &&
                 s.y < 8 &&
                 (!cabin ? (
@@ -346,7 +387,7 @@ export default function Flight(p: GameProps) {
                 ) : (
                   <div className="cl-notice">Check the rear doors · right aisle</div>
                 ))}
-              {cabin && s.elapsed < 20 && !jobs.length && (
+              {cabin && !s.school && s.elapsed < 20 && !jobs.length && (
                 <div className="cl-notice">
                   Press E near a call. Prepare orders and push a trolley from the rear left galley.
                 </div>
@@ -441,39 +482,8 @@ export default function Flight(p: GameProps) {
                   }}
                 />
               )}
-              {final && (
-                <div className="cl-approach">
-                  <strong>{arrival.code} · RWY 36</strong>
-                  <div>
-                    {Math.abs(s.x) < 5 ? (
-                      'On course'
-                    ) : s.x > 0 ? (
-                      <>
-                        <ArrowLeft size={14} />
-                        Left {d(s.x)} m
-                      </>
-                    ) : (
-                      <>
-                        Right {d(-s.x)} m<ArrowRight size={14} />
-                      </>
-                    )}
-                  </div>
-                  <div>
-                    {Math.abs(s.y - s.glide) < 8 ? (
-                      'On slope'
-                    ) : s.y > s.glide ? (
-                      <>
-                        <ArrowDown size={14} />
-                        High {d(s.y - s.glide)} m
-                      </>
-                    ) : (
-                      <>
-                        Low {d(s.glide - s.y)} m<ArrowUp size={14} />
-                      </>
-                    )}
-                  </div>
-                  <div>Target {d(s.goal * 1.944)} kt</div>
-                </div>
+              {(!s.landed || (!me.exterior && !me.walk)) && (
+                <GuidanceStrip s={s} owner={owner} remaining={remain} code={arrival.code} choose={choose} />
               )}
             </>
           )}
@@ -484,6 +494,11 @@ export default function Flight(p: GameProps) {
               <strong>
                 {arrival.name} · {s.quality}/100 · {s.touch.toFixed(1)} m/s
               </strong>
+              <div>
+                {s.handLanding ? 'Hand landing +50' : s.assist ? 'Auto land' : 'Final approach'}
+                {s.rotated && ' · Rotation +25'}
+              </div>
+              {s.retries > 0 && <div>Approach attempts · {s.retries + 1}</div>}
               {!!(s.resolved + s.missed) && (
                 <div>
                   Alerts cleared · {s.resolved}/{s.resolved + s.missed} · +{s.resolved * repairPoints} points
@@ -491,17 +506,22 @@ export default function Flight(p: GameProps) {
               )}
               <p>{s.report}</p>
               <b>{s.award}</b>
-              {s.airline && (
+              {s.airline && !s.school && (
                 <b>
                   {s.airline.name} · +{s.earned} credits · {s.airline.credits} total
                 </b>
               )}
-              <small>
-                {s.career.landings} {s.career.landings === 1 ? 'landing' : 'landings'} · Best {s.career.best}
-                {!s.airline && liveries[s.career.landings]
-                  ? ' · Unlocked ' + liveries[s.career.landings]
-                  : ''}
-              </small>
+              {s.school ? (
+                <small>Landing school · Practice only</small>
+              ) : (
+                <small>
+                  {s.career.landings} {s.career.landings === 1 ? 'landing' : 'landings'} · Best{' '}
+                  {s.career.best}
+                  {!s.airline && liveries[s.career.landings]
+                    ? ' · Unlocked ' + liveries[s.career.landings]
+                    : ''}
+                </small>
+              )}
             </div>
           )}
         </>

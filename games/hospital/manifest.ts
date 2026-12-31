@@ -2,9 +2,9 @@ import { game } from '../common/manifest'
 const copy = {
   tag: 'Co-op hospital',
   description:
-    'Run a busy hospital with your friends. Choose treatment for each patient, from prescriptions to surgery. A wrong order can cost a life.',
+    'Run a busy hospital with your friends. Cheer patients with toys, investigate mystery cases and try any procedure at the bedside. A wrong treatment can cost a life.',
   controls:
-    'WASD walks, Shift runs, E interacts. Review the chart at a bed and choose care. Only certain cases need a focused check. Aim with the crosshair during treatment. Hold left to work and right to steady your breath. X steps away.',
+    'WASD walks, Shift runs, V switches view. G grabs or uses a prop, left click throws, Q drops. Use E to lead patients to a bed and review care. B reopens the chart. Try tools 1–5 or choose any procedure. Hold left to work, right to steady and X to step away.',
   duration: '6–18 min',
 }
 const base = game(

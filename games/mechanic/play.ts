@@ -21,6 +21,8 @@ import {
   sealed,
   slots,
   sockets,
+  swatches,
+  widths,
   type Kind,
   type V3,
   type Verb,
@@ -58,6 +60,7 @@ import type { View } from './sim'
 import { alongN } from './models'
 import { Cinema } from './cinema'
 import { walk, type Walker } from './walk'
+import type { BrushHit } from './paint'
 
 export type Target = {
   id: string
@@ -109,7 +112,12 @@ const carry: Partial<Record<Kind, { rot: V3; wide: number; y?: number }>> = {
   belt: { rot: [0.2, 0.3, 0], wide: 0.13 },
   filter: { rot: [0.2, 0, 0], wide: 0.05 },
   tray: { rot: [0.35, 0, 0], wide: 0.32 },
+  cat: { rot: [0.13, -0.12, 0], wide: 0.124 },
+  mug: { rot: [0.18, -0.1, 0], wide: 0.072 },
+  cone: { rot: [0.15, 0.28, 0], wide: 0.088 },
+  ball: { rot: [0, 0, 0], wide: 0.083 },
 }
+const extras = ['scanner', 'brush', 'cat', 'mug', 'ball', 'lamp', 'blower', 'cone', '']
 export class Play {
   rig: Rig
   cinema: Cinema
@@ -127,6 +135,13 @@ export class Play {
   gauge = { on: false, value: 0, name: '', lo: 0.8, hi: 1.05 }
   goggles = false
   manual = false
+  scanPage = 0
+  brushSize = 1
+  private locate = -1
+  private locateUntil = 0
+  private contact?: BrushHit
+  private previous?: BrushHit
+  private sentPaint = 0
   ui = 0 // bumped when React should look again
   onUi = () => {}
   onPaint = () => {} // positions that change every frame
@@ -187,7 +202,12 @@ export class Play {
     w.onUp = (k) => this.up(k)
     w.onMove = (e) => this.move(e.movementX, e.movementY)
     w.onLook = undefined
-    w.onWheel = (d) => (this.distance = clamp(this.distance - Math.sign(d) * 0.05, 0.42, 0.95))
+    w.onWheel = (d) => {
+      if (this.m && this.crew && this.tool === 'brush') {
+        this.brushSize = clamp(this.brushSize - Math.sign(d), 0, widths.length - 1)
+        this.onUi()
+      } else this.distance = clamp(this.distance - Math.sign(d) * 0.05, 0.42, 0.95)
+    }
     // Interior light: warm lamps, daylight through the roof and the big door.
     w.sky(0xcfe3ee, 260, 60, { top: 0x5d9bd6, clouds: 0.45, horizon: 0xdfe9ea })
     w.scene.environmentIntensity = 0.5
@@ -235,7 +255,8 @@ export class Play {
     const old = this.m
     this.m = structuredClone(v) as unknown as State
     for (const b of boltIds) this.m.bolts[b] ??= 0
-    this.pending = this.pending.filter((p) => p.s > v.ack)
+    this.pending = first ? [] : this.pending.filter((p) => p.s > v.ack)
+    if (first || !v.diagnostics) this.scanPage = 0
     for (const p of this.pending) act(this.m, this.id, p.op)
     if (this.lastVal && this.grip) act(this.m, this.id, ['val', this.lastVal.id, this.lastVal.v])
     touch(this.m)
@@ -244,6 +265,10 @@ export class Play {
       this.driver.stop(false)
       this.grip = this.lastVal = undefined
       this.goggles = false
+      this.locate = -1
+      this.locateUntil = 0
+      this.contact = this.previous = undefined
+      this.pressed = -1
       this.sticky = true
       if (!old || v.phase === 'intro') {
         const c = v.crew[this.id]
@@ -269,6 +294,11 @@ export class Play {
       return why
     }
     if (op[0] === 'grab') this.did.add(kinds[this.m.parts[op[1]].k].tool ? 'tool' : 'grab')
+    if (op[0] === 'grab' || op[0] === 'pull' || op[0] === 'stow') {
+      this.locateUntil = 0
+      this.turnX = this.turnY = 0
+      this.previous = undefined
+    }
     if (op[0] === 'place') this.did.add('fit')
     this.pending.push({ s: ++this.seq, op })
     this.w.send({ type: 'm', s: this.seq, o: op })
@@ -335,7 +365,20 @@ export class Play {
       w.fx.burst('sparks', p[0], p[1], p[2], { n, size: 0.02, speed: 3, ...o })
     const puff = (n: number, o: Partial<Emit> = {}) =>
       w.fx.burst('dust', p[0], p[1], p[2], { n, size: 0.14, speed: 0.6, alpha: 0.28, ...o })
-    if (k === 'grab') w.sfx(contact, at, { gain: 0.58, rate, range: 12 })
+    if (k === 'play') {
+      if (note === 'cat') {
+        w.sfx('pop', at, { rate: 0.9 })
+        w.fx.burst('confetti', p[0], p[1], p[2], {
+          n: 8,
+          size: 0.017,
+          speed: 0.8,
+          color: [0xf65278, 0xffcc96],
+        })
+      } else if (note === 'mug') w.sfx('shopPour', at, { gain: 0.55, rate: 1.3 })
+      else if (note === 'lamp') w.sfx('toggle', at)
+      else if (note === 'blower') w.sfx('shopPressure', at, { gain: 0.9, rate: 1.35 })
+    } else if (k === 'wash') w.sfx('splash', at)
+    else if (k === 'grab') w.sfx(contact, at, { gain: 0.58, rate, range: 12 })
     else if (k === 'off') {
       w.sfx('shopThread', at, { gain: 0.9, rate })
       w.sfx(contact, at, { gain: 0.74, rate, range: 15 })
@@ -421,6 +464,25 @@ export class Play {
       return
     }
     if (k === 'Mouse0') return this.press()
+    if (k === 'KeyG') {
+      this.locate = (this.locate + 1) % extras.length
+      this.locateUntil = this.now + 9
+      this.w.audio.play('tap')
+      this.onUi()
+    }
+    if (k === 'KeyV' && this.view?.diagnostics) {
+      this.scanPage = (this.scanPage + 1) % Math.max(1, Math.ceil(this.view.diagnostics.length / 4))
+      this.onUi()
+    }
+    if (this.tool === 'brush') {
+      if (k === 'Mouse2') {
+        this.rig.brushColor = (this.rig.brushColor + 1) % (swatches.length + 1)
+        this.previous = undefined
+        this.w.audio.play('pop', { gain: 0.46 })
+        this.onUi()
+      }
+      if (k === 'Backspace') this.do(['wash'])
+    }
     if (k === 'Mouse2' && this.tool === 'gun') {
       this.gunDir = this.gunDir === 1 ? -1 : 1
       this.w.audio.play('shopSocket', { rate: this.gunDir === 1 ? 1.32 : 1, gain: 0.55 })
@@ -449,6 +511,7 @@ export class Play {
   }
   private up(k: string) {
     if (k !== 'Mouse0') return
+    this.previous = undefined
     if (this.grip) return this.release()
     if (!this.m || this.pressed < 0) return
     const long = this.now - this.pressed
@@ -484,14 +547,41 @@ export class Play {
       if (!t.why && !this.do(['plug', t.id.slice(2)])) return
       if (t.why) this.refuse(t.why)
     }
-    if (id && this.crew.lead) this.do(['loose'])
+    if (id && id !== 'scanner' && this.crew.lead) this.do(['loose'])
+  }
+  private paint() {
+    const hit = this.contact,
+      prev = this.previous
+    if (!hit) {
+      this.previous = undefined
+      return
+    }
+    if (prev && (this.now - this.sentPaint < 0.04 || Math.hypot(hit.x - prev.x, hit.y - prev.y) < 3)) return
+    this.sentPaint = this.now
+    if (this.do(['paint', hit.x, hit.y, this.rig.brushColor, this.brushSize, prev ? 1 : 0])) {
+      this.pressed = -1
+      return
+    }
+    this.previous = hit
+    this.w.audio.play('paper', { gain: 0.4, rate: 0.7, gap: 0.13 })
   }
   private press() {
     const t = this.target,
       m = this.m!
     this.pressed = this.now
     this.wind = 0
-    if (this.crew.lead) return
+    if (this.crew.lead) {
+      // A new press is a deliberate reconnect, even just after pulling the cable free.
+      this.cameFrom = { id: '', t: 0 }
+      this.sticky = true
+      return
+    }
+    if (this.tool === 'brush') return this.paint()
+    if (this.held && ['cat', 'mug', 'lamp', 'blower'].includes(this.held.k)) {
+      this.pressed = -1
+      this.do(['play'])
+      return
+    }
     if (this.held && !this.tool) return
     if (this.tool === 'hammer') {
       this.swing = 1
@@ -527,7 +617,7 @@ export class Play {
     if (kind === 'p:') {
       this.cameFrom = { id: 's:' + m.parts[key].at, t: this.now }
       if (!this.do(['grab', key])) this.sticky = kinds[m.parts[key].k].tool ?? false
-      this.pressed = kinds[m.parts[key].k].tool ? -1 : this.now
+      this.pressed = kinds[m.parts[key].k].tool || ['mug', 'cat'].includes(m.parts[key].k) ? -1 : this.now
       this.gunDir = 0
     } else if (kind === 'l:') {
       const l = m.leads[key]
@@ -546,6 +636,14 @@ export class Play {
       } else start({ kind: 'spin', id: key }, v)
     } else if (kind === 'f:') start({ kind: 'pour', id: key }, 0)
     else if (kind === 'm:') {
+      if (key === 'laptop') {
+        if (m.leads.scanner.at) {
+          this.scanPage = 0
+          this.toast = { text: 'Live results on your work order', t: this.now, bad: false }
+          this.w.audio.play('sonar')
+        } else if (!this.do(['pull', 'scanner'])) this.sticky = false
+        return
+      }
       if (key === 'radio') {
         this.w.send({ type: 'radio' })
         this.w.audio.play('toggle')
@@ -766,9 +864,9 @@ export class Play {
         add(
           'k:' + k,
           socketPos(m, k),
-          f === 'hook' ? 0.3 : 0.075,
+          f === 'hook' || f === 'scanner' ? 0.3 : 0.075,
           leads[c.lead].name,
-          'Connect',
+          f === 'scanner' ? 'Connect and scan' : 'Connect',
           f === 'hook' ? undefined : s.n,
           why,
         )
@@ -844,13 +942,14 @@ export class Play {
         !isOpen(m)
       )
         continue
+      if (tool === 'hammer' && q.k === 'cat') continue
       if (tool === 'hammer' && q.rust && s) {
         const cover = s.over.find((o) => filled(m, o))
         add('p:' + id, pos, 0.2, d.name, 'Hit it', s.n, cover ? 'Something is in the way' : undefined)
         continue
       }
       if (tool && !d.tool && !all && !s && q.still && q.fresh) continue
-      const why = !this.can(d.verb) ? 'Not your job' : s ? whyNotOff(m, q.at) : undefined,
+      const why = !d.prop && !this.can(d.verb) ? 'Not your job' : s ? whyNotOff(m, q.at) : undefined,
         size =
           {
             wheel: 0.27,
@@ -867,6 +966,13 @@ export class Play {
             gun: 0.11,
             belt: 0.1,
             tbelt: 0.12,
+            cat: 0.195,
+            cone: 0.2,
+            ball: 0.11,
+            brush: 0.126,
+            mug: 0.095,
+            lamp: 0.1,
+            blower: 0.13,
           }[q.k as string] ?? 0.075
       add(
         'p:' + id,
@@ -882,24 +988,26 @@ export class Play {
       const l = m.leads[id]
       if (l.by) continue
       const pos = leadPos(m, id)
-      if (!nearby(pos) || (id !== 'hook' && !isOpen(m))) continue
+      if (!nearby(pos) || (id !== 'hook' && id !== 'scanner' && !isOpen(m))) continue
       const why =
-        id === 'hook'
-          ? !this.can('heavy') && !this.can('wire')
-            ? 'Not your job'
-            : m.load && !m.parts[m.load].at
-              ? 'The engine is hanging on it'
+        id === 'scanner'
+          ? undefined
+          : id === 'hook'
+            ? !this.can('heavy') && !this.can('wire')
+              ? 'Not your job'
+              : m.load && !m.parts[m.load].at
+                ? 'The engine is hanging on it'
+                : undefined
+            : !this.can('wire')
+              ? 'Not your job'
               : undefined
-          : !this.can('wire')
-            ? 'Not your job'
-            : undefined
       add(
         'l:' + id,
         pos,
         id === 'hook' ? 0.14 : leads[id].family === 'spark' ? 0.045 : 0.06,
         leads[id].name,
         l.at ? 'Hold and pull' : 'Take',
-        id === 'hook' ? undefined : [0, 1, 0],
+        id === 'hook' || id === 'scanner' ? undefined : [0, 1, 0],
         why,
       )
     }
@@ -913,7 +1021,7 @@ export class Play {
       add(
         'm:' + id,
         pos,
-        id === 'hood' ? 0.2 : 0.11,
+        id === 'laptop' ? 0.32 : id === 'hood' ? 0.2 : 0.11,
         q.name,
         {
           lift: 'Hold and pump',
@@ -922,6 +1030,7 @@ export class Play {
           hood: m.hood > 0.5 ? 'Pull down' : 'Lift',
           key: 'Hold and turn',
           radio: 'Next station',
+          laptop: m.leads.scanner.at ? 'Read scan' : 'Take diagnostic cable',
         }[id]!,
         id === 'hood' ? undefined : q.n,
         machine && !this.can('machine') ? 'Not your job' : undefined,
@@ -943,7 +1052,12 @@ export class Play {
   }
   private aim() {
     const before = this.target
-    this.target = this.pick()
+    this.contact = this.tool === 'brush' ? this.rig.paintwork?.hit(this.eye, this.forward(a1)) : undefined
+    if (this.contact)
+      this.target = { id: 'paint', pos: this.contact.point, r: 0.05, name: 'Bodywork', verb: 'Hold to paint' }
+    else if (this.held && kinds[this.held.k].prop && !['ball', 'cone'].includes(this.held.k))
+      this.target = undefined
+    else this.target = this.pick()
     if (before?.id !== this.target?.id || before?.why !== this.target?.why) this.onUi()
   }
   private pick(all = false): Target | undefined {
@@ -1111,6 +1225,7 @@ export class Play {
       if (g.target.pos.distanceTo(this.eye) > reach + 0.5) this.release()
     }
     if (this.grip) this.work(this.grip, m, dt)
+    if (this.tool === 'brush' && this.pressed >= 0 && w.key('Mouse0') && !w.props.paused) this.paint()
     this.flush()
     this.swingHammer(m, dt)
     // Charge a throw while the button stays down.
@@ -1256,13 +1371,35 @@ export class Play {
   private guide(m: State, dt: number) {
     const h = this.view!.hint
     this.hintTask = h
+    this.mark = undefined
+    if (this.crew.lead === 'scanner') {
+      if (this.target?.id !== 'k:port')
+        this.mark = { pos: v3(socketPos(m, 'port')), text: 'Click the turquoise port to scan' }
+      return
+    }
+    const extra = extras[this.locate]
+    if (extra && this.now < this.locateUntil) {
+      if (this.target?.id === (extra === 'scanner' ? 'm:laptop' : 'p:' + extra)) return
+      if (extra === 'scanner') {
+        this.mark = { pos: v3(machines.laptop.p), text: 'Garage computer' }
+      } else {
+        const p = m.parts[extra],
+          c = m.crew[p.by]
+        const pos = c ? new T.Vector3(c.x, 1.3, c.z) : v3(partPos(m, extra))
+        this.mark = {
+          pos,
+          text: kinds[p.k].name + (c ? ' · ' + (c.id === this.id ? 'In hand or belt' : c.name) : ''),
+        }
+      }
+      return
+    }
+    if (this.held && kinds[this.held.k].prop) return
     // While something is in the hands the server hint may be a beat behind.
     const here = h && this.held && !this.tool ? hint(m, this.crew, h ? [h] : []) : h
     const key = here ? here.do + here.id + here.text : ''
     this.hintAge = key === this.hintKey ? this.hintAge + dt : 0
     this.hintKey = key
     const wait = m.level === 'easy' ? 0.2 : m.level === 'normal' ? 7 : 1e9
-    this.mark = undefined
     if (!here || this.hintAge < wait || this.grip) return
     let p: V3 | undefined
     if (here.do === 'out' || here.do === 'tight') {
@@ -1378,6 +1515,9 @@ export class Play {
           -this.distance - (g.wide > 0.25 ? 0.12 : 0) + this.wind * 0.22,
         )
         pos.y += this.wind * 0.12
+        const sip = p.k === 'mug' ? Math.sin(Math.min(1, (m.t - (p.played ?? -2)) / 1.25) * Math.PI) : 0
+        if (p.k === 'mug') pos.lerp(a1.set(0.02, -0.09, -0.166), sip)
+        if (p.k === 'cat') pos.y += 0.074
         pos.applyQuaternion(q).add(camera.position)
         const rot = new T.Quaternion()
           .setFromEuler(new T.Euler(...g.rot))
@@ -1387,6 +1527,7 @@ export class Play {
             ),
           )
         rot.premultiply(q)
+        if (sip) rot.multiply(new T.Quaternion().setFromAxisAngle(a1.set(1, 0, 0), 0.64 * sip))
         const s = this.target
         if (s?.id.startsWith('s:') && !s.why && !this.wind) {
           // Pull toward the socket like a magnet, hovering on the way it will slide in.
@@ -1501,6 +1642,18 @@ export class Play {
       pos = V(),
       rot = new T.Quaternion()
     const idle: Partial<Record<Kind, [V3, V3]>> = {
+      brush: [
+        [0.2, -0.16, -0.5],
+        [0.55, 0.4, 0.65],
+      ],
+      lamp: [
+        [0.26, -0.15, -0.56],
+        [0.22, 0.36, 0],
+      ],
+      blower: [
+        [0.245, -0.2, -0.52],
+        [0.19, 0.28, -0.17],
+      ],
       ratchet: [
         [0.2, -0.2, -0.52],
         [1.25, 0.35, 0.1],
@@ -1531,6 +1684,30 @@ export class Play {
       .applyQuaternion(q)
       .add(camera.position)
     rot.setFromEuler(new T.Euler(...ir)).premultiply(q)
+    if (k === 'brush' && this.contact) {
+      const near = this.pressed >= 0
+      // Keep the ferrule above the panel while only the bristles touch it.
+      rot.setFromEuler(new T.Euler(-0.26, 0.76, 0.65)).premultiply(q)
+      pos.copy(this.contact.point).addScaledVector(a1.set(0, 0, 1).applyQuaternion(rot), near ? 0.203 : 0.26)
+      return { pos, rot, rate: near ? 60 : 24 }
+    }
+    if (k === 'blower' && this.m!.t - (this.held?.played ?? -1) < 0.22) {
+      pos.addScaledVector(a1.set(0, 0, 1).applyQuaternion(q), 0.045)
+      const tip = a1.set(0, 0.058, -0.242).applyQuaternion(rot).add(pos),
+        d = a2.set(0, 0, -1).applyQuaternion(rot)
+      this.w.fx.emit(tip.x, tip.y, tip.z, {
+        sprite: 'smoke',
+        n: 3,
+        size: 0.052,
+        life: 0.29,
+        speed: 6.5,
+        dir: [d.x, d.y, d.z],
+        spread: 0.13,
+        gravity: 0,
+        color: 0xbce6f4,
+        alpha: 0.42,
+      })
+    }
     const bolt =
       g?.id.includes(':') && g.kind !== 'pull' ? g.target : s?.id.startsWith('b:') && !s.why ? s : undefined
     if ((k === 'ratchet' || k === 'gun') && bolt) {
@@ -1656,6 +1833,11 @@ export class Play {
           rot: new T.Quaternion().setFromEuler(new T.Euler(...e, 'YXZ')).premultiply(rq),
         })
       if (p.k === 'ratchet') r = { ...on([0, 0.075, 0.2], [0, Math.PI / 2, 0]), pose: 'grip', rate: 60 }
+      else if (p.k === 'brush' || p.k === 'lamp')
+        r = { ...on([0.038, 0.012, 0.057], [0, 0, -1.1]), pose: 'grip', rate: 60 }
+      else if (p.k === 'blower')
+        r = { ...on([0.025, -0.008, 0.018], [0.15, 0, -1.55]), pose: 'grip', rate: 60 }
+      else if (p.k === 'mug') r = { ...on([0.087, 0.002, 0.014], [0.25, 0, -1.39]), pose: 'grip', rate: 48 }
       else if (p.k === 'gun') r = { ...on([0, 0.165, 0.115], [0, 0, 0]), pose: 'grip', rate: 60 }
       else if (p.k === 'hammer')
         r = { ...on([0, 0.0, 0.028], [Math.PI / 2, 0, Math.PI / 2]), pose: 'grip', rate: 60 }
@@ -1686,6 +1868,20 @@ export class Play {
             pose: 'cup',
             rate: 34,
           }
+      }
+      if (p.k === 'cat') {
+        const age = this.m!.t - (p.played ?? -2)
+        if (age < 1.18) {
+          const f = Math.max(0, Math.min(1, age / 1.18))
+          r = {
+            ...on(
+              [0.17 - Math.sin(f * Math.PI) * 0.19, 0.165 + 0.026 * Math.cos(f * Math.PI * 2), 0.063],
+              [0.04, 0.75, -0.05],
+            ),
+            pose: 'open',
+            rate: 20,
+          }
+        }
       }
       if (g?.kind === 'spin' && this.tool === 'ratchet')
         l = {
@@ -1933,7 +2129,11 @@ export class Play {
   // Screen position in percent, for labels.
   project(p: T.Vector3): { x: number; y: number } | undefined {
     const q = a1.copy(p).project(this.w.camera)
-    if (q.z > 1) return
+    if (q.z > 1) {
+      if (p === this.mark?.pos && (this.crew.lead === 'scanner' || this.now < this.locateUntil))
+        return { x: q.x < 0 !== this.mirrored ? 97 : 3, y: 50 }
+      return
+    }
     return { x: (this.mirrored ? 1 - (q.x + 1) / 2 : (q.x + 1) / 2) * 100, y: ((1 - q.y) / 2) * 100 }
   }
 }

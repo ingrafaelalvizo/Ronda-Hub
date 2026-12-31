@@ -10,7 +10,7 @@
     sans-serif;
   font-variant-numeric: tabular-nums;
 }
-.regional :is(.cl-itin, .cl-side, .cl-info, .cl-log, .cl-walk, .cl-approach, .cl-report, .cl-pin) {
+.regional :is(.cl-itin, .cl-side, .cl-info, .cl-log, .cl-walk, .cl-report, .cl-pin) {
   position: absolute;
 }
 .regional
@@ -23,7 +23,6 @@
     .cl-walk,
     .cl-log > div,
     .cl-voice,
-    .cl-approach,
     .cl-report,
     .cl-pin
   ) {
@@ -50,8 +49,7 @@
     .cl-voice,
     .cl-tasks button,
     .cl-belts div,
-    .cl-readback,
-    .cl-approach div
+    .cl-readback
   ) {
   display: flex;
   align-items: center;
@@ -324,22 +322,92 @@
   background: #147065;
   height: 4px;
 }
-.regional .cl-approach {
+.regional .fc-guide {
+  position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(var(--console) + 21px);
+  bottom: calc(var(--console) + 14px);
   display: flex;
-  gap: 10px;
+  gap: 14px;
   align-items: center;
-  padding: 12px;
+  width: max-content;
+  max-width: 96%;
+  background: linear-gradient(#20394c, #0b1f2e);
+  border: 1px solid #86a7b959;
+  border-radius: 8px;
+  padding: 5px 9px;
   font-size: 13px;
-  min-width: 130px;
+  color: var(--sub);
+  box-shadow: 0 1px 5px #04162397;
 }
-.regional .cl-approach strong {
+.regional .fc-guide strong {
+  color: var(--tint);
+  font-size: 15px;
+}
+.regional .fc-guide :is(b, .fc-path, .fc-speed) {
   color: var(--aqua);
+  font-family: Consolas, monospace;
+  font-size: 14px;
 }
-.regional .cl-approach div {
-  margin-top: 0;
+.regional .fc-guide button,
+.regional .fc-slope,
+.regional .fc-papi,
+.regional .fc-wx strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.regional .fc-guide button {
+  background: #185669;
+  border: 1px solid #9ef1ec6e;
+  border-radius: 5px;
+  padding: 5px 9px;
+  touch-action: none;
+  font-weight: 700;
+  color: #e6fffb;
+  white-space: nowrap;
+}
+.regional .fc-guide button[aria-pressed='true'] {
+  color: #182c3c;
+  background: var(--tint);
+}
+.regional .fc-guide .fc-retry {
+  background: #233c52;
+}
+.regional .fc-papi {
+  gap: 4px;
+  background: #02131d;
+  padding: 5px;
+  border-radius: 3px;
+}
+.regional .fc-papi i {
+  color: #ff4741;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 5px currentColor;
+}
+.regional .fc-papi .white {
+  color: #fff6df;
+}
+.regional .fc-rollout {
+  bottom: 18px;
+}
+.regional .cl-log .fc-wx {
+  display: grid;
+  gap: 6px;
+  border-left: 3px solid var(--tint);
+}
+.regional .fc-wx strong {
+  color: var(--tint);
+}
+.regional .fc-member {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+}
+.regional .fc-member p {
+  overflow-wrap: anywhere;
 }
 .regional .cl-report {
   bottom: 105px;
@@ -394,14 +462,18 @@
 }
 @media (max-width: 660px) {
   .regional .cl-info {
-    top: 72px;
+    top: 82px;
   }
   .regional .cl-itin {
     width: 145px;
-    padding: 7px 10px;
+    padding: 4px 8px;
+    top: 8px;
   }
   .regional .cl-itin header {
     font-size: 20px;
+  }
+  .regional .cl-itin .cl-leg {
+    margin: 2px 0 0;
   }
   .regional .cl-itin .cl-weather,
   .regional .cl-leg span {
@@ -415,8 +487,11 @@
   .regional .cl-log .cl-tasks button {
     flex-wrap: wrap;
   }
-  .regional .cl-feel {
+  .regional .cl-side .cl-feel {
     display: none;
+  }
+  .regional .cl-view button {
+    padding: 6px 10px;
   }
 }
 .regional .cl-destination {
@@ -533,14 +608,6 @@
 }
 .regional[data-view='deck'] .cl-log {
   max-height: calc(100% - var(--console) - 174px);
-}
-.regional .cl-approach {
-  font-size: 12px;
-  white-space: nowrap;
-  padding: 8px 12px;
-}
-.regional .cl-approach div {
-  gap: 3px;
 }
 .regional .cl-side {
   max-height: calc(100% - 30px);
@@ -661,9 +728,9 @@
   .regional .fc-watch {
     right: 10px;
   }
-  .regional .cl-approach {
-    flex-wrap: wrap;
-    max-width: 40%;
+  .regional .fc-guide {
+    gap: 7px;
+    padding: 4px;
   }
   .regional .cl-itin,
   .regional .cl-log,
@@ -689,10 +756,29 @@
   .regional .fc-health > div {
     grid-template-columns: 1fr;
   }
-  .regional .cl-approach {
-    max-width: 45%;
-    gap: 3px;
-    padding: 3px;
+  .regional .fc-guide {
+    justify-content: center;
+    flex-wrap: wrap;
+    font-size: 11px;
+    gap: 4px 7px;
+  }
+  .regional .fc-guide button {
+    padding: 5px;
+    font-size: 11px;
+  }
+  .regional .fc-guide button svg {
+    display: none;
+  }
+  .regional .fc-guide :is(b, strong, .fc-path, .fc-speed) {
+    font-size: 12px;
+  }
+  .regional .fc-slope {
+    order: -1;
+    width: 100%;
+    justify-content: center;
+  }
+  .regional[data-view='deck'] .cl-log {
+    max-height: calc(100% - var(--console) - 212px);
   }
   .regional .cl-log .cl-notice,
   .regional .cl-log .cl-belts {

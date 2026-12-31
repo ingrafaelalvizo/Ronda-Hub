@@ -27,6 +27,13 @@ export const partSound: Record<Kind, Sfx> = {
   oil: 'shopPlastic',
   cool: 'shopPlastic',
   tray: 'shopPlastic',
+  brush: 'paper',
+  lamp: 'shopPlastic',
+  blower: 'shopSteel',
+  mug: 'bell',
+  cat: 'pop',
+  ball: 'shopRubber',
+  cone: 'shopRubber',
 }
 
 export class ImpactDriver {

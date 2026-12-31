@@ -14,6 +14,7 @@ import {
   levels,
   owners,
   paints,
+  propsAt,
   railZ,
   reach,
   room,
@@ -79,6 +80,7 @@ export type View = Omit<State, 'crew'> & {
   spec: State['spec']
   read: boolean
   scan: string[] // hidden faults, only for the goggles
+  diagnostics?: string[] // unrounded inspection results from the connected computer
   hint?: Task
   notes: Note[]
   done: Done[]
@@ -176,6 +178,7 @@ export function broughtIn(
       pay: list.reduce((a, j) => a + jobs[j].pay, 0),
     },
     jobs: list,
+    paintwork: '',
     lift: 0,
     u: -1.9,
     hook: 2.3,
@@ -229,7 +232,7 @@ export function broughtIn(
     const home = leads[l].home
     s.leads[l] = {
       at:
-        l === 'hook'
+        l === 'hook' || l === 'scanner'
           ? ''
           : l[0] === 'w'
             ? `a.w${s.fire[Number(l[1]) - 1] + 1}`
@@ -251,6 +254,9 @@ export function broughtIn(
     s.bolts['b.sump:0'] = 1 + s.spec.sump / 120
   }
   toolsAt.forEach(([k, p], i) => (s.parts['t' + i] = loose(k, p, { a: i })))
+  for (const [k, p] of Object.entries(propsAt))
+    s.parts[k] = loose(k as Kind, p, { a: k === 'brush' ? Math.PI / 2 : k === 'cat' ? -0.3 : 0 })
+  s.parts.cone2 = loose('cone', [-3.05, 0.265, 5.15])
   // Something the customer did not mention.
   if (r() < rules.extra) {
     const wheel = pick(corners.filter((c) => c !== flat && c !== brake))
@@ -312,7 +318,7 @@ export class Sim {
       verbs: everyVerb,
       color: inks[(this.spun + i) % inks.length],
       x: 2.4 - (i % 3) * 2.2,
-      z: 4.6 - Math.floor(i / 3) * 0.7,
+      z: 4.6 - Math.floor(i / 3) * 0.5,
       yaw: 0,
       pitch: 0,
       low: false,
@@ -361,7 +367,7 @@ export class Sim {
     touch(s)
   }
   private home(p: Part) {
-    const at = toolsAt.find((t) => t[0] === p.k)?.[1]
+    const at = propsAt[p.k] ?? toolsAt.find((t) => t[0] === p.k)?.[1]
     if (at) Object.assign(p, { x: at[0], y: at[1] + 0.05, z: at[2] })
   }
   // Hand out the jobs. A new car turns the wheel, otherwise people keep what they have if they can.
@@ -376,12 +382,16 @@ export class Sim {
     }
     const seats = [...table],
       give = (c: Crew, [role, ...verbs]: (typeof table)[number]) => {
-        const lost = kinds[this.s.parts[c.held]?.k]?.verb
+        const held = kinds[this.s.parts[c.held]?.k]
         if (c.role !== role) this.emit({ type: 'role' }, c.id)
         c.role = role
         c.verbs = verbs
         // Hands let go of what the new job may not touch.
-        if ((lost && !verbs.includes(lost)) || (c.lead && !verbs.includes('wire'))) this.empty(c)
+        if (
+          (held && !held.prop && !verbs.includes(held.verb)) ||
+          (c.lead && c.lead !== 'scanner' && !verbs.includes('wire'))
+        )
+          this.empty(c)
       }
     if (rotate) return crew.forEach((c, i) => give(c, seats[(i + this.s.n) % n] ?? seats[0]))
     const open: Crew[] = []
@@ -440,6 +450,18 @@ export class Sim {
       str = (i: number, of: object) =>
         typeof o[i] === 'string' && Object.hasOwn(of, o[i]) ? o[i] : undefined
     switch (o[0]) {
+      case 'paint':
+        if (
+          !o.slice(1, 6).every(Number.isInteger) ||
+          o.length !== 6 ||
+          Math.abs(c.x) > 3.5 ||
+          Math.abs(c.z) > 4.9
+        )
+          return
+        return o as Op
+      case 'wash':
+      case 'play':
+        return [o[0]]
       case 'grab':
       case 'hit': {
         const id = str(1, s.parts)
@@ -600,7 +622,9 @@ export class Sim {
       if (s.t > 25 || (ready && s.t > 2)) this.over = true
       return
     }
-    s.left = Math.max(0, s.left - dt)
+    // Solo painters can take their time without losing a tip. A co-op shift keeps running for the crew.
+    if (this.order.length > 1 || s.parts.brush.by !== this.order[0] || s.crew[this.order[0]].held !== 'brush')
+      s.left = Math.max(0, s.left - dt)
     // An empty hook winds itself back up, out of the way of the hood.
     if (!s.load && !Object.values(s.crew).some((c) => c.lead === 'hook' || c.use === 'winch'))
       s.hook += Math.max(-dt, Math.min(dt, 2.3 - s.hook)) * 0.8
@@ -631,6 +655,7 @@ export class Sim {
   drive() {
     const s = this.s
     for (const c of Object.values(s.crew)) this.empty(c)
+    s.leads.scanner.at = ''
     const v = verdict(s)
     this.done.push({
       name: s.car.name,
@@ -773,6 +798,7 @@ export class Sim {
       camTo: read ? s.camTo : 99,
       read,
       scan,
+      diagnostics: s.leads.scanner.at === 'port' ? verdict(s).faults.map((fault) => fault.text) : undefined,
       hint: this.hints[id],
       notes: this.notes,
       done: this.done,

@@ -34,6 +34,8 @@ export const goals: GoalReader = ({ state, id }) => {
       ['Left mouse', 'Grab, or hold and move to use'],
       ['Right mouse', 'Turn a part, flip the impact gun'],
       ['Q', 'Put down'],
+      ['G', 'Find the computer, brush, cat and props in turn'],
+      ['V', 'Next page of a connected scan'],
       ['1 2 3', 'Tool belt'],
       ['E', 'Shop manual'],
       ['C', 'Crouch'],

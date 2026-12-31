@@ -3,6 +3,13 @@ import { clamp, type Pad } from '../common/net'
 export const rows = Array.from({ length: 24 }, (_, i) => i * 1.15 - 15.25 + (i >= 12 ? 3 : 0))
 export const seats = [-2.3, -1.69, -0.61, 0, 0.61, 1.69, 2.3]
 export const roles = ['Captain', 'First officer', 'Engineer', 'Dispatch', 'Cabin crew', 'Passenger']
+export const crewDuties = {
+  standby: 'Stand by',
+  service: 'Serve calls',
+  safety: 'Buckle rows',
+  weather: 'Watch weather',
+} as const
+export type CrewDuty = keyof typeof crewDuties
 export const requests = [
   '',
   'Still water',

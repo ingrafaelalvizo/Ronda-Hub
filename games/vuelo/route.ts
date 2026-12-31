@@ -3,6 +3,7 @@ import type { World } from '../common/stage'
 import { scenery } from './terrain'
 import { skies } from './weather'
 import { destination, ports } from './plans'
+import { approachLights, glideSlope } from './guidance'
 import { plane } from '../common/sky'
 import { rng } from '../common/net'
 import { batch, gold, ink, red, sky, steel, white, label } from './jet'
@@ -26,8 +27,6 @@ function airport(w: World, offset: number, start: boolean) {
       for (let n = -2; n <= 2; n++)
         b(g, i % 3 === 0 ? 0xffcf71 : 0xb7ffe5, n * 3.6, 2, dz, 1.25, 0.9, 1.2, 'box', { glow: 4 })
     }
-    for (let i = 0; i < 4; i++)
-      b(g, i < 2 ? 0xff553b : 0xfdfdeb, -42 - i * 4, 1, 85, 2.9, 1.9, 1.5, 'box', { glow: 4 })
   }
   for (let i = 0; i < 76; i++) {
     const dz = z + 1200 - i * 32
@@ -137,15 +136,23 @@ export function route(w: World, len: number) {
   const night = { value: 0 }
   // Sky dome and the specular water share the same sun vector.
   const t = { value: 0 },
-    cloud = { value: 0 }
+    cloud = { value: 0 },
+    mist = { value: 0 }
 
   const water = new T.Mesh(
     new T.PlaneGeometry(20000, 20000),
     new T.ShaderMaterial({
-      uniforms: { t, cloud, night, sunDir: w.skybox.uniforms.sunDir, horizon: w.skybox.uniforms.horizon },
+      uniforms: {
+        t,
+        cloud,
+        night,
+        mist,
+        sunDir: w.skybox.uniforms.sunDir,
+        horizon: w.skybox.uniforms.horizon,
+      },
       vertexShader: `varying vec3 p;
       void main(){vec4 v=modelMatrix*vec4(position,1.); p=v.xyz;gl_Position=projectionMatrix*viewMatrix*v;}`,
-      fragmentShader: `varying vec3 p;uniform float t,cloud,night; uniform vec3 sunDir,horizon;
+      fragmentShader: `varying vec3 p;uniform float t,cloud,night,mist; uniform vec3 sunDir,horizon;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.55);}
 float noise(vec2 p){vec2 a=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(a),hash(a+vec2(1.,0.)),f.x),mix(hash(a+vec2(0.,1.)),hash(a+1.),f.x),f.y);}
     void main(){
@@ -163,7 +170,9 @@ float noise(vec2 p){vec2 a=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ha
       base*=1.-.78*night-.15*cloud;
       base=mix(base,horizon,.52*pow(1.-abs(ray.y),4.));
       base+=mix(vec3(.95,.66,.36),vec3(.4,.51,.76),night)*pow(max(0.,dot(reflect(ray,normal),sun)),120.)*(.54+.23*wave)*(1.-cloud*.88);
-      gl_FragColor=vec4(mix(base,haze,smoothstep(1250.-900.*cloud,5700.-2650.*cloud,distance(cameraPosition,p))),1.);
+      float nearFog=mix(1250.-900.*cloud,80.,mist);
+      float farFog=mix(5700.-2650.*cloud,980.,mist);
+      gl_FragColor=vec4(mix(base,haze,smoothstep(nearFog,farFog,distance(cameraPosition,p))),1.);
     }`,
     }),
   )
@@ -172,6 +181,14 @@ float noise(vec2 p){vec2 a=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ha
   airport(w, 0, true)
   airport(w, len * 0.65, false)
   airport(w, len, false)
+  const lights = w.group(w.scene)
+  const lamps = Array.from({ length: 4 }, (_, i) => {
+    const x = -64 + i * 7
+    b(lights, ink, x, 0.65, 0, 5.5, 1.3, 2)
+    return b(lights, 0xfdfdeb, x, 2.2, 0, 4, 2.4, 1.7, 'box', { glow: 4 })
+  })
+  const redLamp = w.mat(0xff2514, 'box', { glow: 4 })
+  const whiteLamp = lamps[0].material
 
   const shuttle = Array.from({ length: 5 }, (_, n) => {
     const cart = w.group(w.scene)
@@ -242,8 +259,17 @@ float noise(vec2 p){vec2 a=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ha
     }
     t.value = time
     cloud.value = s.cloud
+    mist.value = s.wx.fog
     relief(s.d)
     night.value = skyCycle(s, time, exterior)
+    const goal = s.alt ? len * 0.65 : len
+    lights.position.z = -goal
+    lights.visible = s.flight && Math.abs(goal - s.d) < 5000
+    if (lights.visible) {
+      const remaining = goal - s.d
+      const whites = approachLights(s.y - Math.max(0, remaining * glideSlope), remaining)
+      for (let i = 0; i < lamps.length; i++) lamps[i].material = i < whites ? whiteLamp : redLamp
+    }
     const location = s.d > len * 0.37 ? (s.alt ? len * 0.65 : len) : 0
     for (let n = 0; n < shuttle.length; n++) {
       const car = shuttle[n]

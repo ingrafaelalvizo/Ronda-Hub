@@ -16,9 +16,11 @@ import {
   Stars,
   useFeed,
 } from '../common/ui'
-import { cond, meds, needText, upgradeIds, upgrades, type Need } from './data'
+import { careLabel, cond, meds, upgradeIds, upgrades } from './data'
 import { Chart, Exam, Work, hex, placeOf } from './hud'
 import { Game, inks } from './scene'
+import { objects } from './objects'
+import { rooms, type RoomId } from './map'
 import { first, kitMax, type PatientView, type View } from './sim'
 import './style.css'
 
@@ -71,9 +73,8 @@ export default function Hospital(p: GameProps) {
     seen.current = Math.max(seen.current, notes[notes.length - 1].n)
   }, [notes, push])
   const me = v?.crew?.find((c) => c.id === p.me.id)
-  const ordering = v?.run?.op.kind === 'exam' && v.patients.some((q) => q.id === v.run?.patient && q.known)
   return (
-    <div className={'cb' + (v?.run && !ordering && !p.paused ? ' is-working' : '')}>
+    <div className={'cb' + (v?.run && !p.paused ? ' is-working' : '')}>
       <Stage p={p} build={build} />
       <div className="cb-focus" aria-hidden />
       <div className="cb-marks" ref={marks} aria-hidden />
@@ -105,7 +106,9 @@ function Play({
     v.patients.find((q) => q.id === (run?.patient || me.lead)) ??
     (prompt &&
       v.patients.find((q) => Math.hypot(q.x - prompt.x, q.z - prompt.z) < 0.4 && q.stage !== 'leave'))
-  const waiting = v.patients.filter((q) => q.need === 'rx' && q.site && !q.well)
+  const waiting = v.patients.filter((q) =>
+    run?.patient ? q.id === run.patient : q.need === 'rx' && q.site && !q.well,
+  )
   const list = v.patients.filter((q) => q.stage !== 'leave' && !q.well).sort((a, b) => weight(b) - weight(a))
   const low = (Object.keys(v.kits) as (keyof View['kits'])[]).filter((k) => v.kits[k] <= 1)
   const steps = [
@@ -128,6 +131,8 @@ function Play({
     { text: 'Complete treatment and discharge your patient', done: v.cured > 0 },
   ]
   const prep = v.phase === 'prep'
+  const held = v.items.find((it) => it.owner === me.id)
+  const close = v.items[v.me?.grab ?? -1]
   return (
     <>
       <Slot at="top-left" gap={8}>
@@ -190,7 +195,12 @@ function Play({
               key={q.id}
               className={q.arrest ? 'is-red' : q.trouble || q.hp < 35 || q.mood < 25 ? 'is-hot' : ''}
             >
-              <b>{first(q)}</b>
+              <b>
+                {first(q)}
+                {q.site &&
+                  ' · ' +
+                    (rooms[q.site as RoomId]?.name ?? (q.site.startsWith('ward') ? 'Ward' : 'Emergency'))}
+              </b>
               <span>
                 {q.arrest
                   ? `Collapsed, ${q.arrest} s`
@@ -204,7 +214,9 @@ function Play({
                           ? q.heal >= 1
                             ? 'Ready to go home'
                             : 'Resting'
-                          : (needText[q.need as Need]?.[0] ?? '')}
+                          : q.plan[0]
+                            ? careLabel[q.plan[0]]
+                            : 'Examine first'}
               </span>
               <i>
                 <u style={{ width: Math.max(0, q.mood) + '%' }} />
@@ -241,7 +253,7 @@ function Play({
         {me.tea && (
           <div>
             <HeartPulse size={18} />
-            <b>Chamomile</b>
+            <b>Steady grip</b>
             <small>Very steady hands</small>
           </div>
         )}
@@ -257,22 +269,47 @@ function Play({
           ))}
       </Slot>
       <Slot at="bottom-left" gap={8}>
-        {!run && <Coach id="hospital" steps={steps} />}
+        {!run && !held && <Coach id="hospital" steps={steps} />}
       </Slot>
       <Slot at="bottom-right" gap={8} className="cb-right">
         {run?.op.kind !== 'exam' && <Feed list={feed} />}
         {!run && (
           <Prompts
-            list={[
-              ['W A S D', 'Walk'],
-              ['Shift', 'Run'],
-              ['E', 'Interact'],
-              ['Q', 'Let go'],
-              ['Wheel', 'Zoom'],
-            ]}
+            list={
+              held
+                ? [
+                    ['G', objects[held.kind].verb],
+                    ['Q', 'Put down'],
+                    ['LMB', 'Throw'],
+                    ['R', 'Rotate'],
+                    ['Wheel', 'Reach'],
+                    ['V', 'View'],
+                  ]
+                : [
+                    ['W A S D', 'Walk'],
+                    ['Shift', 'Run'],
+                    ['E', 'Interact'],
+                    ['Q', 'Let go'],
+                    ['G', 'Grab'],
+                    ['V', g.eye ? 'Third person' : 'First person'],
+                  ]
+            }
           />
         )}
       </Slot>
+      {!run && !g.ui.panel && (held || close) && (
+        <div className="cb-object">
+          <Key>G</Key>
+          {held
+            ? objects[held.kind].verb + ' · ' + objects[held.kind].name
+            : 'Grab ' + objects[close.kind].name}
+          {held && (
+            <>
+              <Key>Q</Key>Drop <Key>LMB</Key>Toss
+            </>
+          )}
+        </div>
+      )}
       {run ? (
         <>
           <Work v={v} g={g} />
@@ -375,7 +412,7 @@ function Board({ v, g, send }: { v: View; g: Game; send: GameProps['send'] }) {
                     <b>{q.name}</b>
                     <small>{q.known ? cond(q.known).name : q.complaint}</small>
                     <span>
-                      {needText[q.need as Need]?.[0]}
+                      {q.plan[0] ? careLabel[q.plan[0]] : 'Examine first'}
                       {q.need && `, ${placeOf(q.need)}`}
                     </span>
                   </div>

@@ -40,10 +40,9 @@
 .filters {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 19px;
-  overflow-x: auto;
-  scrollbar-width: thin;
   padding: 3px;
 }
 .filters select,
@@ -64,11 +63,18 @@
   width: 114px;
   padding: 7px 10px;
   color: #d4d7df;
-  margin-left: auto;
   border-radius: 10px;
 }
 .filters select + select {
   margin-left: 0;
+}
+.filters button:last-of-type {
+  margin-right: auto;
+}
+@media (min-width: 681px) and (max-width: 1440px) {
+  .home .filters button {
+    padding-inline: 10px;
+  }
 }
 .filters button[aria-pressed='true'] {
   background: #defcb6;
@@ -194,6 +200,9 @@
   gap: 9px;
   margin-top: 14px;
 }
+.shelf .posterButtons .primary {
+  min-width: min(137px, 36cqw);
+}
 .shelf .poster .posterButtons button {
   font-size: 14px;
   height: 37px;
@@ -204,6 +213,15 @@
 .shelf .poster .posterButtons svg {
   width: 16px;
   height: 16px;
+}
+@media (min-width: 1280px) {
+  .games.shelf:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .games.shelf:has(> :nth-child(4):last-child) .poster {
+    padding: 15px;
+    aspect-ratio: 1.15;
+  }
 }
 @media (min-width: 901px) and (max-width: 1200px) {
   .home .featured .poster {

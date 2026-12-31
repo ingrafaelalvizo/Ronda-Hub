@@ -1,0 +1,128 @@
+.cs-game {
+  --gold: #ffdb91;
+  --paper: #fff8e9;
+  --win: #70f8c9;
+  --loss: #ff98a8;
+  color: var(--paper);
+  font:
+    600 clamp(14px, 1.2vw, 22px)/1.2 'Outfit Variable',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  position: relative;
+  isolation: isolate;
+  container-type: size;
+  user-select: none;
+  overflow: auto;
+}
+.cs-game[data-still='true'] *,
+.cs-game[data-still='true'] *:before,
+.cs-game[data-still='true'] *:after {
+  animation: none !important;
+  transition: none !important;
+}
+.cs-game button {
+  text-align: center;
+  touch-action: manipulation;
+}
+.cs-game .cs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42em;
+  min-height: 2.9em;
+  line-height: 1.1;
+  padding: 0.5em 1.25em;
+  border-radius: 0.72em;
+  font-weight: 700;
+  color: white;
+  background: #ffffff14;
+  border: 1px solid #ffffff38;
+  white-space: nowrap;
+}
+.cs-game .cs-btn.gold {
+  background: linear-gradient(#ffe7aa, #ffc367);
+  border-color: #fff5c9;
+  color: #301b17;
+  box-shadow:
+    0 3px #b17a38,
+    0 6px 17px #0306164d;
+}
+.cs-game .cs-btn:hover:enabled {
+  background-color: #ffffff2a;
+  filter: brightness(1.12);
+  translate: 0 -1px;
+}
+.cs-game .cs-bank,
+.cs-game .cs-clock,
+.cs-game .cs-rack,
+.cs-row {
+  display: flex;
+  align-items: center;
+  gap: 0.68em;
+}
+.cs-game .cs-bank svg {
+  color: var(--gold);
+  width: 1.65em;
+  height: 1.65em;
+}
+.cs-bank small,
+.cs-bank strong {
+  display: block;
+}
+.cs-bank small {
+  font-weight: 550;
+  color: #d8d8e7;
+}
+.cs-bank strong {
+  font-size: 1.6em;
+  line-height: 1.1;
+}
+.cs-game .cs-clock {
+  gap: 0.3em;
+  color: var(--gold);
+  font-size: 0.9em;
+}
+.cs-clock[data-urgent='true'] {
+  color: var(--loss);
+}
+.cs-game .cs-rack {
+  gap: clamp(7px, 0.8cqw, 18px);
+}
+.cs-rack button {
+  width: clamp(42px, min(5cqw, 8.5cqh), 88px);
+  font-size: clamp(13px, min(1.5cqw, 2.6cqh), 26px);
+  border-radius: 100%;
+  display: grid;
+  transition: translate 0.15s;
+}
+.cs-rack button[aria-pressed='true'] {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+  translate: 0 -5px;
+}
+.cs-rack button[draggable='true']:enabled {
+  cursor: grab;
+}
+.cs-rack button:hover:enabled {
+  translate: 0 -6px;
+}
+.cs-rack button > * {
+  pointer-events: none;
+}
+.cs-game .cs-win {
+  color: var(--win);
+}
+.cs-game .cs-loss {
+  color: var(--loss);
+}
+.cs-game small {
+  font-size: 0.85em;
+}
+@container (max-width:800px) {
+  .cs-game .cs-bank svg {
+    display: none;
+  }
+  .cs-game .cs-btn {
+    padding-inline: 0.8em;
+  }
+}

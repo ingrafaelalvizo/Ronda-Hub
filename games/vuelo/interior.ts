@@ -4,6 +4,7 @@ import { destination, ports } from './plans'
 import { inks } from '../common/net'
 import { passengers, trolley } from './passengers'
 import { overhead } from './overhead'
+import { windshields } from './weather'
 import { rows, seatPos, seats, stations, type Walker } from './cabin'
 import { batch, white, red, ink, sky, steel, night, gold, label, repaintLabel } from './jet'
 
@@ -304,6 +305,7 @@ export function interior(w: World, root: Root) {
     }
   }
   const bins = overhead(w, cabin, g)
+  const glass = windshields(w, cabin)
   batch(g)
   const controls = ['beacon', 'wingLights', 'KeyL', 'KeyI', 'sign', 'chime']
   b(cabin, ink, -0.799, 1.802, -23.467, 1.098, 0.142, 0.052)
@@ -374,6 +376,7 @@ export function interior(w: World, root: Root) {
       animate(s, t)
       bins.update(s, t)
       carry(s.a, t, s.jobs)
+      if (cockpit) glass(s)
       if (cockpit && t - last > 0.08) {
         for (const yoke of yokes) {
           yoke.rotation.z = -s.roll * 1.2

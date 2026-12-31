@@ -1,0 +1,223 @@
+.pl-room {
+  display: grid;
+  grid-template-rows: 83% 17%;
+  background:
+    radial-gradient(ellipse at 50% 20%, #55257f55, transparent 90%),
+    radial-gradient(circle, #9181f322 1px, transparent 1.8px) 0 0/20px 20px,
+    linear-gradient(#171136, #151443 63%, #281963);
+}
+.pl-main {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 20% 60% 20%;
+  min-height: 0;
+}
+.pl-field {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+}
+.pl-board {
+  width: min(100%, 103cqh);
+  aspect-ratio: 832/641;
+  cursor: crosshair;
+  display: block;
+}
+.pl-panel,
+.pl-record {
+  display: grid;
+  gap: min(1.3em, 3.5cqh);
+  margin-inline: 2.5cqw 1cqw;
+  color: #f7f4ff;
+}
+.pl-sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25em;
+  font:
+    italic 900 min(4.7cqw, 8cqh)/1 'Barlow Condensed',
+    sans-serif;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+  color: #fff3b9;
+  text-shadow:
+    0 3px #ed578c,
+    0 6px #96227d,
+    0 0 24px #ff6589;
+  rotate: -6deg;
+  margin-bottom: 2cqh;
+}
+.pl-sign svg {
+  width: 0.45em;
+  height: 0.45em;
+  filter: drop-shadow(0 1px 4px #fc7867);
+}
+.pl-info strong {
+  font-size: 1.5em;
+}
+.pl-info strong small {
+  font-size: 0.66em;
+}
+.pl-meter {
+  height: 0.55em;
+  background: #0e0c2c;
+  border-radius: 1em;
+  overflow: hidden;
+  margin: 0.6em 0;
+}
+.pl-meter i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ff62be, #ffcf67);
+}
+.pl-switch {
+  display: flex;
+  gap: 0.18em;
+  border-radius: 0.85em;
+  background: #0b0b2e88;
+  box-shadow: inset 0 0 0 1px #c89aff50;
+  padding: 0.3em;
+  margin-top: 0.4em;
+}
+.pl-switch button {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  padding: 0.62em 0.32em;
+  color: #c6c2ed;
+  border-radius: 0.6em;
+}
+.pl-switch button:hover:enabled {
+  color: white;
+  background: #473575;
+}
+.pl-switch button[aria-pressed='true'] {
+  color: white;
+  background: #7854ce;
+  box-shadow: inset 0 0 0 1px #bb9aff99;
+}
+.pl-panel > small,
+.pl-record small {
+  font-size: 0.96em;
+  color: #c8c3eb;
+  line-height: 1.4;
+}
+.pl-record {
+  margin: 0 2.5cqw 0 1cqw;
+  gap: 0.7em;
+  align-content: center;
+}
+.pl-record > b {
+  color: var(--gold);
+  margin-top: 1em;
+  font-size: 1.08em;
+}
+.pl-record > strong {
+  font-size: 2.4em;
+  font-weight: 800;
+  text-shadow: 0 0 13px #ec7bff;
+}
+.pl-record > div {
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 0.6em;
+  border-bottom: 1px solid #b499ef36;
+  gap: 0.5em;
+}
+.pl-record span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pl-record .pl-me {
+  color: #87faff;
+}
+.pl-dock {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  border-top: 2px solid #af86f1;
+  background: linear-gradient(#292053, #14142d);
+  box-shadow:
+    0 -4px #7c56b0,
+    0 -9px 30px #aa5aff3b;
+  padding-inline: 1em;
+}
+.pl-count {
+  width: 14cqw;
+}
+.pl-dock .cs-btn {
+  font-size: 1.15em;
+  min-width: 11em;
+}
+@container (max-aspect-ratio:4/3) {
+  .pl-main {
+    grid-template-columns: 1fr;
+    grid-template-rows: 19% minmax(0, 1fr) 13%;
+  }
+  .pl-panel {
+    grid-template-columns: repeat(3, 1fr);
+    align-items: center;
+    gap: 1em;
+    margin-inline: 4%;
+  }
+  .pl-panel > small,
+  .pl-sign,
+  .pl-record > small {
+    display: none;
+  }
+  .pl-switch button {
+    padding: 0.4em;
+  }
+  .pl-board {
+    width: min(97%, 72cqh);
+  }
+  .pl-record {
+    display: flex;
+    margin-inline: 4%;
+    justify-content: space-evenly;
+    align-items: center;
+    font-size: 0.9em;
+  }
+  .pl-record > b {
+    margin: 0;
+  }
+  .pl-record > div {
+    display: grid;
+    border: 0;
+    padding: 0;
+    gap: 0.2em;
+  }
+  .pl-record > div:nth-child(n + 6) {
+    display: none;
+  }
+  .pl-count {
+    width: 20cqw;
+  }
+}
+@container (max-width:700px) {
+  .pl-dock {
+    flex-wrap: wrap;
+    gap: 1.25em;
+    padding: 1.5cqh 2cqw;
+  }
+  .pl-count {
+    width: 33cqw;
+  }
+  .pl-count small {
+    display: none;
+  }
+  .pl-record {
+    font-size: 11px;
+  }
+  .pl-dock .cs-btn {
+    font-size: 14px;
+  }
+  .pl-panel {
+    font-size: 12px;
+  }
+}

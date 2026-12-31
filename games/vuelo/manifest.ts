@@ -2,10 +2,10 @@ import { game } from '../common/manifest'
 const info = {
   tag: 'Crew simulator',
   description:
-    'Pilot a jet to tropical islands, a snowy fjord or a harbor skyline. Watch the radar, handle system alerts and serve passengers. Before takeoff, open Airline to design a livery or grow your fleet.',
+    'Hand-fly a jet from takeoff to touchdown, or start on final approach. Assign a crew, dodge wind shear, clear system alerts and serve passengers. Design a livery and grow your fleet.',
   controls:
-    'T take off, W/S thrust, arrows fly, Q/E rudder, B brake, P director, R level, [ ] trim. I anti-ice, M route map. Drag thrust and horizon, tap radar to zoom. C exterior or return, V cabin or return. Walk with WASD, drag to look, R turn around, E help, B buckle, Q overhead bin, F sit. Hold Space to brace. Cook at rear left.',
-  duration: '4–15 min',
+    'J hand-fly with auto thrust, T assisted takeoff. Hold ↑ at rotate, release at the target angle. Tap ↑/↓ to adjust path. ←/→ bank, Q/E rudder, G gear, F flaps, Y retry approach, B brake, T reverse after landing. P director or manual, W/S thrust, R level, [ ] trim. I anti-ice, K wipers, M map. C exterior, V cabin. WASD walk, E help, B buckle, Q bin, F sit, Space brace.',
+  duration: '1–15 min',
 }
 export default game(
   'vuelo',
@@ -15,7 +15,13 @@ export default game(
   info,
   info,
   {
-    route: ['Flight plan', 'express|Island hop · 4 min', 'regional|Regional · 13 min', 'free|Free flight'],
+    route: [
+      'Flight plan',
+      'express|Island hop · 4 min',
+      'final|Landing school · 1 min',
+      'regional|Regional · 13 min',
+      'free|Free flight',
+    ],
     destination: [
       'Destination',
       'lagoon|Coral Bay · islands',
@@ -27,9 +33,9 @@ export default game(
       'Weather',
       'random|Random forecast',
       'clear|Clear',
-      'cloud|Cloudy',
-      'wind|Crosswind',
-      'storm|Storm fronts · icing',
+      'cloud|Cloudy · coastal fog',
+      'wind|Crosswind · wind shear',
+      'storm|Thunderstorms · icing',
     ],
     incident: [
       'Incident',

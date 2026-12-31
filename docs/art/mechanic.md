@@ -6,13 +6,26 @@ First-person car repair for 1 to 6 players. Take cars apart with two animated ha
 
 ## How a car works
 
-1. Read the customer's complaint, then look closely at the parts. **F** shows hidden faults.
+1. Read the customer's complaint and inspect the parts up close. **F** reveals hidden faults if you have the goggles. For a complete check, use the garage computer.
 2. Take a tool from the red cart. **1–3** keep three on your belt.
 3. Hold **left mouse** on a bolt and draw circles. Left loosens, right tightens. The dial shows the force and **E** opens the manual with the right numbers.
 4. Click a part to take it. Aim at its place and click to fit it. **Right mouse** turns it, **Q** puts it down.
 5. Close the hood, take your tools out and turn the key at the driver's window.
 
-The same gesture idea covers everything: pull plugs and hoses, pump the lift, crank the hoist and tilt a jug to pour.
+Pull plugs and hoses, pump the lift, crank the hoist and tilt a jug to pour.
+
+## Garage computer
+
+Press **G** to locate the laptop on the blue workbench. Click the screen to take the cable, then click the turquoise port on the front grille. Everyone sees a live list of the faults that would appear on the test drive, including missed bolts and fluid problems. **V** cycles through longer lists. Hold the connector and pull to unplug it, then press **Q** to return it.
+
+## Paint and play
+
+Press **G** repeatedly to locate the brush, cat, coffee mug, ball, inspection light, air duster and traffic cone. Every role can use them.
+
+- Take the brush beside the laptop. Hold **left mouse** and move across a painted body panel to draw. **Right mouse** cycles through seven colours and an eraser, the wheel changes brush size and **Backspace** washes the entire car. The whole crew can see your work. Paint has no effect on the bill or stars. The clock pauses while you hold the brush solo and continues in co-op.
+- Pick up Pistons from the sofa and click to pet the cat. Click while holding the mug to take a sip. **Q** sets either down.
+- Click to toggle the inspection light. Aim the air duster at a spill or a loose object and click to send a burst of air.
+- Grab a ball or cone, then hold and release **left mouse** to throw. **Right mouse** rotates objects and scrolling moves them closer or farther away.
 
 ## Jobs
 
@@ -26,7 +39,7 @@ With two or more players nobody can do everything. Roles rotate with every car.
 | --- | --- | --- |
 | Magnet hands | Turn bolts | Loose metal sticks to them. **Space** shakes it off |
 | Big hands | Carry heavy parts | Nothing stays still in their hands |
-| X-ray goggles | See hidden faults, handle wires and hoses | They see the world in a mirror |
+| X-ray goggles | See hidden faults through parts, handle engine wires and hoses | They see the world in a mirror |
 | Roller skates | Fetch small parts fast | They never quite stop |
 | Air hose | Use the impact gun, pour fluids | Tied to the compressor by a short hose |
 | Shop boss | Read the manual, run the lift and hoist | May not touch a single part |

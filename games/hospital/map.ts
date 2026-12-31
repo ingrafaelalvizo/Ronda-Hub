@@ -1,6 +1,6 @@
 // Floor plan, furniture and collision. Metres, x east, z south. Both sides run the same data.
 export type P = { x: number; z: number }
-export type Box = { x0: number; z0: number; x1: number; z1: number; tall: boolean }
+export type Box = { x0: number; z0: number; x1: number; z1: number; tall: boolean; height?: number }
 export type RoomId =
   | 'theatre1'
   | 'theatre2'
@@ -394,6 +394,7 @@ export const props: Prop[] = [
   prop('sofa', 21.2, 11.2, -W),
   prop('plant', 11.6, 13.4),
   // Corridor
+  prop('cart', 1.58, 4.03, W),
   prop('cart', -5, -1.35, 0),
   prop('cart', -14, -4.6, Math.PI),
   prop('cart', 12.6, -1.35, 0),
@@ -418,10 +419,38 @@ for (const w of walls) {
   }
   add(from, w.to + half)
 }
+// Tops used by the handheld object simulation. Tall obstacles stop throws.
+const topOf: Partial<Record<PropKind, number>> = {
+  examBed: 0.74,
+  table: 0.87,
+  xrayBed: 0.815,
+  gurney: 0.7,
+  wardBed: 0.7,
+  night: 0.76,
+  seat: 0.45,
+  reception: 1.065,
+  cabinet: 0.945,
+  counter: 0.99,
+  cart: 0.94,
+  sofa: 0.48,
+  lowTable: 0.425,
+  desk: 0.765,
+  dining: 0.765,
+  tray: 0.86,
+  kitchen: 0.93,
+  bin: 0.45,
+}
 for (const p of props) {
   const [w, d, tall] = sizes[p.kind],
     [a, b] = quarter(p.yaw) ? [d, w] : [w, d]
-  boxes.push({ x0: p.x - a / 2, x1: p.x + a / 2, z0: p.z - b / 2, z1: p.z + b / 2, tall })
+  boxes.push({
+    x0: p.x - a / 2,
+    x1: p.x + a / 2,
+    z0: p.z - b / 2,
+    z1: p.z + b / 2,
+    tall,
+    height: tall ? wallHeight : (topOf[p.kind] ?? 1.05),
+  })
 }
 // Outside: the ambulance bay ends at the road and the front garden at the pavement.
 export const bounds = { x0: -24, z0: -14, x1: 26, z1: 27 }

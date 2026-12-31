@@ -5,6 +5,8 @@ import { clamp, distance, type Packet, type Room } from '../common/net'
 import { companyDesk, rosterAirline } from './airline'
 import {
   distanceTo,
+  crewDuties,
+  type CrewDuty,
   nearestJob,
   replies,
   sector,
@@ -31,6 +33,9 @@ export function newRoster(data: any) {
   const career = { landings: valid ? data.landings : 0, best: valid ? data.best : 0 }
   return {
     jobs: [] as Job[],
+    support: 'standby' as CrewDuty,
+    readyAt: 0,
+    delegated: 0,
     openBins: [] as number[],
     belts: 0,
     squall: 0,
@@ -80,6 +85,9 @@ export type Flight = ReturnType<typeof newRoster> & {
   touch: number
   incident: boolean
   weather: string
+  wx: { name: string; eta: number }
+  antiIce: boolean
+  school: boolean
   check: boolean
   sign: boolean
   assist: boolean
@@ -154,6 +162,11 @@ export function director(r: Room, s: Flight, log: (m: string, id?: string) => vo
   function repair(q: Walker, a: Packet) {
     if (a.type === 'airline' || a.type === 'aircraft') return desk.action(q.id, a)
     const captain = q.id === s.pilot
+    if (captain && a.type === 'duty' && Object.hasOwn(crewDuties, a.key) && s.support !== a.key) {
+      s.support = a.key as CrewDuty
+      s.readyAt = s.elapsed + 3
+      log('Relief crew · ' + crewDuties[s.support])
+    }
     const near = (i: number) => q.walk && distance(q, stations[i]) < 2.05
     const atPanel = near(0) || responsible(s, q.id, 'Engineer')
     if (a.type === 'ping') ping(q, a.key)
@@ -276,6 +289,7 @@ export function director(r: Room, s: Flight, log: (m: string, id?: string) => vo
       q.holding += dt / 1.45
       if (q.holding >= 1) serve(job, q)
     }
+    if (s.school) return
     if (now >= next && progress < 0.93) {
       const rotation = [1, 2, luggage, lunch, 5, juice, 6, 3, 4]
       const kind = rotation[seq % rotation.length]
@@ -293,6 +307,17 @@ export function director(r: Room, s: Flight, log: (m: string, id?: string) => vo
       next += Math.max(5, 16 - 2 * s.a.length)
       seq++
     }
+    if (s.support === 'service' && now >= s.readyAt) {
+      const job = s.jobs.find(
+        (j) => now - j.started > 5 && !j.holder && !s.a.some((q) => q.target === j.seat),
+      )
+      if (job) {
+        serve(job)
+        s.readyAt = now + 9
+        s.delegated++
+        s.comfort = Math.min(100, s.comfort + 2)
+      }
+    }
     for (let i = s.jobs.length - 1; i >= 0; i--) {
       const job = s.jobs[i]
       if (now >= job.until) {
@@ -300,7 +325,7 @@ export function director(r: Room, s: Flight, log: (m: string, id?: string) => vo
         s.comfort = Math.max(0, s.comfort - (job.kind === 7 ? 6 : 1.5))
         s.chain = 0
         sync()
-      } else if (solo() && now - job.started > 16 && !s.a[0].walk) serve(job)
+      } else if (solo() && now - job.started > 16 && !s.a[0].walk && s.support === 'standby') serve(job)
       else if (job.kind === 6 && now > nextCat) {
         const seat = (job.seat + 21) % 168
         if (!s.jobs.some((j) => j.seat === seat)) job.seat = seat
@@ -308,8 +333,7 @@ export function director(r: Room, s: Flight, log: (m: string, id?: string) => vo
         sync()
       }
     }
-    if (!enabled) return
-    if (progress >= stormAt && !s.squall && progress < 0.87) {
+    if (enabled && progress >= stormAt && !s.squall && progress < 0.87) {
       stormAt += s.length > 60000 ? 0.18 : 0.39
       beltStart = now
       s.squall = 23
@@ -318,7 +342,12 @@ export function director(r: Room, s: Flight, log: (m: string, id?: string) => vo
     }
     if (s.squall > 0) {
       s.squall = Math.max(0, 23 - (now - beltStart))
-      if (solo() && !s.a[0].walk && now - beltStart > 4)
+      if (s.support === 'safety' && now >= s.readyAt && s.belts !== 7) {
+        s.sign = true
+        secure([0, 1, 2].find((i) => !(s.belts & (1 << i)))!)
+        s.delegated++
+        s.readyAt = now + 3
+      } else if (solo() && !s.a[0].walk && s.support === 'standby' && now - beltStart > 4)
         secure(Math.min(2, Math.floor((now - beltStart - 4) / 4)))
       s.bump = s.squall < 7 ? Math.sin(s.squall * 3.2) * Math.sin(s.squall * 6.3) : 0
       if (!s.squall) {
@@ -327,7 +356,7 @@ export function director(r: Room, s: Flight, log: (m: string, id?: string) => vo
         log(miss ? 'Bumpy ride · check the seat belts' : 'All buckled · smooth service')
       }
     }
-    if (!medical && progress > 0.46 && s.jobs.length < 5) {
+    if (enabled && !medical && progress > 0.46 && s.jobs.length < 5) {
       medical = true
       add(7, s.jobs.some((j) => j.seat === 66) ? 70 : 66)
       log('Medical call · first aid at the wing exits')
@@ -345,6 +374,7 @@ export function director(r: Room, s: Flight, log: (m: string, id?: string) => vo
     const hero = s.a.reduce((a, b) => (b.helped + 2 * b.fixes > a.helped + 2 * a.fixes ? b : a))
     const title = hero.fixes > hero.helped ? 'Chief troubleshooter' : hero.helped ? 'Cabin hero' : 'Ace pilot'
     s.award = title + ' · ' + (r.ctx.players().find((p) => p.id === hero.id)?.name || 'Crew')
+    if (s.school) return
     desk.pay()
     s.career.landings++
     s.career.best = Math.max(s.career.best, points)

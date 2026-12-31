@@ -217,7 +217,7 @@ export function plan(s: State, all = false): Task[] {
   // Wires and hoses.
   if (solid)
     for (const l of leadIds) {
-      if (l === 'hook') continue
+      if (l === 'hook' || l === 'scanner') continue
       const goal = wireTo(s, l),
         on = sockets[goal].on,
         now = s.leads[l].at

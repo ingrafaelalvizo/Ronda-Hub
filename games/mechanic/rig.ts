@@ -2,8 +2,21 @@
 import * as T from 'three'
 import type { World } from '../common/stage'
 import { carBody, type Body } from './body'
-import { clayMaterial, solid, type ClayMat } from './clay'
-import { bay, engineOf, furniture, kinds, leadIds, leads, sealed, slots, sockets, type Kind } from './data'
+import { clay, clayMaterial, solid, type ClayMat } from './clay'
+import {
+  bay,
+  engineOf,
+  furniture,
+  kinds,
+  leadIds,
+  leads,
+  sealed,
+  slots,
+  sockets,
+  swatches,
+  type Kind,
+} from './data'
+import { Paintwork } from './paint'
 import { buildGarage, type Garage } from './garage'
 import { alongN, shape } from './models'
 import { boltIds, broken, exists, filled, hoodAngle, partAt, splitBolt, type Part, type State } from './rules'
@@ -34,12 +47,13 @@ const lying: Partial<Record<Kind, [number, number, number]>> = {
   ratchet: [0, 0, Math.PI / 2],
   gun: [0, 0, Math.PI / 2],
   hammer: [Math.PI / 2, 0, 0],
+  blower: [0, 0, Math.PI / 2],
 }
 const euler = new T.Euler()
 export function lieQuat(p: Part, out = new T.Quaternion()) {
   const [x, y, z] = p.k === 'wheel' && p.fresh && p.still && p.y > 0.4 ? [0, 0, 0] : (lying[p.k] ?? [0, 0, 0])
   out.setFromEuler(euler.set(x, y, z))
-  const spin = !p.still && !p.by ? p.a * 0.6 : 0
+  const spin = !p.still && !p.by && p.k !== 'cat' ? p.a * 0.6 : 0
   if (spin) out.premultiply(turnQ.setFromAxisAngle(tmp.set(1, 0, 0.4).normalize(), spin))
   return out.premultiply(turnQ.setFromAxisAngle(Yaxis, p.a))
 }
@@ -116,6 +130,12 @@ export class Rig {
   garage: Garage
   car = new T.Group()
   body!: Body
+  paintwork?: Paintwork
+  brushColor = 0
+  private bristles = new T.Mesh(new T.BoxGeometry(0.086, 0.026, 0.038), new T.MeshStandardMaterial())
+  private lamp = new T.SpotLight(0xffeab8, 0, 7, 0.36, 0.6, 1.6)
+  private tail: T.Mesh
+  private port: T.Mesh
   engines: Record<string, { root: T.Group; block: T.Mesh; cam?: T.Mesh; swing: T.Vector2; v: T.Vector2 }> = {}
   pieces = new Map<string, Piece>()
   mats: Record<'clean' | 'used' | 'worn' | 'hot' | 'ghost' | 'scan', ClayMat>
@@ -147,6 +167,38 @@ export class Rig {
     }
     this.mats.scan.depthTest = false
     this.mats.scan.opacity = 0.75
+    this.port = solid(
+      this.car,
+      clay((c) => {
+        c.box(0x18313d, 0, 0, -0.065, 0.153, 0.104, 0.13)
+        c.box(0x33ffdc, 0, 0, 0, 0.13, 0.09, 0.012, { glow: 1.2 })
+        c.box(0x0c1823, 0, 0, 0.005, 0.103, 0.064, 0.014)
+      }),
+      this.mats.clean,
+    )
+    this.port.position.set(...sockets.port.p)
+    this.tail = solid(
+      w.scene,
+      clay((c) => {
+        c.pipe(
+          0xe99342,
+          [
+            [0, 0, 0],
+            [-0.104, 0.003, 0.05],
+            [-0.085, 0.005, 0.16],
+            [0, 0.015, 0.2],
+          ],
+          0.022,
+          { rough: 1 },
+        )
+        c.ball(0xffe3ba, 0, 0.015, 0.2, 0.047)
+      }),
+      this.mats.clean,
+    )
+    this.tail.position.set(-0.163, -0.015, 0.017)
+    this.bristles.position.z = -0.185
+    this.lamp.position.z = -0.138
+    this.lamp.target.position.set(0, 0, -1)
     const boltMat = clayMaterial()
     this.bolts = new T.InstancedMesh(shape('bolt'), boltMat, boltIds.length)
     this.bolts.castShadow = true
@@ -191,6 +243,7 @@ export class Rig {
         mat,
       )
       this.cables[id] = { cable, end, pos: new T.Vector3(...l.rest), rot: new T.Quaternion() }
+      if (id === 'scanner') end.scale.setScalar(2)
     }
     solid(this.garage.hook, shape('hook'), this.mats.clean)
     this.garage.hook.userData.sway = 0
@@ -220,6 +273,7 @@ export class Rig {
     for (const e of Object.values(this.engines)) e.root.removeFromParent()
     this.engines = {}
     this.body = carBody(s.car.style, s.car.paint, plates[s.car.seed % plates.length])
+    this.paintwork = new Paintwork(this.body)
     this.car.add(this.body.root)
     this.car.position.set(0, 0, 0)
     this.car.rotation.set(0, 0, 0)
@@ -254,6 +308,8 @@ export class Rig {
       this.body.hood.rotation.x = -hoodAngle(s.hood)
     }
     this.garage.update(s, dt, t, turnsOf)
+    this.paintwork?.draw(s.paintwork)
+    this.port.visible = s.phase === 'work'
     // Engines
     for (const [id, e] of Object.entries(this.engines)) {
       if (this.frozen && s.parts[id].at === 'engine') continue
@@ -295,6 +351,9 @@ export class Rig {
         }
         q.mesh.position.copy(q.pos)
         q.mesh.quaternion.copy(q.rot)
+        if (p.k === 'cat') q.mesh.add(this.tail)
+        if (p.k === 'lamp') q.mesh.add(this.lamp, this.lamp.target)
+        if (p.k === 'brush') q.mesh.add(this.bristles)
         this.pieces.set(id, q)
       }
       if (this.frozen && ((p.at && p.at !== 'bin') || this.wild.has(id))) continue
@@ -312,7 +371,7 @@ export class Rig {
       } else
         mesh.material = p.bad
           ? this.mats.worn
-          : p.fresh || kinds[p.k].tool || id.startsWith('b-')
+          : p.fresh || kinds[p.k].tool || kinds[p.k].prop || id.startsWith('b-')
             ? this.mats.clean
             : this.mats.used
       let rate = 20
@@ -349,6 +408,13 @@ export class Rig {
       if (q.home !== p.at + p.by) q.home = p.at + p.by
       mesh.position.lerp(q.pos, k)
       mesh.quaternion.slerp(q.rot, k)
+      if (p.k === 'lamp') this.lamp.intensity = p.lit && !s.crew[p.by]?.belt.includes(id) ? 14 : 0
+      if (p.k === 'brush') this.bristles.material.color.setHex(swatches[this.brushColor] ?? s.car.paint)
+      if (p.k === 'cat') {
+        const happy = s.t - (p.played ?? -3) < 1.6
+        this.tail.rotation.y = Math.sin(t * (happy ? 12 : 1.5)) * (happy ? 0.5 : 0.25)
+        mesh.scale.y = 1 + Math.sin(t * (happy ? 16 : 2.2)) * 0.035
+      }
       const n = this.nudge.get(id)
       if (n) {
         const left = n - dt * 5
@@ -469,6 +535,10 @@ export class Rig {
         def = leads[id],
         k = sockets[l.at],
         h = holds.get(id)
+      if (id === 'scanner') {
+        q.end.visible = q.cable.mesh.visible = s.phase === 'work'
+        if (!q.end.visible) continue
+      }
       if (h) {
         tmp.copy(h.pos).applyMatrix4(inv)
         n.set(0, 1, 0).applyQuaternion(h.rot)
@@ -478,6 +548,7 @@ export class Rig {
         if (k.engine) tmp.add(this.engines[l.at[0]].root.position)
       } else {
         tmp.set(...def.rest)
+        if (id === 'scanner') tmp.y -= s.lift
         n.set(0.1, 0.5, 0.8).normalize()
       }
       q.pos.lerp(tmp, 1 - Math.exp(-dt * (h ? 30 : 16)))
@@ -490,6 +561,17 @@ export class Rig {
         spark = def.family === 'spark',
         lift = /^(top|bot)/.test(id) ? 0.05 : spark ? 0.015 : 0.05,
         up = new T.Vector3(0, 1, 0).applyQuaternion(q.rot)
+      if (id === 'scanner') {
+        root.y -= s.lift
+        const parked = !l.at && !l.by
+        q.cable.draw(
+          root,
+          root.clone().add(new T.Vector3(0.32, 0.11, 0.12)),
+          q.pos.clone().add(new T.Vector3(0, parked ? 0.08 : -0.54, 0.23)),
+          q.pos,
+        )
+        continue
+      }
       q.cable.draw(
         root,
         root.clone().add(new T.Vector3(0, lift, 0)),

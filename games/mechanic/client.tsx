@@ -71,7 +71,7 @@ export default function Mechanic(p: GameProps) {
         {work && (
           <>
             <Slot at="top-left">
-              <WorkOrder v={v} />
+              <WorkOrder v={v} page={g?.scanPage} />
               <Feed list={feed} />
             </Slot>
             <Slot at="top">
@@ -82,11 +82,11 @@ export default function Mechanic(p: GameProps) {
               {g?.manual && v.read && <Manual v={v} />}
             </Slot>
             <Slot at="bottom-left">
-              <RoleCard c={me} />
+              {!me.held && !me.lead && <RoleCard c={me} />}
               <Belt v={v} c={g?.m?.crew[p.me.id] ?? me} play={g ?? undefined} />
             </Slot>
             <Slot at="bottom-right">
-              {!g?.manual && (
+              {!g?.manual && !me.held && !me.lead && (
                 <Coach
                   id="mechanic"
                   steps={[
@@ -113,8 +113,9 @@ export default function Mechanic(p: GameProps) {
                 list={[
                   ['LMB', 'Grab, hold to use'],
                   ['Q', 'Put down'],
-                  ['RMB', 'Turn part'],
+                  ['RMB', me.held === 'brush' ? 'Color' : 'Turn part'],
                   ['1 2 3', 'Belt'],
+                  ['G', 'Find props'],
                   ...(v.read ? ([['E', 'Manual']] as [string, string][]) : []),
                   ...(me.verbs.includes('xray') ? ([['F', 'X-ray']] as [string, string][]) : []),
                   ['C', 'Crouch'],
@@ -127,7 +128,7 @@ export default function Mechanic(p: GameProps) {
               ref={aim}
             >
               <i />
-              {t && !grip && (
+              {t && !grip && t.id !== 'paint' && (
                 <p>
                   <b>{t.name}</b>
                   <span>{t.why ?? act}</span>

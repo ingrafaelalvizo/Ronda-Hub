@@ -5,6 +5,7 @@ import { rng } from '../common/net'
 import { clay, clayMaterial, solid } from './clay'
 import { compressor, furniture, liftMax, machines, pallet, rail, railZ, room, stand } from './data'
 import type { State } from './rules'
+import { computer } from './props'
 
 export const railY = 3.35
 export const roadEnd = 104
@@ -275,7 +276,7 @@ export function buildGarage(w: World): Garage {
         c.ring(0x24282d, 0, 0.1, 0, 0.16, 0.014, { rot: [0, Math.PI / 2, 0], rough: 0.9 })
         c.ring(0x24282d, 0.02, 0.09, 0.02, 0.14, 0.014, { rot: [0, Math.PI / 2, 0], rough: 0.9 })
       })
-      // On the bench: vise, paint cans, rags, mug, drawers of screws
+      // On the bench: vise, paint cans, rags, drawers of screws
       c.box(0x3f6f8f, -5.62, 1.0, 1.25, 0.2, 0.12, 0.16, { metal: 0.4, rough: 0.5 })
       c.box(0x3f6f8f, -5.44, 1.05, 1.25, 0.05, 0.14, 0.2, { metal: 0.4, rough: 0.5 })
       c.barX(0xc3c9ce, -5.36, 1.0, 1.25, 0.03, 0.16, { metal: 0.9, rough: 0.3 })
@@ -285,9 +286,6 @@ export function buildGarage(w: World): Garage {
           rough: 0.4,
         })
       c.box(0xd05b4a, -5.6, 0.935, -2.4, 0.3, 0.03, 0.24, { rough: 1, rot: [0, 0.4, 0] })
-      c.tube(0xf4f1e8, -5.52, 0.98, -1.5, 0.085, 0.1, { rough: 0.35 })
-      c.ring(0xf4f1e8, -5.52, 0.98, -1.44, 0.028, 0.008, { rot: [0, Math.PI / 2, 0], rough: 0.35 })
-      c.tube(0x3a2417, -5.52, 1.028, -1.5, 0.07, 0.004)
       for (let i = 0; i < 12; i++)
         c.box(
           [0xe9e2cf, 0xdfe7ea][i % 2],
@@ -321,6 +319,7 @@ export function buildGarage(w: World): Garage {
       for (const x of [-0.32, 0.32])
         for (const z of [-0.45, 0.45]) c.barX(0x1b1c1f, stand.x + x, 0.035, railZ + z, 0.07, 0.04)
       // Kit table with a blue mat
+      computer(c)
       const [kx0, kz0, kx1, kz1, kh] = furniture.kit
       c.box(wood, (kx0 + kx1) / 2, kh - 0.03, (kz0 + kz1) / 2, kx1 - kx0, 0.06, kz1 - kz0, {
         rough: 0.7,
@@ -514,17 +513,9 @@ export function buildGarage(w: World): Garage {
             rot: [0, 0, (k / 5) * Math.PI],
           })
       }
-      // Extinguisher, cones, broom
+      // Extinguisher and broom
       c.tube(0xd8261f, 5.98, 0.9, 4.1, 0.15, 0.42, { rough: 0.3 })
       c.tube(0x23272c, 5.98, 1.14, 4.1, 0.06, 0.08)
-      for (const [x, z] of [
-        [-2.6, 5.0],
-        [-3.05, 5.15],
-      ] as const) {
-        c.box(0xf06a22, x, 0.02, z, 0.32, 0.04, 0.32, { rough: 0.7 })
-        c.tube(0xf06a22, x, 0.27, z, 0.22, 0.48, { rough: 0.7, top: 0.1 })
-        c.tube(0xf4f1e8, x, 0.3, z, 0.16, 0.09, { rough: 0.7, top: 0.4 })
-      }
       c.limb(0xb98146, [-5.95, 0.2, 2.2], [-6.08, 1.5, 2.12], 0.014)
       c.box(0xd9b45a, -5.94, 0.12, 2.2, 0.06, 0.2, 0.34, { rough: 1, rot: [0, 0, 0.1] })
     }),
@@ -575,6 +566,30 @@ export function buildGarage(w: World): Garage {
     Math.PI / 2,
   )
   S('ENGINE BUILD', 1.4, 0.2, { bg: '#2f6f73', fg: '#fff4dc' }, -3.9, 0.6, furniture.kit[1] - 0.012, Math.PI)
+  S('SCAN  +  PAINT', 0.9, 0.2, { bg: '#172936', fg: '#67fbe3' }, -2.08, 0.65, 3.72)
+  S(
+    'AIR   /   LIGHT   /   COFFEE',
+    2.07,
+    0.2,
+    { bg: '#172936', fg: '#67fbe3' },
+    -5.34,
+    0.74,
+    -2.22,
+    Math.PI / 2,
+  )
+  const screens = ['SCAN CAR\nTAKE CABLE', 'LINKING\nCONNECT TO CAR', 'LIVE SCAN\nCONNECTED'].map(
+    (label, i) =>
+      S(
+        label,
+        0.61,
+        0.335,
+        { bg: '#0c2431', fg: i === 1 ? '#ffc03b' : '#44ffe4', glow: 0.65 },
+        -2.138,
+        1.085,
+        3.211,
+        0.54,
+      ),
+  )
   S(
     'NO HORSING AROUND',
     0.9,
@@ -794,7 +809,7 @@ export function buildGarage(w: World): Garage {
     one = new T.Vector3(1, 1, 1),
     spot = new T.Vector3()
 
-  // ---- Life: fan, cat, radio needle ----
+  // ---- Ceiling fan ----
   const fan = new T.Group()
   fan.position.set(3.6, 3.5, -2.8)
   root.add(fan)
@@ -808,45 +823,6 @@ export function buildGarage(w: World): Garage {
           c.box(0x8a5a34, 0.45, 0, 0, 0.7, 0.014, 0.14, { rot: [0.18, 0, 0] }),
         )
     }),
-    dyn,
-  )
-  const cat = new T.Group(),
-    tail = new T.Group()
-  cat.position.set(-3.05, 0.51, -4.36)
-  cat.rotation.y = 0.5
-  root.add(cat)
-  solid(
-    cat,
-    clay((c) => {
-      const fur: { rough: number } = { rough: 1 }
-      c.ball(0xe09a4a, 0, 0.08, 0, 0.36, 0.19, 0.24, fur)
-      c.ball(0xf4dfc0, 0.05, 0.05, 0.08, 0.22, 0.12, 0.12, fur)
-      c.ball(0xe09a4a, 0.17, 0.1, 0.06, 0.15, 0.13, 0.14, fur)
-      c.ball(0xf4dfc0, 0.225, 0.08, 0.09, 0.06, 0.05, 0.06, fur)
-      for (const z of [0.02, 0.1])
-        c.tube(0xe09a4a, 0.17, 0.175, z, 0.05, 0.06, { ...fur, top: 0.05, sides: 6 })
-      for (const x of [-0.08, 0, 0.07])
-        c.ring(0xb86f28, x - 0.02, 0.08, 0, 0.097, 0.008, { ...fur, rot: [0, Math.PI / 2, 0] })
-    }),
-    dyn,
-  )
-  tail.position.set(-0.16, 0.06, 0.02)
-  cat.add(tail)
-  solid(
-    tail,
-    clay((c) =>
-      c.pipe(
-        0xe09a4a,
-        [
-          [0, 0, 0],
-          [-0.1, 0, 0.05],
-          [-0.09, 0.0, 0.16],
-          [0.0, 0.01, 0.2],
-        ],
-        0.022,
-        { rough: 1 },
-      ),
-    ),
     dyn,
   )
 
@@ -879,8 +855,8 @@ export function buildGarage(w: World): Garage {
       pump.rotation.x = turns
       valve.rotation.z = (s.lift / liftMax) * 9
       fan.rotation.y = t * 1.9
-      cat.scale.set(1, 1 + Math.sin(t * 1.7) * 0.025, 1)
-      tail.rotation.y = Math.sin(t * 0.9) * 0.25 + Math.max(0, Math.sin(t * 0.37)) * Math.sin(t * 6) * 0.12
+      const screen = s.leads.scanner.at ? 2 : s.leads.scanner.by ? 1 : 0
+      screens.forEach((panel, i) => (panel.visible = i === screen))
     },
   }
 }

@@ -8,7 +8,7 @@ export const tools = [
   { key: 'temp', name: 'Thermometer', how: 'Hold it still on the forehead' },
   { key: 'reflex', name: 'Reflex hammer', how: 'Tap right below a knee' },
   { key: 'eyes', name: 'Penlight', how: 'Hold the light on each eye' },
-  { key: 'touch', name: 'Gentle press', how: 'Press the head, tummy, arm, hand and leg' },
+  { key: 'touch', name: 'Gentle press', how: 'Tap each glowing spot to check for soreness' },
 ] as const
 export type Clues = Record<ClueKey, string>
 export const signs: Record<ClueKey, Record<string, string>> = {
@@ -319,12 +319,54 @@ export const conditions = {
 export type Illness = keyof typeof conditions
 export const illnesses = Object.keys(conditions) as Illness[]
 export const cond = (id: string): Condition => conditions[id as Illness]
-// Only these referrals need a focused check before a treatment order.
-export function checkFor(id: Illness): ClueKey | undefined {
+// Pick the most informative tool for a patient who can't describe their condition.
+export function checkFor(id: Illness): ClueKey {
   if (id === 'heart') return 'chest'
   if (id === 'lens') return 'eyes'
   if (cond(id).clues.reflex === 'absent') return 'reflex'
   if (cond(id).clues.temp === 'high') return 'temp'
+  return cond(id).clues.touch !== 'none' ? 'touch' : 'chest'
+}
+
+// Each selection launches its own hands-on procedure, even off the care plan.
+export const procedures = [
+  'rx',
+  'shot',
+  'drip',
+  'therapy',
+  'xray',
+  'cast',
+  'splinter',
+  'stitch',
+  'toy',
+  'appendix',
+  'eye',
+  'heart',
+  'cpr',
+] as const satisfies ReadonlyArray<Need>
+export const careLabel: Record<Need, string> = {
+  exam: 'Examine',
+  rx: 'Prescription',
+  shot: 'Injection',
+  drip: 'IV drip',
+  therapy: 'Physical therapy',
+  xray: 'X-ray',
+  cast: 'Cast',
+  splinter: 'Remove splinter',
+  stitch: 'Stitches',
+  toy: 'Recover toy',
+  appendix: 'Appendix surgery',
+  eye: 'Lens repair',
+  heart: 'Heart repair',
+  cpr: 'CPR',
+  rest: 'Ward rest',
+}
+export function carePlan(known: string, need: readonly Need[], arrest: number): Need[] {
+  if (arrest) return ['cpr']
+  if (need[0] !== 'exam' || !known) return [...need]
+  const plan = [...cond(known).plan]
+  if (need.includes('rest') && !plan.includes('rest')) plan.push('rest')
+  return plan
 }
 export const orders = [
   ['rx', 'Prescription', 'Fill a bag at the pharmacy'],

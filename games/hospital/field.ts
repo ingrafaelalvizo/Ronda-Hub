@@ -101,6 +101,22 @@ export function frameOf(op: Op, p: PatientLike | undefined, station: string): Fr
     up = turned(p.yaw, -1, 0),
     out = V(0, 1, 0),
     body = (x: number, y: number, z: number) => V(p.x, y, p.z).add(turned(p.yaw, x, z))
+  if (op.kind === 'rx') {
+    // A portable rack and counting tray sit between the doctor and the bed.
+    return s.tag === 'pills'
+      ? { at: body(0.65, top + 0.45, 0), right, up, out, k: 0.26, high: 0.5, back: 0.42, look: 0.02, fov: 46 }
+      : {
+          at: body(0.57, top + 0.68, 0),
+          right,
+          up: V(0, 1, 0),
+          out: turned(p.yaw, 1, 0),
+          k: 0.42,
+          high: 1.02,
+          back: 0,
+          look: 0,
+          fov: 46,
+        }
+  }
   if (op.kind === 'exam') {
     const face = turned(p.yaw, 1, 0),
       base = p.pose === 'sit' ? 0.84 - 0.91 * p.scale : 0
@@ -113,8 +129,8 @@ export function frameOf(op: Op, p: PatientLike | undefined, station: string): Fr
         k: 0.98 * p.scale,
         high: 1.68 * p.scale,
         back: -0.09,
-        look: 0.015,
-        fov: 50,
+        look: -0.065,
+        fov: 56,
       }
     // Lying patients are examined from above, turned so that the head is at the top.
     return {
@@ -125,8 +141,8 @@ export function frameOf(op: Op, p: PatientLike | undefined, station: string): Fr
       k: 0.98 * p.scale,
       high: 1.68 * p.scale,
       back: 0.12,
-      look: 0,
-      fov: 50,
+      look: -0.065,
+      fov: 56,
     }
   }
   const lean = (deg: number) => {
@@ -200,7 +216,7 @@ export function frameOf(op: Op, p: PatientLike | undefined, station: string): Fr
 const skinTones = [0xf6cfb2, 0xeebb95, 0xd99e74, 0xb97a50, 0x8f5a3a, 0x6b4230, 0xf3c6a5, 0xc98d62]
 const mix = (a: number, b: number, k: number) => new T.Color(a).lerp(new T.Color(b), k).getHex()
 // Who is at the table. Sleeves match the scrubs: the doctor's, then the helper's.
-type Work = { helpers: boolean; nurse: boolean; tool: number; choosing: boolean; sleeves: [number, number] }
+type Work = { helpers: boolean; nurse: boolean; tool: number; sleeves: [number, number] }
 export class Field {
   readonly root = new T.Group()
   readonly right: Hand
@@ -1312,15 +1328,17 @@ export class Field {
     for (const k in this.lists) this.lists[k].count = 0
     if (this.refs.cloud) this.refs.cloud.scale.setScalar(op.at < 2 ? 1 : op.at === 2 ? 1 - op.p : 0)
     if (s) this.dress(op, s, dt, t)
-    if (o.choosing) {
-      this.right.root.visible = this.left.root.visible = this.mate.root.visible = false
-      return
-    }
-    if (op.kind === 'exam' && s) {
+    if (op.kind === 'exam' && s && op.a[o.tool] < 1) {
       const points =
-        [[examSpots.chest[s.pts[0][0]]], [examSpots.temp], examSpots.reflex, examSpots.eyes][o.tool] ?? []
+        [
+          [examSpots.chest[s.pts[0][0]]],
+          [examSpots.temp],
+          examSpots.reflex,
+          examSpots.eyes,
+          Object.values(examSpots.touch).slice(0, 6),
+        ][o.tool] ?? []
       points.forEach(([x, y], i) => {
-        if (o.tool !== 3 || op.a[6 + i] < 1) this.put('goal', x, y, 0.015, o.tool === 3 ? 0.033 : 0.067)
+        if (o.tool < 3 || op.a[6 + i] < 1) this.put('goal', x, y, 0.015, o.tool === 3 ? 0.033 : 0.067)
       })
     }
     this.hands(op, s, f, dt, t, o)

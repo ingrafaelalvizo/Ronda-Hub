@@ -18,6 +18,9 @@ import aleta from '../../games/aleta/manifest'
 import borough from '../../games/borough/manifest'
 import spectrum from '../../games/spectrum/manifest'
 import blackjack from '../../games/blackjack/manifest'
+import poker from '../../games/poker/manifest'
+import roulette from '../../games/roulette/manifest'
+import plinko from '../../games/plinko/manifest'
 import ocean from '../../games/ocean/manifest'
 import mechanic from '../../games/mechanic/manifest'
 import hospital from '../../games/hospital/manifest'
@@ -64,6 +67,9 @@ export const games: Manifest[] = catalog([
   borough,
   spectrum,
   blackjack,
+  poker,
+  roulette,
+  plinko,
 ])
 export function getGame(id: string) {
   return games.find((g) => g.id === id)

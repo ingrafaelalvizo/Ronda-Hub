@@ -25,6 +25,13 @@ export type Kind =
   | 'oil'
   | 'cool'
   | 'tray'
+  | 'brush'
+  | 'lamp'
+  | 'blower'
+  | 'mug'
+  | 'cat'
+  | 'ball'
+  | 'cone'
 export type KindDef = {
   name: string
   verb: Verb
@@ -33,6 +40,7 @@ export type KindDef = {
   price: number
   metal?: boolean
   tool?: boolean
+  prop?: boolean // shared by every role, never part of a customer's bill
   hidden?: boolean // wear that only the goggles or bare hands reveal
 }
 const kind = (
@@ -74,6 +82,13 @@ export const kinds: Record<Kind, KindDef> = {
   oil: kind('Oil jug', 'fluid', 0.13, 0.3, 0, { tool: true }),
   cool: kind('Coolant jug', 'fluid', 0.13, 0.3, 0, { tool: true }),
   tray: kind('Drip tray', 'fluid', 0.05, 0.15, 0, { tool: true }),
+  brush: kind('Paintbrush', 'light', 0.026, 0.04, 0, { prop: true, tool: true }),
+  lamp: kind('Inspection light', 'light', 0.04, 0.08, 0, { prop: true, tool: true }),
+  blower: kind('Air duster', 'light', 0.032, 0.11, 0, { prop: true, tool: true }),
+  mug: kind('Coffee mug', 'light', 0.066, 0.08, 0, { prop: true }),
+  cat: kind('Pistons the cat', 'light', 0.095, 0.27, 0, { prop: true }),
+  ball: kind('Bouncy ball', 'light', 0.102, 0.05, 0, { prop: true }),
+  cone: kind('Traffic cone', 'light', 0.265, 0.14, 0, { prop: true }),
 }
 
 // ---- Bolts, slots and leads. z points to the nose of the car, y up, the origin is the floor under it ----
@@ -339,6 +354,14 @@ export const sealed = (key: string) => /^a\.(crank|p\d|gasket|head|tbelt|cover)$
 export type Lead = { name: string; color: number; family: string; home: string; rest: V3; root: V3 }
 export type Socket = { family: string; engine: boolean; p: V3; n: V3; on: string }
 export const leads: Record<string, Lead> = {
+  scanner: {
+    name: 'Diagnostic cable',
+    color: 0x16e6cb,
+    family: 'scanner',
+    home: 'port',
+    rest: [-1.85, 1.03, 3.24],
+    root: [-2.04, 0.95, 3.31],
+  },
   red: {
     name: 'Red battery clamp',
     color: 0xd8322a,
@@ -461,6 +484,7 @@ const engineSockets: Record<string, Socket> = {
   ),
 }
 export const sockets: Record<string, Socket> = {
+  port: { family: 'scanner', engine: false, p: [-0.34, 0.65, 2.24], n: [0, 0, 1], on: '' },
   plus: { family: 'batt', engine: false, p: [0.355, 0.83, 0.88], n: up, on: 'battery' },
   minus: { family: 'batt', engine: false, p: [0.525, 0.83, 0.88], n: up, on: 'battery' },
   rtop: { family: 'topr', engine: false, p: [0.3, 0.82, 1.945], n: up, on: 'radiator' },
@@ -481,6 +505,7 @@ export const hookGap = 0.46 // hook above the centre of a hanging engine
 export const hookRange = { min: 0.75, max: 2.55 }
 export const liftMax = 1.6
 export const machines: Record<string, { p: V3; n: V3; name: string; car?: boolean }> = {
+  laptop: { p: [-2.15, 1.085, 3.19], n: [0.52, 0.2, 0.85], name: 'Garage computer' },
   lift: { p: [1.5, 1.12, -0.18], n: [0.2, 0, 1], name: 'Lift pump' },
   drop: { p: [1.5, 0.92, -0.18], n: [0.2, 0, 1], name: 'Lift release valve' },
   winch: { p: [-1.62, 1.12, 2.5], n: [0, 0, 1], name: 'Hoist crank' },
@@ -495,7 +520,7 @@ export const fills: Record<'oil' | 'cool', { engine: boolean; p: V3; name: strin
 type Rect = [x0: number, z0: number, x1: number, z1: number, top: number]
 export const furniture: Record<string, Rect> = {
   bench: [-6.2, -3.6, -5.35, 1.6, 0.92],
-  kit: [-5.3, 2.95, -2.5, 3.7, 0.88],
+  kit: [-5.3, 2.95, -1.54, 3.7, 0.88],
   cart: [1.6, 2.75, 2.5, 3.3, 0.92],
   crate: [2.65, 2.75, 3.35, 3.3, 0.5],
   shelf: [5.3, -3.9, 6.2, 2.1, 1.05],
@@ -567,6 +592,19 @@ export const toolsAt: [Kind, V3][] = [
   ['cool', [3.15, 0.64, 3.02]],
   ['tray', [3.0, 0.06, 3.75]],
 ]
+export const propsAt: Partial<Record<Kind, V3>> = {
+  brush: [-1.7, 0.91, 3.5],
+  lamp: [-5.54, 0.96, -1.98],
+  blower: [-5.55, 0.955, -2.84],
+  mug: [-5.52, 0.986, -1.5],
+  cat: [-3.05, 0.58, -4.36],
+  ball: [-3.72, 0.56, -4.35],
+  cone: [-2.6, 0.265, 5],
+}
+export const swatches = [0xffcf24, 0x00f3b2, 0xff375f, 0x3a82ff, 0xff77eb, 0xf7f4e9, 0x141323]
+export const widths = [7, 18, 36]
+// Five base-36 digits per sample keep multiplayer snapshots bounded even on a fully painted car.
+export const paintLimit = 2048 * 5
 export const reach = 2.35
 
 // ---- Crew roles ----

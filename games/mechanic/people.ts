@@ -124,6 +124,8 @@ export class Hand {
     this.arm.position.copy(v1)
     this.arm.quaternion.setFromUnitVectors(Z, v2.copy(elbow).sub(v1).normalize())
     this.arm.scale.setScalar(Math.sqrt(size))
+    // Long reaches still need the sleeve to run all the way to the off-camera elbow.
+    this.arm.scale.z = Math.max(this.arm.scale.z, v1.distanceTo(elbow) / 0.95)
   }
   snap(at: T.Vector3, rot: T.Quaternion) {
     this.pos.copy(at)

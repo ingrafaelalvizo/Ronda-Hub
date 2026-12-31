@@ -140,6 +140,14 @@ it('keeps free flight open until the captain requests arrival', () => {
   tick(500)
   expect(s.landed).toBe(true)
 })
+it('can overfly the destination in free flight without starting an approach', () => {
+  const { s, tick } = depart({ route: 'free', weather: 'clear', incident: 'none' })
+  tick(450)
+  expect(s.flight).toBe(false)
+  expect(s.d).toBeLessThan(s.length / 2)
+  expect(s.y).toBeGreaterThan(1000)
+  expect(s.retries).toBe(0)
+})
 it('restores reserves when the captain cross-feeds and supports long routes', () => {
   const { s, tick, send } = depart({ route: 'regional', incident: 'fuel', weather: 'clear' }, 2)
   tick(257)
@@ -198,7 +206,7 @@ it('enables level assist and manual trim only on the captain’s flight deck', (
 })
 it.each(['lagoon', 'alpine', 'harbor'])(
   'flies to %s through storm cells and handles icing',
-  (destination) => {
+  (destination: string) => {
     const { s, send, tick } = depart({ destination, time: 'dusk', weather: 'storm', incident: 'none' })
     expect(s.destination).toBe(destination)
     expect(s.time).toBe('dusk')
@@ -368,4 +376,115 @@ it('lets a crew cover an absent operator after the response window and still ear
   tick(0.2)
   expect(s.leak).toBe(false)
   expect(s.resolved).toBe(1)
+})
+
+it.each(['clear', 'wind', 'storm', 'cloud'])(
+  'can hand-fly the complete %s route by following the guidance bar with real inputs',
+  (weather: string) => {
+    const { s, tick, send, result, saves } = depart({ weather, incident: 'none' })
+    const key = (key: string) => send({ type: 'key', key: 'Key' + key })
+    key('J')
+    key('I')
+    tick(16)
+    expect(s.phase).toBe('Rotate')
+    expect(s.y).toBe(0)
+    let shear = false,
+      fog = false,
+      rain = false
+    for (let i = 0; i < 1300 && !s.landed; i++) {
+      if (s.gear && s.y > 22 && s.phase === 'Climb') key('G')
+      if (s.flaps && s.v > 94 && s.phase === 'Climb') key('F')
+      if (!s.gear && s.length - s.d < 4400) {
+        key('G')
+        key('F')
+      }
+      const error = s.guidance - s.manual
+      const keys = error > 0.006 ? ['ArrowUp'] : error < -0.006 ? ['ArrowDown'] : []
+      send({ type: 'input', keys })
+      tick(0.2)
+      shear ||= s.wx.shear > 0.9 && s.wx.down > 2
+      fog ||= s.wx.fog > 0.9
+      rain ||= s.rain > 0.9
+    }
+    expect(shear).toBe(weather === 'storm' || weather === 'wind')
+    expect(rain).toBe(weather === 'storm')
+    expect(fog).toBe(weather === 'cloud')
+    expect(s).toMatchObject({ landed: true, retries: 0, rotated: true, handLanding: true, assist: false })
+    expect(s.touch).toBeLessThan(2.5)
+    expect(saves).toHaveLength(1)
+    key('T')
+    expect(s.reverse).toBe(true)
+    for (let i = 0; i < 80; i++) {
+      send({ type: 'input', keys: ['KeyB'] })
+      tick(0.2)
+    }
+    expect(s.run).toBeLessThan(400)
+    expect(s.v).toBe(0)
+    expect(s.reverse).toBe(false)
+    expect(result()).toHaveLength(1)
+    expect(saves).toHaveLength(1)
+  },
+)
+
+it('replays an unsafe landing, supports a voluntary retry and never pays career rewards in landing school', () => {
+  const { s, tick, send, saves, result } = depart({ route: 'final', weather: 'clear' })
+  send({ type: 'key', key: 'KeyJ' })
+  send({ type: 'key', key: 'KeyG' })
+  tick(58)
+  expect(s).toMatchObject({ retries: 1, retryReason: 'Gear up', landed: false, gear: true, guided: true })
+  send({ type: 'key', key: 'KeyY' })
+  expect(s.length - s.d).toBe(4050)
+  expect(s.retries).toBe(2)
+  tick(50)
+  send({ type: 'input', keys: ['ArrowUp'] })
+  tick(0.3)
+  send({ type: 'input', keys: ['ArrowUp'] })
+  tick(0.3)
+  send({ type: 'input', keys: [] })
+  tick(44)
+  expect(s.landed).toBe(true)
+  expect(s.touch).toBeLessThan(2.4)
+  expect(s.career.landings).toBe(0)
+  expect(saves).toHaveLength(0)
+  expect(result()[0].detail).toContain('Landing school')
+})
+
+it('limits assignments, relief duties, flight controls and wipers to the captain', () => {
+  const { s, tick, send } = depart({ weather: 'storm', incident: 'none' }, 3)
+  send({ type: 'assign', id: 'p2', key: 'Passenger' }, 1)
+  send({ type: 'duty', key: 'weather' }, 2)
+  send({ type: 'key', key: 'KeyJ' }, 1)
+  send({ type: 'key', key: 'KeyK' }, 1)
+  expect(s.roles.p2).toBe('Engineer')
+  expect(s).toMatchObject({ assist: true, wipers: false, support: 'standby' })
+  send({ type: 'assign', id: 'p2', key: 'Captain' })
+  tick(0.2)
+  expect(s.roles.p2).toBe('Engineer')
+  send({ type: 'assign', id: 'p2', key: 'Dispatch' })
+  tick(0.2)
+  expect(s.roles.p2).toBe('Dispatch')
+  send({ type: 'duty', key: 'weather' })
+  tick(69)
+  expect(s.rain).toBeGreaterThan(0.5)
+  expect(s).toMatchObject({ antiIce: true, ice: 0, sign: true, delegated: 1 })
+  send({ type: 'key', key: 'KeyK' })
+  expect(s.wipers).toBe(true)
+  tick(26)
+  expect(s.wx.name).toBe('')
+  expect(s.antiIce).toBe(false)
+})
+
+it('sends relief staff to cover timed calls or secure the cabin, one duty at a time', () => {
+  const { s, tick, send } = depart({ incident: 'sensor', weather: 'clear' }, 2)
+  send({ type: 'duty', key: 'service' })
+  tick(26)
+  expect(s.service).toBe(1)
+  send({ type: 'duty', key: 'safety' })
+  for (let i = 0; i < 50 && !s.squall; i++) tick(1)
+  expect(s.squall).toBeGreaterThan(0)
+  tick(7)
+  expect(s.belts).toBe(7)
+  expect(s.sign).toBe(true)
+  expect(s.service).toBe(1)
+  expect(s.delegated).toBe(4)
 })

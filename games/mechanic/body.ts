@@ -196,10 +196,24 @@ const shoulder = 9
 type Cut = (z: number, j: number) => boolean
 function loft(p: Plan, zs: number[], keep: Cut, lift = 0) {
   const pos: number[] = [],
+    uv: number[] = [],
     index: number[] = [],
     m = 14
   for (const side of [1, -1])
-    for (const z of zs) for (const [x, y] of section(p, z)) pos.push(x * side, y + lift, z)
+    for (const z of zs) {
+      // Unroll this section from the centre line down each side. Hood UVs stay put as it opens.
+      const points = section(p, z)
+      let distance = 0
+      const arc = points.map(() => 0)
+      for (let i = m - 2; i >= 0; i--) {
+        distance += Math.hypot(points[i][0] - points[i + 1][0], points[i][1] - points[i + 1][1])
+        arc[i] = distance
+      }
+      points.forEach(([x, y], i) => {
+        pos.push(x * side, y + lift, z)
+        uv.push(...paintUV(z, side * arc[i]))
+      })
+    }
   for (const [k, side] of [1, -1].entries())
     for (let i = 0; i < zs.length - 1; i++)
       for (let j = 0; j < m - 1; j++) {
@@ -213,9 +227,21 @@ function loft(p: Plan, zs: number[], keep: Cut, lift = 0) {
       }
   const g = new T.BufferGeometry()
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   g.setIndex(index)
   g.computeVertexNormals()
   return g
+}
+// The top 780 pixels wrap the sides and roof. Nose and tail occupy separate islands underneath.
+const paintUV = (z: number, across: number) => [(512 + z * 200) / 1024, (390 + across * 200) / 1024]
+function panelUV(g: T.BufferGeometry, end?: number) {
+  const pos = g.getAttribute('position'),
+    uv: number[] = []
+  for (let i = 0; i < pos.count; i++) {
+    if (end === undefined) uv.push(...paintUV(pos.getZ(i), pos.getX(i)))
+    else uv.push(((end > 0 ? 260 : 760) + pos.getX(i) * 200) / 1024, (780 + pos.getY(i) * 200) / 1024)
+  }
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
 }
 const steps = (a: number, b: number, n: number) =>
   Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n)
@@ -269,7 +295,7 @@ function archCut(m: T.Material, key: string) {
       .replace(
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
-        if (abs(vAt.x) > .5 && (distance(vAt.yz, vec2(.35, ${axle.toFixed(3)})) < .405 || distance(vAt.yz, vec2(.35, -${axle.toFixed(3)})) < .405)) discard;`,
+        if (vAt.y > .1 && abs(vAt.x) > .5 && (distance(vAt.yz, vec2(.35, ${axle.toFixed(3)})) < .405 || distance(vAt.yz, vec2(.35, -${axle.toFixed(3)})) < .405)) discard;`,
       )
   }
   return m
@@ -316,6 +342,7 @@ export function carBody(style: Style, color: number, plate: string): Body {
     for (const [x, y] of [...s].reverse()) shape.lineTo(-x, y)
     const g = new T.ShapeGeometry(shape)
     g.translate(0, 0, z)
+    panelUV(g, z)
     solid(root, g, paint)
   }
   // Hood, hinged at the windscreen
@@ -397,6 +424,7 @@ export function carBody(style: Style, color: number, plate: string): Body {
     [0, 0.055, 0],
     10,
   )
+  panelUV(roof)
   solid(root, roof, paint)
   const lining = roof.clone()
   lining.setIndex([...lining.index!.array].reverse())
@@ -410,6 +438,7 @@ export function carBody(style: Style, color: number, plate: string): Body {
     const m = new T.Mesh(new T.BoxGeometry(w, 1, d), paint),
       A = new T.Vector3(...a),
       B = new T.Vector3(...b)
+    m.geometry.deleteAttribute('uv')
     m.position.copy(A).add(B).multiplyScalar(0.5)
     m.scale.y = A.distanceTo(B) + 0.03
     m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), B.sub(A).normalize())

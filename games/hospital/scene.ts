@@ -4,11 +4,12 @@ import type { World } from '../common/stage'
 import { Predictor, Timeline } from '../common/predict'
 import { clamp, rng } from '../common/net'
 import { Clay, clayMaterial, solid, type ClayMaterial } from './clay'
-import { clueKeys, meds, needText, type Need } from './data'
+import { careLabel, clueKeys, meds, type Need } from './data'
 import { Field, frameOf, type Frame } from './field'
 import { ambulanceModel, build, stretcherModel, wheelchairModel, type Building } from './hospital'
 import { clear, local, siteOf, sites, spots } from './map'
 import { Person, forget, scaleOf, type Act, type Look, type Mood, type State } from './people'
+import { Playthings } from './playthings'
 import {
   advance,
   bit,
@@ -53,6 +54,8 @@ export type Ui = { panel: '' | 'board' }
 export class Game {
   b: Building
   field: Field
+  items: Playthings
+  eye = false
   yaw = Math.PI
   pitch = 0.2
   tool = 0
@@ -113,6 +116,7 @@ export class Game {
     this.b = build(w)
     this.skin = clayMaterial({ rim: 0.12 })
     this.field = new Field(w, this.b.material)
+    this.items = new Playthings(w.scene, this.b.material)
     this.ambulance = w.group(w.scene, 40, 0, -60)
     solid(this.ambulance, ambulanceModel(), this.b.material)
     for (const s of [-1, 1]) {
@@ -168,7 +172,7 @@ export class Game {
     w.onMove = (e) => {
       if (this.busy || document.pointerLockElement !== w.canvas) return
       this.yaw = turn(this.yaw - e.movementX * 0.0024)
-      this.pitch = clamp(this.pitch + e.movementY * 0.0019, -0.55, 1.05)
+      this.pitch = clamp(this.pitch + e.movementY * 0.0019, -0.55, this.eye ? 1.4 : 1.05)
     }
     w.onPointer = (_x, _y, phase, button) => {
       if (button === 0 && phase === 'down' && this.run && this.k > 0.55) this.tap = true
@@ -191,7 +195,12 @@ export class Game {
       },
       { signal: w.controller.signal },
     )
-    w.onWheel = (d) => (this.far = clamp(this.far + d * 0.002, 1.8, 4.6))
+    w.onWheel = (d) => {
+      if (this.busy) return
+      if (this.view.items.some((it) => it.owner === w.id))
+        this.items.distance = clamp(this.items.distance + d * 0.0008, 0.42, 0.88)
+      else this.far = clamp(this.far + d * 0.002, 1.8, 4.6)
+    }
     w.onKey = (k) => this.press(k)
     w.props.subscribe((e: Pop) => {
       if (e?.type === 'pop') this.pop(e)
@@ -229,12 +238,7 @@ export class Game {
     if (!v.me || v.over) return
     if (this.run) {
       if (k === 'KeyX') this.act('quit')
-      if (
-        /^Digit[1-5]$/.test(k) &&
-        this.run.op.kind === 'exam' &&
-        v.patients.find((p) => p.id === this.run?.patient)?.check === clueKeys[+k[5] - 1]
-      )
-        this.pickTool(+k[5] - 1)
+      if (/^Digit[1-5]$/.test(k) && this.run.op.kind === 'exam') this.pickTool(+k[5] - 1)
       if (k === 'KeyF') this.w.sfx('steam', undefined, { gain: 0.4 })
       return
     }
@@ -242,7 +246,27 @@ export class Game {
       if (k === 'KeyE' || k === 'KeyX') this.open('')
       return
     }
-    if (k === 'KeyE' || k === 'KeyQ') {
+    if (k === 'KeyV') {
+      this.eye = !this.eye
+      this.pitch = clamp(this.pitch, -0.55, 1.05)
+      this.onUi?.()
+      return
+    }
+    const holding = v.items.some((it) => it.owner === this.w.id)
+    if (holding || (k === 'KeyG' && v.me.grab >= 0)) {
+      const key = !holding
+        ? 'grab'
+        : k === 'Mouse0'
+          ? 'toss'
+          : k === 'KeyQ'
+            ? 'drop'
+            : k === 'KeyG' || k === 'Mouse2' || k === 'KeyE'
+              ? 'use'
+              : ''
+      if (key) this.w.send({ type: 'item', key, n: v.me.grab, x: this.pitch, z: this.items.distance })
+      if (k !== 'Enter') return
+    }
+    if (k === 'KeyE' || k === 'KeyQ' || k === 'KeyB') {
       const p = v.me.prompts.find((q) => q.k === k[3])
       if (p) this.w.sfx('tap', undefined, { gain: 0.5 })
       this.act('use', k[3])
@@ -287,6 +311,21 @@ export class Game {
         return
       case 'pass':
         return w.sfx('snap', undefined, { gain: 0.7 })
+      case 'throw':
+        return w.sfx('whoosh', at, { gain: 0.6, range: 10 })
+      case 'bounce':
+        return w.sfx('thud', at, { gain: 0.38, range: 8, rate: 1.7 })
+      case 'play': {
+        if (e.text === 'cup') return w.sfx('bubble', at, { range: 8 })
+        if (e.text === 'bell') return w.sfx('bell', at, { range: 16 })
+        if (e.text === 'ball') return w.sfx('thud', at, { rate: 1.9, range: 10 })
+        if (e.text === 'duck') {
+          burst('glow', 0x85defa, 10)
+          return w.sfx('bubble', at, { rate: 1.9, range: 10 })
+        }
+        burst('star', [0xff90aa, 0xfdf2d9], 12)
+        return w.sfx('success', at, { gain: 0.42, range: 9 })
+      }
       case 'pick':
         return w.sfx('pick', at, { range: 14 })
       case 'place':
@@ -302,7 +341,7 @@ export class Game {
         return w.sfx('success', at, { gain: 0.5, range: 18 })
       case 'cash':
         burst('chip', [0xffd35c, 0xffe9a0], 14)
-        this.tag(e, '+$' + (e.text ?? ''), 'cash')
+        this.tag(e, e.text ?? '', 'cash')
         return w.sfx('cash', at, { range: 30 })
       case 'perfect':
         burst('star', [0xffe27a, 0xffffff], 22)
@@ -341,6 +380,8 @@ export class Game {
   private receive(v: View) {
     const old = this.state
     this.state = v
+    if (v.items.some((it) => it.owner === this.w.id) && !old?.items.some((it) => it.owner === this.w.id))
+      this.eye = true
     const now = performance.now()
     if (v.me) {
       if (!old?.me) this.yaw = v.me.body.yaw
@@ -499,6 +540,16 @@ export class Game {
     this.feel(v, dt)
     this.people(v, me, dt, t)
     this.camera(v, me, dt)
+    this.items.update(
+      v,
+      w.camera,
+      w.id,
+      this.eye && !v.run && !v.over && this.k < 0.2,
+      inks[(v.crew.find((c) => c.id === w.id)?.i ?? 0) % 6],
+      w.keys.has('KeyR'),
+      dt,
+      w.props.reducedMotion,
+    )
     this.room(v, dt, t)
     this.guides(v, me, t)
     this.overlay(v, me)
@@ -728,7 +779,7 @@ export class Game {
                   ? 'cheer'
                   : c.ride
                     ? 'push'
-                    : c.carry?.kind === 'box'
+                    : c.carry?.kind === 'box' || v.items.some((it) => it.owner === c.id)
                       ? 'carry'
                       : c.carry
                         ? 'tray'
@@ -748,14 +799,14 @@ export class Game {
       })
       this.hold(
         a,
-        act === 'carry'
+        act === 'carry' && c.carry?.kind === 'box'
           ? 'box'
           : act === 'tray' && c.carry?.kind === 'med'
             ? 'med' + meds[c.carry.med].color
             : '',
       )
       const beside = !mine && this.k > 0.35 && kind === 'cpr' && c.op === v.run?.key,
-        hidden = beside || (mine && (this.k > 0.35 || cam.distanceTo(a.person.head) < 0.75))
+        hidden = beside || (mine && (this.eye || this.k > 0.35 || cam.distanceTo(a.person.head) < 0.75))
       a.person.root.visible = !hidden
       this.steps(a, s, near(s.x, s.z), dt)
       if (c.sneeze && a.sneeze > 0.6 && a.sneeze - dt * 1.4 <= 0.6) {
@@ -1043,8 +1094,9 @@ export class Game {
     this.reach += (far - this.reach) * (far < this.reach ? Math.min(1, dt * 22) : Math.min(1, dt * 5))
     const at = eye.clone().addScaledVector(back, Math.max(0.25, this.reach)),
       rotation = new T.Quaternion().setFromEuler(new T.Euler(-this.pitch, this.yaw, 0, 'YXZ'))
-    let fov = 58
-    if (me?.run && !slow) fov = 62
+    if (this.eye) at.set(body.x, 1.6, body.z)
+    let fov = this.eye ? 70 : 58
+    if (me?.run && !slow) fov += 4
     this.fov += (fov - this.fov) * Math.min(1, dt * 5)
     // First person
     const f = this.frameTo
@@ -1097,7 +1149,6 @@ export class Game {
         helpers: !!aid,
         nurse: !!v.run!.nurse,
         tool: this.tool,
-        choosing: !!p?.known && op.kind === 'exam',
         sleeves: [ink(v.run!.doc), aid ? ink(aid) : nurseInk],
       })
     } else this.field.hide()
@@ -1334,7 +1385,7 @@ export class Game {
                     ? 'Ready to go'
                     : 'Healing ' + Math.round(p.heal * 20) * 5 + '%'
                   : p.need
-                    ? needText[p.need as Need][0].replace(/^Needs (an? )?/, '')
+                    ? careLabel[p.plan[0] ?? p.need]
                     : ''
       const tone = urgent
           ? 'is-red'

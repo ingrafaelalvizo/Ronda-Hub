@@ -248,7 +248,7 @@ describe('hostile input', () => {
   it('ignores nonsense and keeps running', () => {
     const sim = quiet(new Sim(7, opts))
     sim.join('a', 'A')
-    sim.arrive('heart')
+    sim.arrive('heart', { mystery: true })
     const keys = [
       '',
       'E',
@@ -282,7 +282,7 @@ describe('hostile input', () => {
   it.each(['heart', 'ear', 'lens', 'numb', 'numbLeg'] as const)('requires a focused check for %s', (ill) => {
     const sim = quiet(new Sim(7, opts)),
       docs = crew(sim, 1, 0.3)
-    const p = sim.arrive(ill)!
+    const p = sim.arrive(ill, { mystery: true })!
     expect(run(sim, docs, 90, (v) => v.run?.op.kind === 'exam')).toBe(true)
     sim.action('doc', { ...act('order', 'rx'), id: p.id })
     expect(p.struck).toEqual([])

@@ -6,6 +6,7 @@ import { action } from './action'
 import { creative } from './creative'
 import { hackathon } from './hackathon'
 import { blackjack } from './blackjack'
+import { poker, roulette, plinko } from './casino'
 import { goals as ocean } from '../../../games/ocean/goals'
 import { goals as mechanic } from '../../../games/mechanic/goals'
 import { goals as hospital } from '../../../games/hospital/goals'
@@ -17,6 +18,9 @@ export const readers: Record<string, GoalReader> = {
   ...action,
   hackathon,
   blackjack,
+  poker,
+  roulette,
+  plinko,
   ocean,
   mechanic,
   hospital,
