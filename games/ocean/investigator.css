@@ -1,0 +1,230 @@
+.oc-dive {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: #eefcff;
+  font: 600 14px/1.3 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 4px #061f26;
+}
+.oc-dive.submerged {
+  background: radial-gradient(ellipse at center, transparent 46%, #00101980 83%, #010a10e5);
+}
+.oc-dive > div {
+  position: absolute;
+}
+.oc-instruments,
+.oc-depth,
+.oc-kit,
+.oc-dive-hint,
+.oc-developed {
+  padding: 10px 14px;
+  background: #03191fba;
+  border-radius: 10px;
+  border: 1px solid #97ded745;
+}
+.oc-instruments {
+  bottom: 20px;
+  left: 22px;
+  width: 252px;
+  display: grid;
+  gap: 6px;
+}
+.oc-instruments > div {
+  display: grid;
+  grid-template-columns: 18px 55px auto 42px;
+  align-items: center;
+  gap: 7px;
+}
+.oc-instruments > div:first-child {
+  color: #93f6ef;
+}
+.oc-instruments strong {
+  text-align: right;
+}
+.oc-instruments i {
+  height: 6px;
+  background: #91faff28;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.oc-instruments i b {
+  display: block;
+  height: 100%;
+  background: currentColor;
+}
+.oc-dive .low {
+  color: #ffb18a;
+}
+.oc-depth {
+  left: 50%;
+  top: 18px;
+  transform: translateX(-50%);
+  color: #a6e9e5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.oc-depth svg:nth-child(2) {
+  margin-left: 10px;
+  color: #ffc765;
+}
+.oc-kit {
+  bottom: 20px;
+  right: 22px;
+  display: grid;
+  gap: 8px;
+}
+.oc-kit > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.oc-kit b {
+  color: #ffc765;
+}
+.oc-kit > div > :not(:first-child):not(svg):not(b) {
+  margin-left: 9px;
+}
+.oc-dive-hint,
+.oc-developed {
+  bottom: 18%;
+  left: 50%;
+  text-align: center;
+  transform: translateX(-50%);
+  white-space: pre;
+}
+.oc-developed {
+  bottom: auto;
+  top: 62%;
+  color: #a1f1ea;
+}
+.oc-viewfinder,
+.oc-sight {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 1px 3px #0006);
+  display: flex;
+}
+.oc-viewfinder {
+  width: min(18vw, 26vh);
+  height: min(12vw, 18vh);
+  color: #effff7c9;
+  align-items: center;
+  justify-content: center;
+}
+.oc-viewfinder::before {
+  content: '';
+  height: 4px;
+  width: 4px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.oc-viewfinder i {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border-color: currentColor;
+  border-style: solid;
+}
+.oc-viewfinder i:first-child {
+  top: 0;
+  left: 0;
+  border-width: 2px 0 0 2px;
+}
+.oc-viewfinder i:nth-child(2) {
+  top: 0;
+  right: 0;
+  border-width: 2px 2px 0 0;
+}
+.oc-viewfinder i:nth-child(3) {
+  bottom: 0;
+  right: 0;
+  border-width: 0 2px 2px 0;
+}
+.oc-viewfinder i:last-child {
+  bottom: 0;
+  left: 0;
+  border-width: 0 0 2px 2px;
+}
+.oc-journal h3 {
+  margin: 0 0 6px;
+  color: #ffd891;
+}
+.oc-journal p {
+  margin: 6px 0;
+  color: #c9e3e6;
+}
+.oc-journal > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(228px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.oc-journal a {
+  display: grid;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #051b2c;
+  text-decoration: none;
+  color: inherit;
+}
+.oc-journal a:hover,
+.oc-journal a:focus-visible {
+  outline: 2px solid #ffcf5a;
+}
+.oc-journal img {
+  width: 100%;
+  display: block;
+}
+.oc-journal span {
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-height: 650px), (max-width: 970px) {
+  .oc-dive {
+    font-size: 12px;
+  }
+  .oc-instruments {
+    left: 8px;
+    bottom: 8px;
+    width: 225px;
+    gap: 4px;
+  }
+  .oc-kit {
+    right: 8px;
+    bottom: 8px;
+    gap: 4px;
+  }
+  .oc-dive-hint {
+    bottom: 24%;
+  }
+}
+@media (max-width: 580px) {
+  .oc-kit {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .oc-instruments {
+    top: 8px;
+    bottom: auto;
+    width: 170px;
+  }
+  .oc-instruments > div {
+    grid-template-columns: 16px 1fr 36px;
+  }
+  .oc-instruments span {
+    display: none;
+  }
+  .oc-depth {
+    top: 8px;
+    left: auto;
+    right: 8px;
+    transform: none;
+  }
+}

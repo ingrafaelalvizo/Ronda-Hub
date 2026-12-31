@@ -1,0 +1,26 @@
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { Store } from './store'
+
+// PGlite is embedded. One local process per data directory, including CLI maintenance.
+export function localStore() {
+  const dir = resolve(process.env.DATA_DIR || 'data')
+  mkdirSync(dir, { recursive: true })
+  const file = resolve(dir, 'db.pid')
+  if (existsSync(file)) {
+    const prior = Number(readFileSync(file, 'utf8'))
+    if (!Number.isSafeInteger(prior) || prior < 1) throw Error('Check data/db.pid before opening the database.')
+    try {
+      process.kill(prior, 0)
+      throw Error('Stop the server before continuing.')
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e
+      rmSync(file)
+    }
+  }
+  writeFileSync(file, String(process.pid), { flag: 'wx' })
+  process.once('exit', () => {
+    if (existsSync(file) && readFileSync(file, 'utf8') === String(process.pid)) rmSync(file)
+  })
+  return new Store(dir)
+}

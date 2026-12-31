@@ -1,0 +1,8 @@
+{
+  "compilerOptions":{
+    "target":"ES2023", "module":"ESNext","moduleResolution":"Bundler","allowImportingTsExtensions":true,
+    "lib":["ES2023","DOM","DOM.Iterable"],"types":["node","vite/client"],
+    "strict":true,"skipLibCheck":true,"noEmit":true,"jsx":"react-jsx","esModuleInterop":true
+  },
+  "exclude":["dist","node_modules","data","playwright-report"]
+}

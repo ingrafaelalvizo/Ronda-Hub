@@ -1,0 +1,73 @@
+# Ronda
+
+Ronda is a local, English-language hub for 21 desktop browser games. Guests can form a party, vote to change games, save designs and return to the same profile. Two games are featured each day. Both slots change at local midnight. Every game gets both slots over a 21-day cycle.
+
+Blackjack seats up to six players. Play solo against the dealer, invite friends or reserve two seats for bots. Each match starts with $1,000 per player in play money. Chips have no cash value and reset every match.
+
+[Play Ronda](http://127.0.0.1:3210/) · [Controls for every game](docs/play-guide.md) · [Engineering workshops](docs/play-guide.md#engineering) · [Current scope and verification](docs/PROGRESS.md)
+
+![Flight Crew over the islands](apps/web/public/vuelo.jpg)
+
+## Launch on Windows
+
+1. Install Node.js 24 and pnpm 10.32.1. If Node is present, `npm.cmd install -g pnpm@10.32.1` adds pnpm. The launcher also recognizes Corepack.
+2. Double-click [Play.cmd](Play.cmd) in the project root. On first launch it installs dependencies from the lockfile, builds the client and initializes the embedded database. Reopening the launcher reuses the running server. The game data lives in `data/` by default.
+3. Open [the hub](http://127.0.0.1:3210/) in desktop Chrome or Firefox. Choose a guest name or click the avatar to save a local account. Use a keyboard and mouse for play. The phone layout is intended for browsing and organizing a room.
+4. In PowerShell, run `pnpm.cmd stop` in this directory for an orderly shutdown. Restart with `.\Play.cmd` after code changes. For a launch without a new browser window run `.\Play.cmd --no-open`.
+
+## Optional cloud profiles
+
+Cloud access is off by default. [Firebase setup and save behavior](docs/firebase.md) explains how to enable Google sign-in for a test group later. A cloud profile keeps a nickname, avatar and one OceanSurvival creature. Guests and local password accounts continue to use the local server.
+
+## Play together
+
+Choose **Invite → Copy link** from home. Have a second player open that link in a different browser profile or a private window. Two tabs in one profile share a session. With a six-character code, choose **Join with code**. Links from the earlier Spanish version also work until their codes expire.
+
+Once everyone appears in **Your party**, click **Play**. For a particular mode choose **Create room** first. In a room invite, check **Include party invite** to let guests join the group. Codes expire after 30 minutes and can be renewed. The party can propose a **Switch game** vote. More than half the group must agree. **Leave → Leave for home** exits the match.
+
+Try **Flight Crew** to walk the cabin while someone else flies. For a co-op night try **GalaxyKeepers**, **Code Blue Hospital** or an engine swap in **Car Mechanic**. In **OceanSurvival** everyone hatches as a sea animal and tries to grow up. For competitive play try **Rain District** or **Skybreak**. Use **Engineering** for the garage, the circuit bench and the portal lab, **Creative** for recording, drawing and dubbing, and **Strategy** for city building, trading, cards or the **Hackathon** file heist.
+
+### Two computers on a trusted private network
+
+The default server listens only on this computer. To run a private LAN session deliberately, stop it and restart from the project folder in PowerShell.
+
+```powershell
+pnpm.cmd stop
+$env:HOST = '0.0.0.0'
+.\Play.cmd --no-open
+ipconfig
+```
+
+Open the host computer's private IPv4 address and port 3210 on both machines, for example `http://192.168.1.50:3210/`. Copy invitations from that address. Each device interprets 127.0.0.1 as itself. A different origin also has a separate browser cookie, so save a local account before changing addresses. If Windows asks, allow access only on private networks.
+
+Keep the port off the public internet. Plain LAN HTTP is unencrypted. Use localhost or a trusted HTTPS origin for microphone access, MIDI and clipboard features. Virtual instruments and typed codes work without those permissions. Direct voice connections require a working peer route. No external relay is bundled.
+
+To return to the local-only configuration in the same PowerShell session, run `pnpm.cmd stop`, `Remove-Item Env:HOST`, then `.\Play.cmd`.
+
+## Development
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm.cmd install --frozen-lockfile` | Install workspace dependencies |
+| `pnpm.cmd migrate` | Initialize the embedded database with the service stopped |
+| `pnpm.cmd dev` | Start the API on 3210 and Vite on [5173](http://127.0.0.1:5173/) |
+| `pnpm.cmd check` | Run TypeScript checking |
+| `pnpm.cmd test` | Test gameplay, simulations, permissions, persistence and WebSockets |
+| `pnpm.cmd build` | Generate the production client in `dist/` |
+| `pnpm.cmd start` | Run the server in the foreground |
+| `pnpm.cmd e2e` | Run Playwright on a separate database at 127.0.0.1 port 3458 against the build |
+| `node tests/compat.mjs` | Check Firefox and WebKit against the running local hub |
+| `node --import tsx tests/putts.mjs` | Search for verified putts on the golf courses |
+| `node --import tsx tests/gallery.mjs` | Capture local game scenes on an isolated server |
+| `node --import tsx tests/latency.mjs` | Compare two browser profiles with different simulated WebSocket delays |
+| `node games/studio16/verify.mjs` | Decode recorded audio, measure impulses and exercise virtual input |
+| `node tests/realtime.mjs` | Run a ten-minute clock check |
+| `node --import tsx apps/server/load.ts` | Simulate two rooms in a test instance |
+
+Playwright uses desktop Chrome on Windows when available. Otherwise install Chromium with `pnpm.cmd exec playwright install chromium`. To sample both clients during every game set `$env:CATALOG_PERF='1'` before running the browser tests. Playwright writes the timing samples to `.tmp/cadence.json`. The optional `LONG_MATCH=1` path waits through an entire shooter round. The usual session test closes the round using host controls.
+
+## Reference
+
+[Current play guide](docs/play-guide.md) · [Flight Crew](docs/flight-crew.md) · [Reef Rescue](docs/reef-rescue.md) · [Rain District and Skybreak](docs/art/combat.md) · [GalaxyKeepers](docs/art/galaxykeepers.md) · [OceanSurvival](docs/art/ocean.md) · [Car Mechanic](docs/art/mechanic.md) · [Code Blue Hospital](docs/art/hospital.md) · [Engineering simulations](docs/play-guide.md#engineering)
+
+The earlier Spanish documents on [architecture](docs/architecture.md), [audio](docs/studio.md), [assets](docs/assets.md), [backend](docs/backend.md) and [verification](docs/verification.md) preserve details of earlier builds. The current game list, controls and limitations are in the English guides above.

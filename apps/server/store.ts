@@ -1,0 +1,392 @@
+import { PGlite } from '@electric-sql/pglite'
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { resolve } from 'node:path'
+import type { Player, Score } from '../../packages/game-sdk'
+import type { Stats, User } from '../../packages/contracts'
+
+const schema = `
+CREATE TABLE IF NOT EXISTS users(
+  id uuid PRIMARY KEY, handle text UNIQUE NOT NULL, name text NOT NULL, avatar integer NOT NULL,
+  password text, favorites jsonb NOT NULL DEFAULT '[]', recent jsonb NOT NULL DEFAULT '[]',
+  social jsonb NOT NULL DEFAULT '{}'
+);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS firebase_key text UNIQUE;
+CREATE TABLE IF NOT EXISTS sessions(
+ hash text PRIMARY KEY, player uuid REFERENCES users ON DELETE CASCADE, expires bigint NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reports(
+ id bigserial PRIMARY KEY, reported_at timestamptz DEFAULT now(), sender uuid REFERENCES users,
+ target uuid REFERENCES users, reason text NOT NULL, reviewed boolean DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS results(
+ match uuid NOT NULL, player uuid REFERENCES users, game text NOT NULL,
+ points integer NOT NULL, detail text NOT NULL, recorded timestamptz DEFAULT now(),
+ PRIMARY KEY(match,player)
+);
+CREATE TABLE IF NOT EXISTS rewards(
+ match uuid NOT NULL, player uuid REFERENCES users, concept text NOT NULL,
+ PRIMARY KEY(match,player,concept)
+);
+CREATE TABLE IF NOT EXISTS projects(
+ owner uuid REFERENCES users, game text NOT NULL, revision bigint GENERATED ALWAYS AS IDENTITY,
+ saved timestamptz DEFAULT now(), document jsonb NOT NULL, PRIMARY KEY(owner,game,revision)
+);
+CREATE TABLE IF NOT EXISTS clips(
+ project text NOT NULL, id text NOT NULL, author uuid REFERENCES users, bytes int NOT NULL,
+ digest text NOT NULL, PRIMARY KEY(project,id)
+);
+`
+
+export class Rejection extends Error {}
+export function check(ok: unknown, message = 'Invalid action.'): asserts ok {
+  if (!ok) throw new Rejection(message)
+}
+
+export type Profile = User & { friends: string[]; incoming: string[]; blocked: string[]; muted: string[] }
+export function player({ id, name, handle, avatar }: Player): Player {
+  return { id, name, handle, avatar }
+}
+export function user(p: Profile): User {
+  return {
+    ...player(p),
+    registered: p.registered,
+    cloud: p.cloud || undefined,
+    favorites: p.favorites,
+    recent: p.recent,
+    stats: p.stats,
+  }
+}
+export function digest(value: string | Buffer) {
+  return createHash('sha256').update(value).digest('hex')
+}
+export function token() {
+  return randomBytes(32).toString('hex')
+}
+function derive(value: string, salt: string) {
+  return new Promise<Buffer>((resolve, reject) =>
+    scrypt(value, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }, (err, key) =>
+      err ? reject(err) : resolve(key),
+    ),
+  )
+}
+export async function hashPassword(value: string) {
+  check(
+    typeof value === 'string' && value.length >= 8 && value.length <= 128,
+    'Use a password of 8 to 128 characters.',
+  )
+  const salt = token()
+  return salt + '.' + (await derive(value, salt)).toString('hex')
+}
+
+export type Clip = { id: string; project: string; author: string; bytes: number; digest: string }
+type Stored = Player & {
+  registered: boolean
+  favorites: string[]
+  recent: string[]
+  social: Partial<Profile>
+}
+export const sessionSeconds = 90 * 24 * 3600
+export class Store {
+  users = new Map<string, Profile>()
+  projects = new Map<string, unknown>()
+  clips = new Map<string, Clip>()
+  db: PGlite
+  dir: string
+  private writing = Promise.resolve()
+  private scheduled = new Map<string, { timer: NodeJS.Timeout; write: () => void }>()
+  private restoring = new Set<string>()
+  private sessionCache = new Map<string, { player: string; expires: number }>()
+  private recorded = new Set<string>()
+  failures = 0
+  onError = (_ids: string[]) => {}
+  // The playtest bench passes an in-memory database to skip disk setup.
+  constructor(dir = process.env.DATA_DIR || 'data', db?: PGlite) {
+    this.dir = resolve(dir)
+    mkdirSync(resolve(this.dir, 'audio'), { recursive: true })
+    this.db = db ?? new PGlite(resolve(this.dir, 'pg'))
+  }
+  async init() {
+    await this.db.exec(schema)
+    await this.db.query('DELETE FROM sessions WHERE expires <= $1', [Date.now()])
+    const users = await this.db.query<Stored>(
+      'SELECT id,name,avatar,handle,(password IS NOT NULL OR firebase_key IS NOT NULL) AS registered,firebase_key IS NOT NULL AS cloud,favorites,recent,social FROM users',
+    )
+    for (const { social, ...p } of users.rows)
+      this.users.set(p.id, { ...p, stats: {}, friends: [], incoming: [], blocked: [], muted: [], ...social })
+    for (const s of (
+      await this.db.query<{ hash: string; player: string; expires: string }>('SELECT * FROM sessions')
+    ).rows)
+      this.sessionCache.set(s.hash, { player: s.player, expires: Number(s.expires) })
+    const results = await this.db.query<{
+      match: string
+      id: string
+      game: string
+      points: number
+      detail: string
+    }>('SELECT match,player AS id,game,points,detail FROM results ORDER BY recorded')
+    for (const row of results.rows) this.addScore(row.match, row.game, row)
+    const docs = await this.db.query<{ owner: string; game: string; document: unknown }>(
+      'SELECT DISTINCT ON(owner,game) owner,game,document FROM projects ORDER BY owner,game,revision DESC',
+    )
+    for (const row of docs.rows) this.projects.set(row.owner + '/' + row.game, row.document)
+    for (const clip of (await this.db.query<Clip>('SELECT * FROM clips')).rows)
+      this.clips.set(clip.project + '/' + clip.id, clip)
+  }
+  byHandle(handle: string) {
+    return Array.from(this.users.values()).find(
+      (p) => p.handle === handle.trim().replace(/^@/, '').toLowerCase(),
+    )
+  }
+  session(cookie: string) {
+    const s = this.sessionCache.get(digest(cookie))
+    if (s && s.expires > Date.now()) return this.users.get(s.player)
+  }
+  async logout(cookie: string) {
+    const key = digest(cookie)
+    this.sessionCache.delete(key)
+    await this.db.query('DELETE FROM sessions WHERE hash=$1', [key])
+  }
+  async firebaseUser(key: string, name: string, avatar: number) {
+    const result = await this.db.query<{ id: string }>('SELECT id FROM users WHERE firebase_key=$1', [key])
+    const p = this.users.get(result.rows[0]?.id)
+    if (!p) return this.guest(name, avatar, key)
+    if (p.name !== name || p.avatar !== avatar) {
+      Object.assign(p, { name, avatar })
+      this.update(p)
+    }
+    return p
+  }
+  async guest(name: string, avatar: number, firebaseKey?: string) {
+    const id = randomUUID(),
+      handle = 'p' + randomBytes(4).toString('hex')
+    const profile: Profile = {
+      id,
+      name,
+      avatar,
+      handle,
+      registered: !!firebaseKey,
+      cloud: !!firebaseKey,
+      stats: {},
+      favorites: [],
+      recent: [],
+      friends: [],
+      incoming: [],
+      blocked: [],
+      muted: [],
+    }
+    await this.db.query('INSERT INTO users(id,name,avatar,handle,firebase_key) VALUES($1,$2,$3,$4,$5)', [
+      id,
+      name,
+      avatar,
+      handle,
+      firebaseKey ?? null,
+    ])
+    this.users.set(id, profile)
+    return profile
+  }
+  async issue(p: Profile, old: string, upgrade?: string) {
+    const cookie = token(),
+      hash = digest(cookie),
+      expires = Date.now() + 1000 * (p.cloud ? 12 * 3600 : sessionSeconds)
+    await this.db.transaction(async (tx) => {
+      if (upgrade) {
+        const updated = await tx.query(
+          'UPDATE users SET password=$2 WHERE id=$1 AND password IS NULL AND firebase_key IS NULL RETURNING id',
+          [p.id, upgrade],
+        )
+        check(updated.rows.length, 'This account already has a password.')
+        await tx.query('DELETE FROM sessions WHERE player=$1', [p.id])
+      }
+      await tx.query('DELETE FROM sessions WHERE hash=$1', [digest(old)])
+      // A restart requires fresh Firebase authentication before any cloud access.
+      if (!p.cloud)
+        await tx.query('INSERT INTO sessions(hash,player,expires) VALUES($1,$2,$3)', [hash, p.id, expires])
+    })
+    if (upgrade) {
+      p.registered = true
+      for (const [key, v] of this.sessionCache) if (v.player === p.id) this.sessionCache.delete(key)
+    }
+    this.sessionCache.delete(digest(old))
+    this.sessionCache.set(hash, { player: p.id, expires })
+    return cookie
+  }
+  async login(handle: string, value: string) {
+    const p = this.byHandle(handle)
+    const row = (
+      await this.db.query<{ password: string | null }>('SELECT password FROM users WHERE handle=$1', [
+        p?.handle ?? '',
+      ])
+    ).rows[0]
+    const [salt, stored] = row?.password?.split('.') || [token(), '']
+    const hash = await derive(value, salt)
+    check(p && stored && timingSafeEqual(hash, Buffer.from(stored, 'hex')), 'Incorrect ID or password.')
+    return p
+  }
+  // Capture each mutation before the next event, commit in order. Retry transient failures.
+  private persist(ids: string[], run: () => Promise<unknown>) {
+    this.writing = this.writing.then(async () => {
+      for (let n = 0; n < 3; n++) {
+        try {
+          await run()
+          return
+        } catch {
+          this.failures++
+          if (n < 2) await new Promise((resolve) => setTimeout(resolve, 75 * (n + 1)))
+        }
+      }
+      console.error('storage_write_failed')
+      this.onError(ids)
+    })
+  }
+  update(...profiles: Profile[]) {
+    const changes = profiles.map(
+      ({ id, name, avatar, favorites, recent, friends, incoming, blocked, muted }) => [
+        id,
+        name,
+        avatar,
+        JSON.stringify(favorites),
+        JSON.stringify(recent),
+        JSON.stringify({ friends, incoming, blocked, muted }),
+      ],
+    )
+    this.persist(
+      profiles.map((p) => p.id),
+      () =>
+        this.db.transaction(async (tx) => {
+          for (const params of changes)
+            await tx.query(
+              'UPDATE users SET name=$2,avatar=$3,favorites=$4,recent=$5,social=$6 WHERE id=$1',
+              params,
+            )
+        }),
+    )
+  }
+  report(from: string, to: string, reason: string) {
+    this.persist([from], () =>
+      this.db.query('INSERT INTO reports(sender,target,reason) VALUES ($1,$2,$3)', [from, to, reason]),
+    )
+  }
+  private addScore(match: string, game: string, { id, points, detail }: Score) {
+    const p = this.users.get(id)
+    if (!p || this.recorded.has(match + '/' + id)) return
+    this.recorded.add(match + '/' + id)
+    const prev = p.stats[game]
+    const stats: Stats = {
+      played: (prev?.played || 0) + 1,
+      best: Math.max(points, prev?.best ?? points),
+      last: points,
+      detail,
+      achievements: prev?.achievements || [],
+    }
+    const reward = stats.played === 1 ? 'First round' : stats.played === 10 ? 'Ten rounds' : null
+    if (reward) stats.achievements = [...stats.achievements, reward]
+    p.stats[game] = stats
+    return { reward }
+  }
+  result(match: string, game: string, scores: Score[]) {
+    for (const score of scores) {
+      const earned = this.addScore(match, game, score)
+      if (!earned) continue
+      this.persist([score.id], () =>
+        this.db.transaction(async (tx) => {
+          await tx.query(
+            'INSERT INTO results(match,player,game,points,detail) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',
+            [match, score.id, game, score.points, score.detail],
+          )
+          if (earned.reward)
+            await tx.query(
+              'INSERT INTO rewards(match,player,concept) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+              [match, score.id, earned.reward],
+            )
+        }),
+      )
+    }
+  }
+  save(owner: string, game: string, doc: unknown) {
+    const json = JSON.stringify(doc)
+    check(json.length < 8 * 1024 * 1024, 'Project too large.')
+    const key = owner + '/' + game
+    this.projects.set(key, JSON.parse(json))
+    // Preserve the latest snapshot in a short burst, e.g. a mixer slider gesture.
+    if (this.scheduled.has(key)) return
+    const write = () => {
+      this.scheduled.delete(key)
+      const revision = JSON.stringify(this.projects.get(key))
+      this.persist([owner], () => this.appendRevision(owner, game, revision))
+    }
+    this.scheduled.set(key, { timer: setTimeout(write, 120), write })
+  }
+  private appendRevision(owner: string, game: string, json: string) {
+    return this.db.transaction(async (tx) => {
+      await tx.query('INSERT INTO projects(owner,game,document) VALUES ($1,$2,$3)', [owner, game, json])
+      await tx.query(
+        'DELETE FROM projects WHERE owner=$1 AND game=$2 AND revision NOT IN (SELECT revision FROM projects WHERE owner=$1 AND game=$2 ORDER BY revision DESC LIMIT 20)',
+        [owner, game],
+      )
+    })
+  }
+  private async flushProject(key: string) {
+    const pending = this.scheduled.get(key)
+    if (pending) {
+      clearTimeout(pending.timer)
+      pending.write()
+    }
+    await this.writing
+  }
+  async history(owner: string, game: string) {
+    await this.flushProject(owner + '/' + game)
+    const result = await this.db.query<{ id: string; at: Date; title: string }>(
+      "SELECT revision::text AS id,saved AS at,COALESCE(document->>'title','Proyecto') AS title FROM projects WHERE owner=$1 AND game=$2 ORDER BY revision DESC LIMIT 20",
+      [owner, game],
+    )
+    return result.rows.map(({ id, at, title }) => ({ id, at: new Date(at).toISOString(), title }))
+  }
+  isRestoring(owner: string, game: string) {
+    return this.restoring.has(owner + '/' + game)
+  }
+  async restore(owner: string, game: string, id: string) {
+    const key = owner + '/' + game
+    check(!this.restoring.has(key), 'Restore in progress. Please wait.')
+    this.restoring.add(key)
+    try {
+      await this.flushProject(key)
+      const row = (
+        await this.db.query<{ document: Record<string, unknown> }>(
+          'SELECT document FROM projects WHERE owner=$1 AND game=$2 AND revision::text=$3',
+          [owner, game, id],
+        )
+      ).rows[0]
+      const current = this.projects.get(key) as Record<string, unknown> | undefined
+      check(row && current, 'Version unavailable. Refresh your history.')
+      // A content rollback must never restore a previous grant of permission.
+      const document = { ...row.document }
+      for (const field of ['exportOK', 'listeners']) {
+        if (Object.hasOwn(current, field)) document[field] = current[field]
+        else delete document[field]
+      }
+      await this.appendRevision(owner, game, JSON.stringify(document))
+      this.projects.set(key, document)
+    } finally {
+      this.restoring.delete(key)
+    }
+  }
+  async insertClip(c: Clip) {
+    await this.db.query('INSERT INTO clips(project,id,author,bytes,digest) VALUES ($1,$2,$3,$4,$5)', [
+      c.project,
+      c.id,
+      c.author,
+      c.bytes,
+      c.digest,
+    ])
+    this.clips.set(c.project + '/' + c.id, c)
+  }
+  async close() {
+    for (const { timer, write } of this.scheduled.values()) {
+      clearTimeout(timer)
+      write()
+    }
+    await this.writing
+    await this.db.close()
+  }
+}

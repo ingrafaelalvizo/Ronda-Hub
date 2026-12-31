@@ -1,0 +1,347 @@
+{
+  "browser": "159.0.8154.113",
+  "samples": [
+    {
+      "game": "studio16",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "fifth-line",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7.1,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "apogeo",
+      "clients": [
+        {
+          "frames": 575,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7.1,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7.1,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "tinta",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "vuelo",
+      "clients": [
+        {
+          "frames": 570,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 570,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "costa",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "hackathon",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "pista",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "cielo",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7.1,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "mareas",
+      "clients": [
+        {
+          "frames": 575,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "cabina",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "pulso",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "distrito",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7.1,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "pacto",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7.1,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "paradox",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "aleta",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "borough",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7,
+          "over50": 0
+        },
+        {
+          "frames": 575,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7.1,
+          "over50": 0
+        }
+      ]
+    },
+    {
+      "game": "spectrum",
+      "clients": [
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7.1,
+          "over50": 0
+        },
+        {
+          "frames": 576,
+          "seconds": 4,
+          "p50": 6.9,
+          "p95": 7.1,
+          "over50": 0
+        }
+      ]
+    }
+  ]
+}

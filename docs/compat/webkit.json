@@ -1,0 +1,17 @@
+{
+  "pageErrors": [],
+  "stage": "done",
+  "version": "27.2",
+  "hub": true,
+  "features": {
+    "WebAudio": false,
+    "OfflineAudio": false,
+    "pointerLock": true,
+    "WebGL2": true
+  },
+  "studio": "Web Audio unavailable",
+  "studioExit": true,
+  "silentNotice": true,
+  "locked": false,
+  "arena": "5 → 4"
+}

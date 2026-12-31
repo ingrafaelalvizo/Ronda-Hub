@@ -1,0 +1,691 @@
+.race .cr {
+  --ui-display: 'Barlow Condensed', var(--ui-font);
+  --ui-bg: #0b1020cc;
+  --ui-radius: 8px;
+  --ui-edge: 24px;
+}
+.race .cr small,
+.race .cr sup {
+  font-weight: 600;
+}
+.cr-left {
+  position: absolute;
+  top: 22px;
+  left: 24px;
+  width: 218px;
+  display: grid;
+  gap: 10px;
+}
+.cr-place {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  text-shadow: 0 2px 10px #000b;
+}
+.cr-place strong {
+  font:
+    italic 900 92px/0.76 'Barlow Condensed',
+    sans-serif;
+  color: #fff;
+  animation: cr-pop 0.35s cubic-bezier(0.2, 1.7, 0.4, 1);
+}
+.cr-place sup {
+  font:
+    italic 800 28px/1 'Barlow Condensed',
+    sans-serif;
+  vertical-align: 38px;
+  color: var(--ui-accent);
+}
+.cr-place > div {
+  position: relative;
+  min-width: 92px;
+  padding-bottom: 9px;
+}
+.cr-place > div::after,
+.cr-place i {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  border-radius: 2px;
+}
+.cr-place > div::after {
+  width: 100%;
+  background: #ffffff38;
+}
+.cr-place i {
+  z-index: 1;
+  background: var(--ui-accent);
+  transition: width 0.3s;
+}
+.cr-place div b,
+.cr-place .time {
+  display: block;
+  font:
+    italic 800 23px/1.05 'Barlow Condensed',
+    sans-serif;
+}
+.cr-order {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+.cr-order li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 10px;
+  background: linear-gradient(90deg, #0b1020c9, #0b102070);
+  border-left: 3px solid #56e0ff;
+}
+.cr-order li.bot {
+  border-color: #8a94a8;
+}
+.cr-order li.me {
+  border-color: var(--ui-accent);
+  background: linear-gradient(90deg, #ffc83d, #ffc83dc4);
+  color: #17130a;
+}
+.cr-order span {
+  font-weight: 600;
+}
+.cr-record {
+  justify-self: start;
+  background: var(--ui-bg);
+  padding: 4px 10px;
+  border-radius: 5px;
+  font-weight: 650;
+  font-size: 14px;
+  color: #8deeff;
+}
+.cr-record.bad {
+  color: #ff9d8d;
+}
+.race .route-map {
+  position: absolute;
+  top: 20px;
+  right: 22px;
+  width: clamp(140px, 14.5vw, 204px);
+  padding: 6px;
+  background: #0b1020b0;
+  border-radius: 14px;
+  border: 1px solid #ffffff1f;
+}
+.route-map path,
+.route-map polygon {
+  fill: none;
+}
+.route-map .street {
+  stroke: #46546e;
+  stroke-width: 20;
+}
+.route-map .route {
+  stroke: #ffc83d;
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+.route-map .cut {
+  stroke: #54e6ff;
+  stroke-width: 7;
+  stroke-dasharray: 9 7;
+}
+.route-map .road {
+  stroke: #eef3fa;
+  stroke-width: 13;
+  stroke-linejoin: round;
+}
+.route-map .next {
+  fill: #2fe0ff66;
+  stroke: #aef5ff;
+  stroke-width: 5;
+}
+.route-map .me,
+.route-map .friend,
+.route-map .bot {
+  stroke: #0b1020;
+  stroke-width: 6;
+  paint-order: stroke;
+}
+.route-map .me {
+  fill: #ffc83d;
+}
+.route-map .friend {
+  fill: #54e6ff;
+}
+.route-map .bot {
+  fill: #ff6a55;
+}
+.cr-next {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 190px;
+  padding: 8px 20px 8px 14px;
+  background: #0b1020c4;
+  border-radius: 12px;
+  border-bottom: 3px solid #2fe0ff;
+}
+.cr-next svg {
+  width: 34px;
+  fill: #5fe9ff;
+  transition: rotate 0.16s;
+}
+.cr-next b {
+  display: block;
+  font:
+    italic 800 25px/1 'Barlow Condensed',
+    sans-serif;
+}
+.cr-next span {
+  font-size: 14px;
+  color: #cfe0ee;
+}
+.cr-next.hot,
+.cr-next.lost {
+  background: #d1331fe6;
+  border-color: #ffd0a0;
+}
+.cr-next.hot svg,
+.cr-next.lost svg {
+  fill: #fff;
+}
+.cr-next.hot span,
+.cr-next.lost span {
+  color: #fff;
+}
+.race .tach {
+  position: absolute;
+  right: 20px;
+  bottom: 16px;
+  width: clamp(178px, 17vw, 226px);
+  aspect-ratio: 1;
+  filter: drop-shadow(0 6px 16px #0009);
+}
+.tach > svg {
+  position: absolute;
+  inset: 0;
+}
+.tach > svg path {
+  fill: none;
+  stroke-width: 13;
+}
+.tach .rail {
+  stroke: #0b1020d9;
+}
+.tach .red {
+  stroke: #ff4b3e80;
+}
+.tach > svg .tick {
+  stroke: #e8eef7;
+  stroke-width: 2;
+}
+.tach text {
+  fill: #dfe7f2;
+  font:
+    700 12px 'Barlow Condensed',
+    sans-serif;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.tach > svg .needle {
+  fill: #fff;
+  stroke: none;
+}
+.tach .dial {
+  position: absolute;
+  inset: 27% 20% 22%;
+  text-align: center;
+  background: radial-gradient(#0b1020e0 40%, #0b102000 72%);
+}
+.tach .dial b {
+  display: block;
+  font:
+    italic 900 24px/1 'Barlow Condensed',
+    sans-serif;
+  color: var(--ui-accent);
+}
+.race .tach .bignum {
+  display: block;
+  font:
+    italic 900 clamp(46px, 4.7vw, 62px)/0.86 'Barlow Condensed',
+    sans-serif;
+  color: #fff;
+}
+.tach .dial small {
+  font-size: 13px;
+  color: #d3dcea;
+}
+.tach .dial em {
+  display: block;
+  font-size: 12px;
+  font-style: normal;
+  color: #aab6c8;
+}
+.tach .nitro {
+  position: absolute;
+  left: 17%;
+  right: 17%;
+  bottom: 9%;
+  display: flex;
+  gap: 5px;
+}
+.tach .nitro i {
+  flex: 1;
+  height: 12px;
+  background: linear-gradient(90deg, #35d9ff, #9df3ff) 0 / calc(var(--f, 0) * 100%) 100% no-repeat #0b1020e6;
+  transform: skewX(-18deg);
+  border: 1px solid #ffffff3d;
+}
+.tach .nitro.l2 i {
+  background-image: linear-gradient(90deg, #7a5cff, #d3b8ff);
+}
+.tach .nitro.l3 i {
+  background-image: linear-gradient(90deg, #ff4fb8, #ffd0a0);
+}
+.tach .stage {
+  position: absolute;
+  bottom: -1%;
+  width: 100%;
+  text-align: center;
+  font:
+    italic 800 16px/1 'Barlow Condensed',
+    sans-serif;
+  color: #bdf4ff;
+  text-shadow: 0 1px 5px #000;
+}
+.cr-chain {
+  position: absolute;
+  left: 50%;
+  bottom: 21%;
+  translate: -50% 0;
+  text-align: center;
+  text-shadow: 0 2px 10px #000c;
+  min-width: 150px;
+}
+.cr-chain b {
+  font:
+    italic 900 46px/0.9 'Barlow Condensed',
+    sans-serif;
+}
+.cr-chain em {
+  display: inline-block;
+  margin-left: 8px;
+  font:
+    italic 900 28px/1 'Barlow Condensed',
+    sans-serif;
+  color: var(--ui-accent);
+  animation: cr-pop 0.3s cubic-bezier(0.2, 1.9, 0.4, 1);
+}
+.cr-chain span {
+  display: block;
+  font-weight: 700;
+}
+.cr-chain i {
+  display: block;
+  height: 4px;
+  margin: 4px auto 0;
+  border-radius: 2px;
+  background: var(--ui-accent);
+}
+.cr-chain .draft {
+  color: #8df0ff;
+}
+.cr-feed {
+  position: absolute;
+  right: 24px;
+  bottom: 268px;
+}
+.cr-help {
+  position: absolute;
+  left: 24px;
+  right: 270px;
+  bottom: 20px;
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  pointer-events: none;
+}
+.cr-help > * {
+  position: static;
+  translate: none;
+  transform: none;
+  pointer-events: auto;
+}
+.race .cr-help .ui-coach button {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: #17130a;
+}
+.cr-garage {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #080c18e0 0, #080c1880 24%, #080c1800 44%);
+}
+.cr-garage section {
+  position: absolute;
+  left: 34px;
+  top: 34px;
+  bottom: 34px;
+  width: 290px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  justify-content: center;
+}
+.cr-garage h2 {
+  margin: 0;
+  font:
+    italic 900 58px/0.88 'Barlow Condensed',
+    sans-serif;
+}
+.cr-garage p {
+  margin: 8px 0 0;
+  color: #dbe4f0;
+}
+.cr-garage .cars {
+  display: grid;
+  gap: 5px;
+}
+.race .cr-garage .cars button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  color: #fff;
+  font:
+    italic 700 20px/1.1 'Barlow Condensed',
+    sans-serif;
+  text-align: left;
+  background: #ffffff12;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.race .cr-garage .cars button:hover {
+  background: #ffffff26;
+}
+.race .cr-garage .cars button:focus-visible {
+  outline: 2px solid #fff;
+}
+.race .cr-garage .cars button.chosen {
+  background: #ffc83d;
+  color: #17130a;
+}
+.cr-garage .cars i {
+  width: 22px;
+  height: 14px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px #ffffff59;
+}
+.cr-garage .stats {
+  display: grid;
+  gap: 7px;
+  font-size: 14px;
+}
+.cr-garage footer {
+  position: absolute;
+  left: 56%;
+  bottom: 38px;
+  translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-shadow: 0 1px 8px #000c;
+  font-weight: 600;
+}
+.cr-garage footer button {
+  pointer-events: auto;
+}
+.cr-garage footer > span {
+  background: #0b1020cc;
+  padding: 10px 18px;
+  border-radius: 8px;
+}
+.race-go {
+  position: absolute;
+  left: 50%;
+  top: 27%;
+  translate: -50% -50%;
+  text-align: center;
+  animation: cr-slam 0.4s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+.race-go div {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  padding: 10px 16px;
+  background: #0b1020e6;
+  border-radius: 40px;
+}
+.race-go i {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #33202a;
+}
+.race-go i.on {
+  background: #ff3b30;
+  box-shadow: 0 0 22px #ff3b30;
+}
+.race-go.go i {
+  background: #48f08c;
+  box-shadow: 0 0 22px #48f08c;
+}
+.race-go b {
+  font:
+    italic 900 128px/1 'Barlow Condensed',
+    sans-serif;
+  text-shadow: 0 5px 24px #000b;
+}
+.race-go.go {
+  animation: cr-away 1s forwards;
+}
+.cr-results {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 90px 24px 26px;
+  background: linear-gradient(#080c1800, #080c18d9 70%);
+}
+.cr-results section {
+  width: min(430px, 46vw);
+  background: #0b1020d9;
+  border-radius: 14px;
+  padding: 16px 20px;
+  pointer-events: auto;
+}
+.cr-results h2,
+.cr-results h3 {
+  margin: 0 0 10px;
+  font:
+    italic 900 42px/0.95 'Barlow Condensed',
+    sans-serif;
+  color: var(--ui-accent);
+}
+.cr-results h3 {
+  font-size: 28px;
+  color: #fff;
+}
+.cr-results ol,
+.cr-results ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.cr-results li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+  background: #ffffff0f;
+  border-radius: 6px;
+  animation: cr-in 0.4s both;
+}
+.cr-results li.me {
+  background: #ffc83d;
+  color: #17130a;
+}
+.cr-results em {
+  font:
+    italic 900 22px/1 'Barlow Condensed',
+    sans-serif;
+  width: 16px;
+}
+.cr-results i {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+.cr-results li b small {
+  margin-left: 8px;
+  opacity: 0.8;
+}
+.cr-results li > span:last-child {
+  margin-left: auto;
+  font-weight: 700;
+}
+.cr-results ul {
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 12px;
+}
+.cr-results ul li {
+  display: block;
+}
+.cr-results ul span,
+.cr-results ul small {
+  display: block;
+  font-size: 13px;
+}
+.cr-results ul b {
+  font:
+    italic 800 22px/1.1 'Barlow Condensed',
+    sans-serif;
+}
+.cr-photo {
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 60px 0 #000,
+    inset 0 -60px 0 #000;
+}
+@keyframes cr-pop {
+  from {
+    scale: 1.7;
+  }
+}
+@keyframes cr-slam {
+  from {
+    scale: 1.6;
+    opacity: 0;
+  }
+}
+@keyframes cr-away {
+  60% {
+    opacity: 1;
+  }
+  to {
+    scale: 1.5;
+    opacity: 0;
+  }
+}
+@keyframes cr-in {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .race .cr * {
+    animation-duration: 0.01s;
+  }
+}
+@media (max-height: 700px) {
+  .cr-garage section {
+    top: 14px;
+    bottom: 14px;
+    gap: 10px;
+  }
+  .cr-garage h2 {
+    font-size: 42px;
+  }
+  .race .cr-garage .cars button {
+    padding: 5px 10px;
+    font-size: 18px;
+  }
+  .cr-garage .stats {
+    gap: 3px;
+    font-size: 13px;
+  }
+  .cr-order {
+    font-size: 13px;
+  }
+}
+.cr-item {
+  --item: #ffe88d;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+  cursor: pointer;
+  min-width: 205px;
+  border-radius: 12px;
+  border: 2px solid var(--item);
+  padding: 9px 12px;
+  color: var(--item);
+  background: #101630e8;
+  text-align: left;
+  box-shadow: 0 4px 12px #0005;
+  font-family: inherit;
+}
+.cr-item:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.cr-item.rocket {
+  --item: #ffae53;
+}
+.cr-item.shield {
+  --item: #80ffe1;
+}
+.cr-item.pulse {
+  --item: #ff9aff;
+}
+.cr-item b {
+  font:
+    italic 850 21px/1 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+}
+.cr-item small {
+  display: block;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cr-item kbd {
+  margin-left: auto;
+  background: var(--item);
+  color: #161c34;
+  border-radius: 6px;
+  padding: 5px 7px;
+  font-weight: 800;
+}
+.cr-item:hover:enabled {
+  background: #293154;
+}

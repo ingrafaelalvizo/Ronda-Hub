@@ -1,0 +1,205 @@
+.regional .air-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  padding: 16px;
+  background: #011424aa;
+  backdrop-filter: blur(5px);
+}
+.regional .air-desk {
+  width: min(810px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 20px;
+  color: #f0fdff;
+  background: linear-gradient(145deg, #113d53, #062132);
+  border: 1px solid #50839388;
+  box-shadow: 0 20px 42px #00101ca6;
+  border-radius: 18px;
+}
+.regional .air-desk :is(h2, h3, p) {
+  margin: 0;
+}
+.regional .air-desk :is(header, h3, button, .air-model, .air-swatches, .air-symbols, .air-suggest),
+.regional .air-desk header strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.regional .air-desk header {
+  padding-bottom: 13px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.regional .air-desk h2 {
+  font-size: 24px;
+}
+.regional .air-desk header strong {
+  color: var(--tint);
+  margin-left: auto;
+  margin-right: 10px;
+}
+.regional .air-desk header small {
+  color: var(--aqua);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.regional .air-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 22px;
+}
+.regional .air-work > div {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+}
+.regional .air-preview {
+  background:
+    repeating-linear-gradient(0deg, #b5eaea0c 0, #b5eaea0c 1px, transparent 1px, transparent 24px),
+    repeating-linear-gradient(90deg, #b5eaea0c 0, #b5eaea0c 1px, transparent 1px, transparent 24px),
+    linear-gradient(135deg, #46788e, #1d4861);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.regional .air-preview svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.regional .air-desk input {
+  width: 100%;
+  background: #001928;
+  color: #f9fdff;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  margin-top: 5px;
+}
+.regional .air-grid {
+  display: grid;
+  grid-template-columns: 59px 1fr;
+  gap: 10px;
+  align-items: center;
+}
+.regional .air-desk button {
+  font: inherit;
+  border-radius: 7px;
+  line-height: 1.15;
+  min-height: 33px;
+  background: #17445d;
+  color: #ebfaff;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+}
+.regional .air-desk button:hover:enabled {
+  color: #082635;
+  background: var(--aqua);
+}
+.regional .air-desk .air-symbols button {
+  font:
+    600 20px 'Segoe UI Symbol',
+    sans-serif;
+  justify-content: center;
+  padding: 0;
+  width: 13%;
+  min-height: 31px;
+}
+.regional .air-swatches button {
+  width: 9.6%;
+  aspect-ratio: 1/1;
+  border-radius: 50%;
+  min-height: 0;
+  padding: 0;
+}
+.regional .air-desk button[aria-pressed='true'] {
+  outline: 2px solid #edfffc;
+  outline-offset: 2px;
+}
+.regional .air-desk .air-apply {
+  width: 100%;
+  justify-content: center;
+  background: var(--tint);
+  color: #0f2839;
+  min-height: 40px;
+  margin-top: auto;
+  font-weight: 800;
+}
+.regional .air-desk .air-apply:disabled {
+  background: var(--aqua);
+  opacity: 0.85;
+}
+.regional .air-desk h3 {
+  font-size: 17px;
+}
+.regional .air-desk :is(h3, button) small {
+  margin-left: auto;
+}
+.regional .air-desk h3 small {
+  font-weight: 500;
+}
+.regional .air-desk :is(small, p) {
+  color: var(--sub);
+}
+.regional .air-desk p {
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.regional .air-model {
+  justify-content: space-between;
+  border-radius: 9px;
+  background: #052237;
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+}
+.regional .air-model small:last-child {
+  display: block;
+  font-weight: 500;
+  margin-top: 2px;
+}
+.regional .air-model[data-active='true'] {
+  border-color: #5bdcbb88;
+  background: #11454d;
+}
+.regional .air-model button {
+  flex-shrink: 0;
+  color: var(--tint);
+}
+.regional .air-model[data-active='true'] button {
+  color: var(--aqua);
+  opacity: 1;
+  background: none;
+  border: 0;
+}
+.regional .air-suggest b {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+.regional .air-suggest:hover small {
+  color: inherit;
+}
+.regional .cl-view .air-toggle {
+  color: var(--tint);
+}
+@media (max-width: 720px) {
+  .regional .air-work {
+    grid-template-columns: 1fr;
+  }
+  .regional .air-desk {
+    padding: 12px;
+  }
+  .regional .air-desk header strong {
+    font-size: 12px;
+  }
+  .regional .air-desk h2 {
+    font-size: 19px;
+  }
+}

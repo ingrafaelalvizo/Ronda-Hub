@@ -1,0 +1,1594 @@
+.pista .ui {
+  --ui-bg: #fffaf0f7;
+  --ui-solid: #fffaf0;
+  --ui-raise: #23283a12;
+  --ui-line: #23283a2e;
+  --ui-ink: #23283a;
+  --ui-dim: #585f73;
+  --ui-accent: #d8391a;
+  --ui-accent-ink: #fff;
+  --ui-good: #0f7f5c;
+  --ui-bad: #c22a1c;
+  --ui-info: #1f62b4;
+  --ui-radius: 14px;
+  --ui-edge: 16px;
+  --ui-shadow: 0 5px 0 #23283a38, 0 14px 30px #23283a33;
+  --ui-display: 'Outfit Variable', sans-serif;
+  --dark: #1b2032;
+  --sun: #ffc52e;
+  --race: 'Barlow Condensed', 'Outfit Variable', sans-serif;
+}
+.pista button {
+  min-height: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+}
+.pista .dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px #0003;
+}
+.pista small {
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.pista h4 {
+  margin: 14px 0 7px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.pista input[type='range'] {
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+.pista input[type='range']::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 9px;
+  background: #23283a26;
+}
+.pista input[type='range']::-moz-range-track {
+  height: 8px;
+  border-radius: 9px;
+  background: #23283a26;
+}
+.pista input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--ui-accent);
+  border: 3px solid #fff;
+  box-shadow: 0 2px 5px #23283a66;
+}
+.pista input[type='range']::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ui-accent);
+  border: 3px solid #fff;
+}
+.pista .medal circle {
+  fill: #c9ccd4;
+}
+.pista .medal .band {
+  fill: #8d93a3;
+}
+.pista .medal .mark {
+  fill: #ffffff8c;
+}
+.pista .medal.m1 circle:first-of-type {
+  fill: #c57c42;
+}
+.pista .medal.m2 circle:first-of-type {
+  fill: #9fb0c2;
+}
+.pista .medal.m3 circle:first-of-type {
+  fill: #f0ac14;
+}
+.pista .medal.m4 circle:first-of-type {
+  fill: #15a07a;
+}
+.pista .medal:is(.m1, .m2, .m3, .m4) .band {
+  fill: var(--ui-accent);
+}
+.pista .clock {
+  font-weight: 750;
+  white-space: nowrap;
+}
+.pista .clock:empty {
+  display: none;
+}
+
+/* Players along the top edge */
+.pista .squad {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px !important;
+  max-width: calc(100% - 700px);
+  min-width: 330px;
+}
+.pista .squad > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 13px 5px 10px;
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-line);
+  border-radius: 99px;
+  box-shadow: 0 3px 0 #23283a2b;
+}
+.pista .squad > span.is-ready {
+  background: #dff5e9;
+}
+.pista .squad small {
+  color: var(--ui-dim);
+}
+.pista .squad .is-ready small {
+  color: var(--ui-good);
+  font-weight: 700;
+}
+.pista .squad > .clock,
+.pista .squad > .round {
+  background: var(--dark);
+  color: #fff;
+  padding-inline: 15px;
+}
+.pista .squad > .clock:empty {
+  display: none;
+}
+
+/* Side panels */
+.pista .bench.ui-slot {
+  top: var(--ui-edge);
+  bottom: 104px;
+  translate: none;
+  justify-content: flex-start;
+}
+.pista .bench > .ui-panel {
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.pista .build,
+.pista .palette {
+  width: 316px;
+}
+.pista .data,
+.pista .sheet {
+  width: 268px;
+}
+.pista .ui-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.pista .ui-tabs .ui-btn {
+  flex-direction: column;
+  gap: 3px;
+  min-height: 48px;
+  padding: 6px 2px;
+  font-size: 13px;
+}
+.pista .palette .ui-tabs {
+  grid-template-columns: repeat(3, 1fr);
+}
+.pista .palette .ui-tabs .ui-btn {
+  min-height: 32px;
+}
+.pista .scroll {
+  overflow: hidden auto;
+  min-height: 0;
+  margin: 0 -8px -4px 0;
+  padding: 2px 8px 6px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #23283a55 #0000;
+  animation: pista-in 0.2s;
+}
+@keyframes pista-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+.pista .kinds {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.pista .kinds .ui-btn {
+  padding: 0;
+  min-height: 38px;
+}
+.pista .kinds [data-tip]:hover::after {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+.pista .items {
+  display: grid;
+  gap: 5px;
+}
+.pista .item {
+  position: relative;
+  display: grid;
+  gap: 1px;
+  padding: 7px 12px;
+  text-align: left;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: #fff;
+  transition:
+    transform 0.13s,
+    border-color 0.13s;
+}
+.pista .item:hover {
+  transform: translateX(4px);
+  border-color: var(--ui-accent);
+}
+.pista .item b {
+  font-weight: 680;
+}
+.pista .item small {
+  color: var(--ui-dim);
+}
+.pista .item.is-on {
+  background: var(--dark);
+  border-color: var(--dark);
+  color: #fff;
+}
+.pista .item.is-on small {
+  color: #cdd3e4;
+}
+.pista .item.is-car {
+  padding-left: 52px;
+}
+.pista .item.is-car > i {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  width: 30px;
+  height: 30px;
+  margin-top: -15px;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 2px #0002;
+}
+.pista .slots {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.pista .slots > div {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-left: 7px;
+  background: #fff;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+}
+.pista .slots > div.is-empty {
+  background: none;
+  border-style: dashed;
+}
+.pista .slots > div > span {
+  flex: 1;
+  color: var(--ui-dim);
+  font-size: 13px;
+}
+.pista .slots > div > button:first-child:not(.ui-btn) {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 32px;
+}
+.pista .slots button b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.pista .slots button > i {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 6px;
+}
+.pista .slots .ui-btn {
+  padding: 0 8px;
+}
+.pista .slots [data-tip]:hover::after {
+  left: auto;
+  right: 0;
+  translate: none;
+}
+.pista .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.pista .chips.is-three {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 9px;
+}
+.pista .swatches {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 5px;
+}
+.pista .swatches button {
+  aspect-ratio: 1;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1.5px #0003;
+  transition: transform 0.12s;
+}
+.pista .swatches button:hover {
+  transform: scale(1.1);
+}
+.pista .swatches .is-on {
+  outline: 3px solid var(--dark);
+  outline-offset: 1px;
+}
+.pista .number {
+  display: grid;
+  grid-template-columns: auto 1fr 24px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 11px;
+  font-size: 14px;
+}
+.pista .dials {
+  display: grid;
+  gap: 10px;
+}
+.pista .dials input {
+  display: block;
+  height: 20px;
+}
+.pista .dials .ends {
+  margin-top: -3px;
+}
+.pista .dials label > span {
+  display: flex;
+  justify-content: space-between;
+}
+.pista .dials b {
+  font-size: 14px;
+  font-weight: 680;
+}
+.pista .dials em {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--ui-accent);
+}
+.pista .dials small,
+.pista .dials p {
+  color: var(--ui-dim);
+}
+.pista .dials p {
+  display: none;
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.pista .dials label:is(:hover, :focus-within) p {
+  display: block;
+}
+
+/* Data sheet */
+.pista .name {
+  width: 100%;
+  padding: 1px 6px;
+  margin-left: -6px;
+  font-size: 21px;
+  font-weight: 760;
+  letter-spacing: -0.02em;
+  background: none;
+  border: 1px solid #0000;
+  border-radius: 8px;
+}
+.pista .name:hover {
+  border-color: var(--ui-line);
+}
+.pista .name:focus {
+  background: #fff;
+  border-color: var(--ui-accent);
+  outline: 0;
+}
+.pista .sub {
+  color: var(--ui-dim);
+}
+.pista .stats {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.pista .stats > div {
+  display: grid;
+  grid-template-columns: 78px 1fr 30px;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+.pista .stats i {
+  position: relative;
+  height: 9px;
+  background: #23283a1f;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.pista .stats i > * {
+  position: absolute;
+  inset: 0 auto 0 0;
+  transition:
+    width 0.25s,
+    left 0.25s;
+}
+.pista .stats u {
+  background: var(--dark);
+}
+.pista .stats s.up {
+  background: #14a578;
+}
+.pista .stats s.down {
+  background: #e8543c;
+}
+.pista .stats b {
+  text-align: right;
+}
+.pista .stats b.up {
+  color: var(--ui-good);
+}
+.pista .stats b.down {
+  color: var(--ui-bad);
+}
+.pista .compare {
+  display: flex;
+  justify-content: space-between;
+  margin: 7px 0 9px;
+  color: var(--ui-dim);
+}
+.pista .compare button {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ui-accent);
+}
+.pista .chart {
+  position: relative;
+}
+.pista .chart svg {
+  display: block;
+  width: 100%;
+  height: 74px;
+  background: #23283a0d;
+  border-radius: 8px;
+}
+.pista .chart path,
+.pista .chart line {
+  fill: none;
+  stroke-width: 2.6;
+  vector-effect: non-scaling-stroke;
+}
+.pista .chart .grid {
+  stroke: #23283a1a;
+  stroke-width: 1;
+}
+.pista .chart path.power {
+  stroke: var(--ui-accent);
+}
+.pista .chart path.torque {
+  stroke: #1a8f8a;
+}
+.pista .chart .now {
+  stroke: var(--dark);
+}
+.pista .chart > span {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  font-weight: 750;
+  font-size: 13px;
+}
+.pista .chart > div {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-weight: 700;
+}
+.pista .chart small.power {
+  color: var(--ui-accent);
+}
+.pista .chart small.torque {
+  color: #0d726e;
+}
+.pista .weight {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 9px;
+  margin-top: 8px;
+}
+.pista .weight small {
+  font-weight: 600;
+}
+.pista .weight i {
+  position: relative;
+  height: 6px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #23283a4d 49%, var(--dark) 49% 51%, #23283a4d 51%);
+}
+.pista .weight u {
+  position: absolute;
+  top: 50%;
+  width: 15px;
+  height: 15px;
+  margin: -7.5px;
+  border-radius: 50%;
+  background: var(--sun);
+  border: 3px solid var(--dark);
+  transition: left 0.3s;
+}
+.pista .tests {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 11px;
+}
+.pista .tests .ui-btn {
+  padding-inline: 4px;
+  gap: 5px;
+}
+.pista .result {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 8px;
+  padding: 7px 4px;
+  color: #fff;
+  background: var(--dark);
+  border-radius: 10px;
+  text-align: center;
+  animation: ui-pop 0.3s;
+}
+.pista .result b {
+  display: block;
+  font-size: 16px;
+  color: var(--sun);
+}
+
+/* Bottom bar of the garage */
+.pista .launch {
+  gap: 9px !important;
+  padding: 9px;
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-line);
+  border-radius: 18px;
+  box-shadow: var(--ui-shadow);
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.pista .launch .ui-btn {
+  min-height: 52px;
+}
+.pista .circuit {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 52px;
+  padding: 0 14px 0 4px;
+  border-radius: 11px;
+  text-align: left;
+}
+.pista .circuit.is-text {
+  padding-left: 14px;
+}
+.pista button.circuit:hover {
+  background: var(--ui-raise);
+}
+.pista .circuit small,
+.pista .circuit b {
+  display: block;
+}
+.pista .circuit small {
+  color: var(--ui-dim);
+}
+.pista .thumb {
+  display: grid;
+  place-items: center;
+  width: 70px;
+  height: 46px;
+  padding: 3px;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.pista .thumb.is-empty {
+  background: #23283a1c;
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--ui-dim);
+}
+.pista .thumb svg {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.pista .thumb path {
+  fill: none;
+  stroke-linejoin: round;
+}
+.pista .thumb circle {
+  fill: #fff;
+}
+.pista .cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 11px;
+}
+.pista .card {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  padding: 9px;
+  text-align: left;
+  background: #fff;
+  border: 2px solid var(--ui-line);
+  border-radius: 14px;
+  transition:
+    transform 0.15s,
+    border-color 0.15s;
+}
+.pista button.card:hover:not(:disabled) {
+  transform: translateY(-3px);
+  border-color: var(--ui-accent);
+}
+.pista .card.is-on {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 2px var(--ui-accent);
+}
+.pista .card .thumb {
+  width: 100%;
+  height: 104px;
+  margin-bottom: 5px;
+}
+.pista .card small {
+  color: var(--ui-dim);
+}
+.pista .card .best {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.pista .card .votes {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  gap: 4px;
+}
+.pista .card .votes .dot {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #fff;
+}
+.pista .card.is-file > span:last-child {
+  display: flex;
+  gap: 5px;
+}
+.pista .hint {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  margin: 12px 0 0;
+  color: var(--ui-dim);
+  font-size: 14px;
+}
+.pista .ui-modal {
+  color: var(--ui-ink);
+}
+
+/* Track table */
+.pista .pieces {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+.pista .pieces > button:not(.ui-btn) {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 4px 2px 7px;
+  background: #fff;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  transition: transform 0.12s;
+}
+.pista .pieces > button:not(.ui-btn):hover {
+  transform: translateY(-2px);
+  border-color: var(--ui-accent);
+}
+.pista .pieces b {
+  font-size: 12.5px;
+  font-weight: 650;
+  text-align: center;
+  line-height: 1.1;
+}
+.pista .pieces .is-on:not(.ui-btn) {
+  background: #ffe9c2;
+  border-color: var(--ui-accent);
+  box-shadow: inset 0 0 0 1px var(--ui-accent);
+}
+.pista .piece {
+  width: 100%;
+  height: 54px;
+}
+.pista .piece path {
+  fill: none;
+  stroke-linejoin: round;
+}
+.pista .sheet {
+  gap: 7px;
+}
+.pista .themes {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.pista .themes button {
+  height: 34px;
+  border-radius: 9px;
+}
+.pista .themes .is-on {
+  outline: 3px solid var(--dark);
+  outline-offset: 1px;
+}
+.pista .state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 14px;
+  line-height: 1.25;
+  background: #ffe7c0;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.pista .state svg {
+  flex: none;
+}
+.pista .state.is-good {
+  color: #08573e;
+  background: #d8f3e5;
+}
+.pista .sheet dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 14px;
+  margin: 2px 0;
+  font-size: 14px;
+}
+.pista .sheet dt {
+  color: var(--ui-dim);
+}
+.pista .sheet dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 650;
+}
+.pista .sheet dd span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 9px;
+}
+.pista .sheet .ui-btn {
+  min-height: 36px;
+  padding-block: 6px;
+}
+.pista .toolbar > div:last-child {
+  display: flex;
+  gap: 5px;
+  padding: 8px;
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-line);
+  border-radius: 16px;
+  box-shadow: var(--ui-shadow);
+}
+.pista .toolbar .ui-btn {
+  padding-inline: 10px;
+}
+.pista .toolbar .ui-key {
+  background: #23283a14;
+  color: inherit;
+  box-shadow: none;
+}
+.pista .toolbar .surface {
+  min-width: 104px;
+}
+.pista .toolbar .s1 {
+  background: #e6bd8c;
+}
+.pista .toolbar .s2 {
+  background: #bfe8f8;
+}
+.pista .level {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 3px;
+  background: var(--ui-raise);
+  border-radius: 11px;
+}
+.pista .level > span {
+  width: 46px;
+  text-align: center;
+  line-height: 1.05;
+}
+.pista .level small,
+.pista .level b {
+  display: block;
+}
+.pista .level .ui-btn {
+  padding: 0 7px;
+  background: none;
+  border: 0;
+}
+.pista .why {
+  padding: 6px 15px;
+  color: #fff;
+  font-weight: 650;
+  background: var(--ui-bad);
+  border-radius: 99px;
+}
+
+/* Party hand */
+.pista .hand {
+  gap: 10px !important;
+}
+.pista .hand > p {
+  margin: 0;
+  padding: 7px 17px;
+  color: #fff;
+  font-weight: 650;
+  background: var(--dark);
+  border-radius: 99px;
+}
+.pista .hand > div {
+  display: flex;
+  gap: 11px;
+}
+.pista .kit {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  width: 184px;
+  padding: 9px 12px 12px;
+  text-align: center;
+  background: var(--ui-solid);
+  border: 3px solid #fff;
+  border-radius: 18px;
+  box-shadow: var(--ui-shadow);
+  transition: transform 0.2s cubic-bezier(0.3, 1.7, 0.5, 1);
+  animation: pista-deal 0.45s backwards cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.pista .kit:nth-child(2) {
+  animation-delay: 0.08s;
+}
+.pista .kit:nth-child(3) {
+  animation-delay: 0.16s;
+}
+@keyframes pista-deal {
+  from {
+    transform: translateY(170px) rotate(9deg);
+  }
+}
+.pista .kit:hover {
+  transform: translateY(-7px);
+}
+.pista .kit.is-on {
+  transform: translateY(-13px);
+  border-color: var(--ui-accent);
+}
+.pista .kit > em {
+  position: absolute;
+  top: 8px;
+  left: 9px;
+  width: 24px;
+  font-style: normal;
+  font-weight: 800;
+  text-align: center;
+  background: #23283a17;
+  border-radius: 7px;
+}
+.pista .kit .piece {
+  height: 66px;
+}
+.pista .kit > b {
+  font-size: 16px;
+}
+.pista .kit > small {
+  min-height: 33px;
+  color: var(--ui-dim);
+}
+.pista .kit > span {
+  display: flex;
+  gap: 4px;
+  margin-top: 5px;
+}
+.pista .kit > span i {
+  width: 22px;
+  height: 6px;
+  border-radius: 6px;
+  background: #23283a24;
+}
+.pista .kit > span .is-on {
+  background: #17a076;
+}
+.pista .kit.mean2 > span .is-on {
+  background: #f0a500;
+}
+.pista .kit.mean3 > span .is-on {
+  background: #e2401f;
+}
+
+/* Race */
+.pista .race {
+  position: absolute;
+  inset: 0;
+  color: #fff;
+}
+.pista .race .ui-slot > :not(.ui-btn, .tools) {
+  pointer-events: none;
+}
+.pista .order,
+.pista .times,
+.pista .where {
+  padding: 9px 15px 11px;
+  background: linear-gradient(100deg, #1b2032eb, #1b2032c7);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 #1b203240;
+}
+.pista .where small,
+.pista .where b {
+  display: block;
+}
+.pista .where b {
+  font-size: 20px;
+}
+.pista .place {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.pista .place > b {
+  min-width: 42px;
+  font: italic 900 74px/0.8 var(--race);
+  color: var(--sun);
+  padding-block: 8px 5px;
+}
+.pista .place small,
+.pista .place i {
+  display: block;
+  font-style: normal;
+  white-space: nowrap;
+}
+.pista .place small {
+  font-size: 15px;
+}
+.pista .place i {
+  font-size: 17px;
+  font-weight: 700;
+}
+.pista .order ol {
+  display: grid;
+  gap: 1px;
+  margin: 7px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pista .order li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 2px 5px;
+  font-size: 14px;
+  border-radius: 7px;
+}
+.pista .order li em {
+  width: 13px;
+  font-style: normal;
+  font-weight: 700;
+  color: #c3cade;
+}
+.pista .order li.is-me {
+  background: #ffffff26;
+  font-weight: 750;
+}
+.pista .times {
+  display: grid;
+  min-width: 186px;
+}
+.pista .times b {
+  font: italic 900 39px/1 var(--race);
+  letter-spacing: 0.01em;
+}
+.pista .times span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #dfe4f2;
+}
+.pista .times i {
+  margin-left: auto;
+  font-style: normal;
+  font-weight: 700;
+  color: #fff;
+}
+.pista .left {
+  padding: 5px 13px;
+  background: var(--ui-bad);
+  border-radius: 99px;
+}
+.pista .map {
+  width: 176px;
+  height: 176px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 4px #0007);
+}
+.pista .map path {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.pista .map .edge {
+  stroke: #1b2032d9;
+}
+.pista .map .road {
+  stroke: #fff;
+}
+.pista .map .line {
+  fill: var(--sun);
+  stroke: #1b2032;
+  stroke-width: calc(var(--r) * 0.4px);
+}
+.pista .map circle {
+  r: calc(var(--r) * 1.35px);
+  stroke: #1b2032;
+  stroke-width: calc(var(--r) * 0.4px);
+}
+.pista .map circle.me {
+  r: calc(var(--r) * 1.9px);
+  stroke: #fff;
+  stroke-width: calc(var(--r) * 0.6px);
+}
+.pista .dash {
+  position: relative;
+  width: 206px;
+  height: 190px;
+  margin: 0 0 -8px;
+}
+.pista .dash::before {
+  content: '';
+  position: absolute;
+  inset: 12px 19px 10px;
+  border-radius: 50%;
+  background: radial-gradient(#1b2032f2 40%, #1b2032d1);
+}
+.pista .dash > * {
+  position: absolute;
+}
+.pista .dash svg {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.pista .dash path {
+  fill: none;
+  stroke-width: 13;
+}
+.pista .dash .rail {
+  stroke: #1b2032d9;
+  stroke-width: 19;
+  stroke-linecap: round;
+}
+.pista .dash .limit {
+  stroke: #e2401f;
+}
+.pista .dash .fill {
+  stroke: #fff;
+}
+.pista .dash.is-red .fill {
+  stroke: #ff7a5c;
+}
+.pista .dash line {
+  stroke: #ffffff8c;
+  stroke-width: 2.4;
+}
+.pista .dash > b {
+  left: 0;
+  right: 0;
+  top: 57px;
+  font: italic 900 68px/0.9 var(--race);
+  text-align: center;
+}
+.pista .dash > small {
+  left: 0;
+  right: 0;
+  top: 118px;
+  text-align: center;
+  color: #d5dbeb;
+  font-size: 13px;
+}
+.pista .dash > em {
+  right: 6px;
+  bottom: 28px;
+  width: 47px;
+  height: 47px;
+  display: grid;
+  place-items: center;
+  font: italic 900 38px/1 var(--race);
+  color: var(--dark);
+  background: var(--sun);
+  border-radius: 13px;
+  box-shadow: 0 4px 0 #a97c05;
+}
+.pista .dash.is-red > em {
+  background: #ff5c3c;
+  color: #fff;
+  box-shadow: 0 4px 0 #9b2510;
+}
+.pista .boost {
+  left: 34px;
+  bottom: 14px;
+  width: 104px;
+  height: 21px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #1b2032eb;
+  border: 2px solid #1b2032;
+}
+.pista .boost i {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #1690b0, #28d3e8);
+  transform-origin: left;
+}
+.pista .boost small {
+  position: relative;
+  display: block;
+  text-align: center;
+  font-weight: 750;
+  line-height: 17px;
+  text-shadow: 0 1px 2px #1b2032;
+}
+.pista .is-full .boost i {
+  background: linear-gradient(90deg, #d98a00, #ffc52e);
+}
+.pista .is-burst .boost {
+  border-color: #28d3e8;
+}
+.pista .split {
+  position: absolute;
+  left: 50%;
+  top: 27%;
+  padding: 3px 17px;
+  font: italic 900 31px/1.2 var(--race);
+  background: var(--dark);
+  border-radius: 9px;
+  translate: -50% 0;
+  animation: ui-pop 0.25s;
+}
+.pista .split.is-good {
+  background: #0b7d59;
+}
+.pista .split.is-bad {
+  background: var(--ui-bad);
+}
+.pista .wrong,
+.pista .drift {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+.pista :is(.wrong, .drift).is-on {
+  opacity: 1;
+}
+.pista .wrong {
+  top: 38%;
+  padding: 6px 26px;
+  font: italic 900 42px/1.1 var(--race);
+  background: var(--ui-bad);
+  border-radius: 12px;
+}
+.pista .drift {
+  bottom: 78px;
+  text-align: center;
+  text-shadow:
+    0 3px 0 #1b2032b3,
+    0 0 9px #1b203299;
+}
+.pista .drift b {
+  display: block;
+  font: italic 900 58px/0.9 var(--race);
+  color: var(--sun);
+}
+.pista .drift small {
+  font-size: 16px;
+  font-weight: 750;
+}
+.pista .note {
+  position: absolute;
+  left: 50%;
+  bottom: 74px;
+  display: grid;
+  padding: 11px 32px 13px;
+  text-align: center;
+  background: #1b2032e6;
+  border-radius: 16px;
+  translate: -50% 0;
+  animation: ui-pop 0.4s;
+}
+.pista .note b {
+  font: italic 900 48px/1 var(--race);
+  color: var(--sun);
+}
+.pista .lamps {
+  position: absolute;
+  left: 50%;
+  top: 72px;
+  display: flex;
+  gap: 11px;
+  padding: 12px 17px;
+  background: #1b2032f0;
+  border-radius: 20px;
+  translate: -50% 0;
+  transition:
+    opacity 0.3s 0.7s,
+    transform 0.3s 0.7s;
+}
+.pista .lamps i {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #3b1512;
+  box-shadow: inset 0 0 0 3px #0005;
+}
+.pista .lamps b {
+  display: none;
+  position: absolute;
+  inset: 0;
+  place-items: center;
+  font: italic 900 46px/1 var(--race);
+}
+.pista .lamps.is-out {
+  display: none;
+}
+.pista .lamps:is([data-n='0'], [data-n='6']) {
+  opacity: 0;
+  transform: translateY(-90px);
+}
+.pista .lamps:is([data-n='1'], [data-n='2'], [data-n='3'], [data-n='4']) i:first-child,
+.pista .lamps:is([data-n='2'], [data-n='3'], [data-n='4']) i:nth-child(2),
+.pista .lamps:is([data-n='3'], [data-n='4']) i:nth-child(3),
+.pista .lamps[data-n='4'] i:nth-child(4) {
+  background: #ff4a2b;
+  box-shadow: 0 0 22px #ff4a2bb0;
+}
+.pista .lamps:is([data-n='1'], [data-n='2'], [data-n='3'], [data-n='4']) {
+  transition-delay: 0s;
+}
+.pista .lamps[data-n='5'] {
+  opacity: 0;
+  background: #0d9365;
+  transform: translateY(-90px);
+}
+.pista .lamps[data-n='5'] i {
+  opacity: 0;
+}
+.pista .lamps[data-n='5'] b {
+  display: grid;
+}
+.pista .race .tools .ui-btn {
+  background: var(--ui-bg);
+}
+.pista .race .ui-btn {
+  color: var(--ui-ink);
+}
+
+/* Shared kit parts */
+.pista .ui-feed {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  align-items: center;
+  translate: -50% 0;
+}
+.pista .at-race .ui-feed,
+.pista .at-drive .ui-feed {
+  top: 74px;
+}
+.pista .at-build .ui-feed {
+  left: var(--ui-edge);
+  align-items: flex-start;
+  translate: none;
+}
+.pista .ui-feed > div {
+  border: 1px solid var(--ui-line);
+  box-shadow: 0 3px 0 #23283a2b;
+}
+.pista .ui-banner strong {
+  font: italic 900 clamp(48px, 6vw, 88px)/1 var(--race);
+}
+.pista .ui-banner {
+  color: #fff;
+  text-shadow:
+    0 4px 0 #1b2032,
+    0 0 22px #1b2032b3;
+}
+.pista .ui-banner.is-accent strong {
+  color: var(--sun);
+}
+.pista .ui-banner.is-good strong {
+  color: #6ff0b9;
+}
+.pista .tips.ui-slot {
+  bottom: 106px;
+}
+.pista .at-edit .tips.ui-slot {
+  bottom: 130px;
+}
+.pista .race .tips.ui-slot {
+  bottom: 12px;
+}
+.pista .ui-coach {
+  max-width: 420px;
+}
+.pista .race .ui-coach {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: none;
+  padding: 7px 15px;
+  white-space: nowrap;
+}
+.pista .race .ui-coach small {
+  display: none;
+}
+.pista .race .ui-coach :is(p, button) {
+  margin: 0;
+}
+.pista .race .ui-prompts {
+  padding: 6px 12px;
+  color: var(--ui-ink);
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+/* Photo, podium and standings */
+.pista .photo {
+  position: absolute;
+  inset: 0;
+}
+.pista .photo::before,
+.pista .photo::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 9%;
+  background: #12151f;
+}
+.pista .photo::after {
+  top: auto;
+  bottom: 0;
+}
+.pista .photo > div {
+  position: absolute;
+  left: 40px;
+  bottom: 14%;
+  color: #fff;
+  text-shadow:
+    0 3px 0 #1b2032,
+    0 0 18px #1b2032;
+}
+.pista .photo b {
+  display: block;
+  font: italic 900 68px/1 var(--race);
+  color: var(--sun);
+}
+.pista .photo span {
+  font-size: 19px;
+  font-weight: 650;
+}
+.pista .results .ui-panel {
+  width: 410px;
+  padding: 17px 19px;
+}
+.pista .results .big {
+  display: block;
+  margin: 0;
+}
+.pista .results .big small,
+.pista .results .big b {
+  display: block;
+}
+.pista .results .big small {
+  color: var(--ui-dim);
+  font-size: 14px;
+}
+.pista .results .big b {
+  font: italic 900 42px/1 var(--race);
+}
+.pista .results ol {
+  display: grid;
+  gap: 5px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.pista .results li {
+  display: grid;
+  grid-template-columns: 26px auto 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px 7px 8px;
+  background: #fff;
+  border: 1px solid var(--ui-line);
+  border-radius: 11px;
+  animation: pista-in 0.4s backwards;
+}
+.pista .results li.is-me {
+  background: var(--dark);
+  color: #fff;
+}
+.pista .results li.is-me small {
+  color: #cdd3e4;
+}
+.pista .results li em {
+  font: italic 900 27px/1 var(--race);
+  text-align: center;
+}
+.pista .results li span > * {
+  display: block;
+}
+.pista .results li small {
+  color: var(--ui-dim);
+}
+.pista .results li strong {
+  font-weight: 700;
+}
+.pista .results li > i:not(.dot) {
+  min-width: 40px;
+  padding: 2px 7px;
+  font-style: normal;
+  font-weight: 800;
+  text-align: center;
+  color: #3d2c00;
+  background: var(--sun);
+  border-radius: 8px;
+}
+.pista .cup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 13px;
+  margin-bottom: 13px;
+  font-weight: 700;
+}
+.pista .cup span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pista .results footer {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.pista .results .clock {
+  margin-left: auto;
+}
+.pista .champion {
+  position: absolute;
+  left: 40px;
+  top: 34px;
+  color: #fff;
+  text-shadow:
+    0 3px 0 #1b2032,
+    0 0 18px #1b2032;
+}
+.pista .champion > * {
+  display: block;
+}
+.pista .champion small {
+  font-size: 19px;
+  font-weight: 700;
+}
+.pista .champion b {
+  font: italic 900 82px/0.95 var(--race);
+  color: var(--sun);
+}
+.pista .champion span {
+  font-size: 19px;
+  font-weight: 650;
+}
+
+@media (max-width: 1240px) {
+  .pista .build,
+  .pista .palette {
+    width: 282px;
+  }
+  .pista .data,
+  .pista .sheet {
+    width: 232px;
+  }
+  .pista .stats > div {
+    grid-template-columns: 74px 1fr 27px;
+  }
+  .pista .squad {
+    max-width: calc(100% - 580px);
+    min-width: 280px;
+  }
+  .pista .launch .ui-btn {
+    min-height: 46px;
+    padding-inline: 13px;
+  }
+  .pista .toolbar .ui-key {
+    display: none;
+  }
+  .pista .race .ui-prompts {
+    font-size: 12.5px;
+    gap: 6px 9px;
+  }
+}
+@media (max-height: 700px) {
+  .pista .bench.ui-slot {
+    bottom: 96px;
+  }
+  .pista .sheet {
+    gap: 5px;
+  }
+  .pista .sheet .ui-btn {
+    min-height: 31px;
+  }
+  .pista .chart svg {
+    height: 48px;
+  }
+  .pista .stats {
+    gap: 3px;
+    margin-top: 6px;
+  }
+  .pista .map {
+    width: 140px;
+    height: 140px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pista .ui * {
+    animation: none;
+  }
+}

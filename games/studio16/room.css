@@ -1,0 +1,65 @@
+.loft {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background-size: 100% 100%;
+  background-position: center;
+  image-rendering: pixelated;
+}
+.loft canvas {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+.loft .station {
+  position: absolute;
+  top: 34%;
+  bottom: 3%;
+  transform: translateX(-50%);
+  background: none !important;
+  border: 0 !important;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-direction: column;
+  cursor: pointer;
+}
+.loft .station .instrument,
+.loft .station .player-name {
+  background: #170f25e8;
+  padding: 4px 9px;
+  border-radius: 5px;
+  border: 1px solid #493a4f;
+  font:
+    600 12px 'Outfit Variable',
+    sans-serif;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.loft .station .player-name {
+  position: absolute;
+  top: 0%;
+  color: white;
+  border-color: #ffffff33;
+}
+.loft .station[aria-pressed='true'] .instrument,
+.loft .station:hover .instrument {
+  background: currentColor;
+  border-color: currentColor;
+  box-shadow: 0 0 0 2px #150c25;
+  -webkit-text-fill-color: #160e1c;
+}
+@media (max-height: 740px) {
+  .loft .station .player-name {
+    top: -7%;
+  }
+  .loft .station .instrument {
+    padding: 2px 7px;
+  }
+}

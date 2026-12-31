@@ -1,0 +1,7 @@
+packages:
+  - 'apps/*'
+  - 'games/*'
+  - 'packages/*'
+onlyBuiltDependencies:
+  - esbuild
+  - sharp

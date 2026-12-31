@@ -1,0 +1,54 @@
+{
+  "name": "ronda",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "dev": "concurrently -k \"tsx watch apps/server/index.ts\" \"vite --host 127.0.0.1\"",
+    "start": "tsx apps/server/index.ts",
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "migrate": "tsx apps/server/index.ts --migrate",
+    "stop": "node infra/stop.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.15",
+    "@fontsource-variable/nunito-sans": "^5.2.6",
+    "@fontsource-variable/outfit": "^5.2.6",
+    "@fontsource-variable/space-grotesk": "^5.2.6",
+    "@fontsource/barlow-condensed": "^5.2.6",
+    "@fontsource/press-start-2p": "^5.2.6",
+    "express": "^5.2.1",
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "three": "^0.183.0",
+    "tsx": "^4.21.0",
+    "ws": "^8.18.3",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.2",
+    "@types/express": "^5",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/three": "^0.183.0",
+    "@types/ws": "^8",
+    "@vitejs/plugin-react": "^5",
+    "concurrently": "^9",
+    "prettier": "^3.8.1",
+    "sharp": "^0.34.5",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.1",
+    "vitest": "^4.0.18"
+  }
+}

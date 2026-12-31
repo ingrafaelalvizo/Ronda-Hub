@@ -1,0 +1,9 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Server-managed profiles. Admin SDK access is governed separately by IAM.
+    match /rondaProfiles/{id} {
+      allow read, write: if false;
+    }
+  }
+}

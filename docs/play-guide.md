@@ -1,0 +1,87 @@
+# Ronda play guide
+
+[Open the local hub](http://127.0.0.1:3210/) · [Launch and invitations](../README.md)
+
+Click a game image to preview it. **Play** opens **Game setup**. Choose the mode and its settings, read the goal and first move, then start. If you’re alone, supported games offer **Practice solo**. **Create room** also lets you choose privacy and seats before inviting friends.
+
+During play, the target button at the top shows your next move and flags urgent moments. Click it for the win condition, controls and three achievements for the current activity. Medals stay on this browser for your profile. The match clock keeps running with the guide open.
+
+## Start with friends
+
+Use **Invite** from home to keep everyone together across games. With **Switch game**, pick a game and its settings, then choose **Suggest to party**. Everyone sees the proposed settings. A majority of the party must agree. In a private match, **Invite → Include party invite** lets guests opt in to staying together. To try this on one desktop, open the link in another browser profile or a private window.
+
+Choose **Create room** for a waiting lobby. **Host’s friends** lets friends join directly from the friends list. In an invite-only room, share the code or approve a request. Friends who arrive during a fixed-roster round keep their place for the next round.
+
+In Hackathon, Rain District and Code Blue, the host can switch between **Players only** and bot support in the lobby. Hackathon and Rain District need two people when bots are off. A friend can take a bot’s place during play. Hospital nurse bots assist doctors and have their own staffing setting.
+
+For chat-free play, start together in Flight Crew. The captain can get the plane airborne with a single key, while a friend walks back to the galley. In a larger group try Reef Rescue, a Storm Core match in Rain District, a **GalaxyKeepers** contract or a short Ink Relay. **Settings** controls volume and reduced motion. Click inside the game before using mouse look or audio. Escape releases the mouse in a shooter.
+
+## Flight, racing and action
+
+Press **O** in Fifth Line, Rain District or Skybreak to adjust aim, sensitivity and view settings on this device. In Skybreak hold **V** for full radar and **Z** or right click for zoom.
+
+| Game | First objective | How to play |
+| --- | --- | --- |
+| [Flight Crew](flight-crew.md) | Land at your destination and keep passengers safe. Weather and incidents default to random. | Press **T** or raise thrust to take off. Drag the horizon to steer. Click radar to change range. **P** toggles the director, **M** opens the map and **I** clears ice. **V** switches between cockpit and cabin. **C** opens the exterior view. Click or press **C** to return. Watch your role and the warning timers on the systems panel. |
+| [Skybreak](art/combat.md#skybreak) | Shoot down rivals or bots, escort the transport, or fly six solo missions for medals. | Click to fly with the mouse, or use the arrows. **W/S** throttle, **Shift** afterburner, **X** brakes and drifts, **Q/R** roll. **Space** or click fires, **E** launches a missile, **C** swaps it, **G** uses your jet's special, **F** drops flares, **T** next target and **B** looks back. **1–3** choose a jet. |
+| [Coast Rush](../apps/web/public/costa.jpg) | Race the pack at Neon Straits, Bayside or Clifftop. | **W/S** drive and brake, **A/D** steer, **Space** drifts and **Shift** uses nitro. Cross launch pads and collect crates. **F** uses a rocket, shield or pulse. **C** looks back, **V** changes camera, **R** returns to the road. Time trial keeps your ghost. |
+| [Rain District](art/combat.md#rain-district) | Grab the Storm Core and hold it for 40 seconds. Everyone can see the carrier. | **WASD** moves, **Shift** sprints, **C** slides, **Space** jumps. Left mouse fires, right mouse aims, **R** reloads. Rain fills your charge and roofs stop it. Hold **Q** to swing on the storm grapple, **F** calls a Thunderstrike at full charge. **G** throws the core or your gadget. **1–4** choose the next kit, **Tab** shows the scoreboard. |
+| [GalaxyKeepers](art/galaxykeepers.md) | Fly to hostile worlds, bring loot home and pay the Guild's quota as a crew. | **WASD** moves, **Shift** runs, **C** crouches, **Space** jumps. Hold **Space** and a direction for Quiller’s boost. **U** changes your outfit aboard and **J** opens emotes. Start unarmed. Buy gear with **E** at the ship bench or find clubs indoors. **Z** scans for valuables. Press **R** to holster or draw. Guns recharge when empty or holstered. Left mouse attacks. Tap **Q** or right-click for your skill. **E** interacts, **F** is the light, **M** opens the map. In space **B** opens paint, guns and turret stations. Change hull at Halo Bazaar. On the ground **E** at the ramp opens or closes the door. Press **E** at the cockpit to leave. |
+| [OceanSurvival](art/ocean.md) | Choose a human investigator or one of 17 animal species. As an animal, finish your migration circuit and eat only preferred foods before reaching adulthood to grow to 150% Prime. | Steer with the mouse, swim with **W** and turn around with **S**. **Shift** sprints, **Space** rises, **Ctrl** dives. Press **Tab** for specimen stats and diet. Tap **Q** to toggle food and migration tracking. **V** toggles free look. Left-click to bite or eat, right-click for the species ability. **F** pins prey when you’re at least 20% longer. **E** releases prey or hides, **R** rests and **M** toggles the map. As a human, walk off the boat to dive. **F** or right-click switches tools. Left-click takes a photo or fires the harpoon, **R** eats a ration, **E** boards and restocks, and **Tab** opens the photo journal. |
+| [Code Blue Hospital](art/hospital.md) | Cure enough patients before the shift ends. | **WASD** walks, **Shift** runs, **E** interacts. Review the patient’s chart and choose care. Check fever, heart, reflex and eye cases when prompted. Aim the crosshair at the marked site. Hold left to work and hold right to steady your hand. **X** steps away. |
+| [Fifth Line](../apps/web/public/fifth-line.jpg) | Swing over the rooftops and land a midair shot. Each elimination refills your rifle. | Gain speed, jump, then hold **E** or **C** on a high anchor. Steer with **A/D** and release the line as you rise. **Shift** slides or boosts and **V** dashes. Hold right mouse to scope and left to fire. **O** opens aim settings. In practice try **T** for gates, **Y** for targets, **B** for a bot duel and **X** to reset. |
+| [Reef Rescue](reef-rescue.md) | Repair the beacons and reach the lifeboat, or hunt the divers. | Swim with **WASD** or hold the left mouse button, **C** sprints and **Shift** swims quietly. **E** repairs, carries or revives, **Q** harpoon, **Space** decoy, **F** raft. The shark uses **E** to bite, **Q** to dive, **Space** to charge and **F** for sonar. Bots can fill both sides. |
+| [Tide Club](../apps/web/public/mareas.jpg) | Finish 3, 6 or 9 holes in the fewest strokes. | Drag back anywhere and release. Right drag turns the camera and the wheel zooms. Arrows and **Space** also work, with **Shift** for fine aim. Choose one of three courses, and turn on wacky power-ups if you like chaos. |
+
+## Strategy and tabletop
+
+**[River Crowns](../apps/web/public/pacto.jpg)** · Start with zero stock and no inhabitants. Place the free first house, build a farm and sawmill and gather with **H**. The other kingdoms stay hidden during private settlement, two minutes by default. When the river opens, compare rivals, invite an ally with **T**, visit the market with **M** or raid with **R**. Brace with **Z/X/C** during an attack. Taking a kingdom’s last heart adds all its land to your realm. Pick an inherited province to build there using the shared treasury. Losing your own crown puts you in spectator mode.
+
+**Prosperity** ranks economy plus inhabitants. **Last kingdom standing** ends when one kingdom remains. If time runs out first, the kingdom with the most land wins, with prosperity breaking ties. The lobby also offers Wonder and Dominion.
+
+**[Harbor Holdings](../apps/web/public/borough.jpg)** · Choose a ferry die to preview your landing and rent. Buy the lot or let the table bid for it. Inspect a property to build or make an offer. Counter a low bid and watch for festivals, ferry shortcuts and your secret contract. Between turns, predict a sail or join an auction. Each loan gives you 100 now and costs 120. Highest net worth wins.
+
+**[Color Current](../apps/web/public/spectrum.jpg)** · Drag a card to either matching current or select it and click the current. Match by color, shape or rank. A number matching both currents earns another turn. Stack draw cards, jump in with an identical card and call your last card before someone catches you. Draw to pass. Eight flow charges a surge. Try teams, bots or a best-of series.
+
+**[Blackjack](../apps/web/public/blackjack.jpg)** · Start with $1,000 in play chips. Bet $10–$500 and press **Deal**. **Hit** takes a card and **Stand** keeps your total. Get closer to 21 than the dealer without going over. **Double** takes one last card at twice the wager and **Split** creates two hands from a pair. Play solo against the dealer, with friends or with two bots. Finish with the most chips, or above $1,000 in solo play. Chips reset every match.
+
+## Creative games
+
+- **[Studio 16](../apps/web/public/studio16.jpg)** has 60 concert tracks. Filter by genre and choose your instrument’s difficulty. **Very hard** uses numbered circles and curved slides. On Easy, Medium and Hard, play **D F J K**. Hold long notes to the end of their tails. The shared sequencer also lets you record freely. Pick a track, press **Record**, play **A S D F**, then **Finish take**. Edit notes, mix and save. Ask each contributor to allow export before downloading a shared stereo WAV. Reopen with the same owner to continue. Select the game image for saved versions.
+- **[Ink Relay](../apps/web/public/tinta.jpg)** passes private prompts and drawings between friends. Two players start with secret prompts. **B** picks ink, **E** erases, **G** toggles the grid and **H** pans a zoomed page. Use **Ctrl+Z** to undo. Try **Speed sketch** for live guesses, **Exquisite creature** to draw separate body parts or **Copycat** to draw from memory. Vote on the finished stories and save them locally or download an image.
+- **[Dub Club](../apps/web/public/cabina.jpg)** has six animated shorts. Pick a cue marked **You**, edit the caption and press **Apply**, or record a three-second take in a private or friends room. Trim, add an effect and rehearse before pressing **Share with room**. Listening to shared voices is optional. Try a secret direction in **Improv**, compete for the best ending in **Caption battle** or keep takes secret until the premiere in **Blind dub**. Save a caption replay on this device or download a poster.
+
+## Engineering
+
+| Game | Try this first | Then |
+| --- | --- | --- |
+| [Circuit Works](../apps/web/public/pulso.jpg) | Try an **Electric car** working example. Turn the dial past 70% to accelerate. | Assemble in 3D, wire and test with friends. Choose a private showcase to compete. The parcel factory remains a separate lobby activity. |
+| [Paradox Lab](../apps/web/public/paradox.jpg) | Run with **A/D**, jump with **Space**, place portals with the mouse. | Record yourself with **Q**, replay with **C** and team up with your echo. Race, party games and a chamber editor. |
+| [Car Mechanic](art/mechanic.md) | Take the ratchet from the red cart, hold **left mouse** on a bolt and draw circles. | **E** opens the manual, **F** shows hidden faults, **1–3** is your belt, **Q** puts things down. Close the hood and turn the key. In a crew everyone gets a different job. |
+
+### Circuit Works with friends
+
+The default **Workshop** shares a single invention. Pick **Real world** for electronics and machinery or **Sci-fi** to add a fusion core, powered exosuit and flying car. A guided kit leaves a few cables to finish. Choose **Working example** to experiment immediately or **Free build** for a blank bench. Timers are optional.
+
+1. Place a plate or vehicle, then put a battery, motor and controls on its deck. Drag the deck to carry the parts. **R** turns the selected part. Drag empty space to orbit, right drag to pan and scroll to zoom. **F** fits the view.
+2. Select an output below the 3D model, pick another component and click a lit input. **Wiring** shows the same build as a schematic. Orange is power, yellow is signal and violet is shaft power. The simulator assumes shared electrical returns and built-in supplies on logic chips.
+3. Press **Space** to run. Adjust values on the right and test the switches. Watch the output, instrument readings and warnings. The examples use simplified models of circuits, inertia, drag and lift. Parts can overlap for creative layouts.
+4. **Blueprints** lets everyone export a design. The room owner has 12 save slots. Save before leaving. **Insert as a module** keeps the existing build and adds the saved parts and wiring.
+
+In **Versus**, everyone builds privately. When all players are ready the designs go on display. **Test a copy** runs your own version without changing anyone’s entry. Everyone gets one vote and can choose any build. Two players can tie.
+
+### Hackathon with friends
+
+[Gameplay image](../apps/web/public/hackathon.jpg)
+
+Everyone plays for themselves. The host decides whether bots fill empty seats. Most files when time runs out wins.
+
+Choose a computer on the map to see its **Files**, **Firewall** and **Terminal**. Press **T** to type commands. Try `help`, `ls` or `cd PC3`. Use `take` and `put` to move files during setup. On a rival’s locked machine, `unlock` starts the interactive puzzle. Press **Esc** to return to the map.
+
+1. **Hide.** You start with eight files on your machines. Move them with **−** and **+**, place your four defences and press **Ready**. You have 45 seconds.
+2. **Break in.** Click a rival, then press **Space** on their router. Each lock is one short puzzle with its instructions on top. Open a machine to see what is behind it.
+3. **Steal.** Files move one at a time. Tap **Space** to pull faster.
+4. **Kick thieves out.** A red bar tells you who is in your network. Press **F** to go there, then kick them. That changes the password, so they must open the lock again.
+5. **Use your gadget.** Opening a PC or server gives you one. **G** fires it at the rival you are looking at.
+
+The last 30 seconds are a rush. Then the podium shows the ranking and each player's best moment.

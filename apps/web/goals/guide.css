@@ -1,0 +1,293 @@
+.dialog:has(.setupFields) {
+  max-width: min(92vw, 564px);
+}
+.dialog:has(.setupFields) .inside {
+  gap: 14px;
+}
+.setupFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.dialog .setupFields label {
+  font-size: 14px;
+  min-width: 0;
+  gap: 6px;
+  color: #c9cad2;
+}
+.dialog .setupFields select {
+  padding: 10px;
+  font-size: 15px;
+}
+.setupFields label:only-child,
+.setupFields label:first-child:nth-last-child(odd) {
+  grid-column: 1/-1;
+}
+.dialog .setupPlay {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 10px 0 10px #1a1b21;
+}
+.goalBar,
+.gameGuide {
+  font-size: 14px;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-align: left;
+}
+.goalBar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border-radius: 10px;
+  color: var(--lime);
+  background: #202629;
+  padding: 5px 12px;
+  height: 42px;
+  min-width: 118px;
+  max-width: 560px;
+  transition: background 0.2s;
+}
+.goalBar:hover {
+  background: #343d3b;
+}
+.goalBar span:first-of-type {
+  min-width: 0;
+  display: grid;
+  line-height: 1.2;
+}
+.goalBar span span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #f4f6f1;
+}
+.goalBar b,
+.guideIntro span {
+  font-weight: 680;
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+.goalBar em {
+  font-style: normal;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.goalBar svg:last-of-type {
+  width: 14px;
+}
+.goalBar.urgent {
+  background: #442630;
+  color: #ff9e91;
+}
+.goalBar.won {
+  background: #453620;
+  color: #ffda85;
+  animation: goalUnlock 0.55s ease-out;
+}
+.goalAnnounce {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@keyframes goalUnlock {
+  from {
+    box-shadow:
+      0 0 0 3px #ffc85e99,
+      0 0 18px #ffc85e70;
+  }
+}
+.gameGuide {
+  flex-shrink: 0;
+  border-radius: 14px;
+  background: #121418;
+  border: 1px solid #32363e;
+  overflow: hidden;
+}
+.guideIntro {
+  padding: 14px 16px;
+  display: grid;
+  gap: 9px;
+  background: linear-gradient(110deg, #253024, #1a1e21);
+  font-size: 15px;
+}
+.guideIntro > div,
+.gameGuide summary,
+.gameGuide summary span,
+.guideMedal,
+.guideKeys div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.guideIntro > div:first-child {
+  font-size: 17px;
+  align-items: flex-start;
+}
+.guideIntro > div:first-child b {
+  font-weight: 620;
+}
+.guideIntro svg,
+.guideIntro span,
+.guideMedal.earned,
+.guideIntro > b {
+  color: var(--lime);
+}
+.gameGuide summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 11px 16px;
+  gap: 6px;
+  color: #d3d5df;
+}
+.gameGuide summary:hover {
+  background: #22252a;
+}
+.gameGuide summary span {
+  margin-left: auto;
+  color: #f8cb6c;
+  gap: 6px;
+}
+.gameGuide summary svg {
+  width: 16px;
+  height: 16px;
+}
+.gameGuide details[open] summary > svg {
+  transform: rotate(180deg);
+}
+.guideInfo {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+}
+.guideKeys {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 20px;
+  row-gap: 9px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid #353940;
+}
+.guideKeys div {
+  gap: 7px;
+  font-weight: 440;
+  color: #ccd0db;
+}
+.guideKeys kbd {
+  font: 600 13px/1.3 var(--font);
+  padding: 3px 7px;
+  border: 1px solid #474951;
+  border-bottom-width: 2px;
+  background: #262931;
+  border-radius: 6px;
+  color: white;
+  white-space: nowrap;
+}
+.guideMedal svg {
+  width: 24px;
+  height: 24px;
+  color: #787c86;
+}
+.guideMedal.earned svg,
+.guideMedal span {
+  color: #f5ca69;
+}
+.guideMedal span {
+  margin-left: auto;
+  font-size: 13px;
+}
+.lobbyPanel .list {
+  flex: 1 0 auto;
+  max-height: 30vh;
+}
+.lobbyPanel {
+  gap: 16px;
+}
+.vote {
+  max-width: min(440px, 92vw);
+}
+@media (max-width: 1160px) {
+  .gamebar {
+    padding-inline: 8px;
+    gap: 6px;
+  }
+  .gamebar .row {
+    gap: 4px;
+  }
+  .gamebar strong {
+    margin: 0 4px;
+  }
+  .gamebar .barBtn {
+    padding-inline: 7px;
+  }
+  .goalBar {
+    gap: 6px;
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .goalBar em {
+    display: none;
+  }
+}
+@media (max-width: 940px) {
+  .gamebar strong {
+    display: none;
+  }
+  .gamebar .barBtn {
+    font-size: 0;
+    gap: 0;
+    min-width: 32px;
+  }
+  .gamebar .barBtn:has(svg.lucide-users) {
+    font-size: 13px;
+    gap: 4px;
+  }
+}
+@media (max-width: 680px) {
+  .gamebar {
+    flex-wrap: wrap;
+    gap: 2px;
+    align-content: center;
+  }
+  .active:has(.goalBar) {
+    grid-template-rows: 82px minmax(0, 1fr);
+  }
+  .goalBar {
+    order: 3;
+    width: 100%;
+    max-width: none;
+    height: 38px;
+  }
+  .goalBar em {
+    display: block;
+  }
+  .gamebar .barBtn,
+  .gamebar .icon {
+    width: auto;
+    min-width: 24px;
+    padding: 4px;
+  }
+  .gamebar .row {
+    gap: 1px;
+  }
+}
+@media (max-width: 495px) {
+  .dialog:has(.setupFields) .inside {
+    padding: 16px;
+  }
+  .setupFields {
+    grid-template-columns: 1fr;
+  }
+  .goalBar em {
+    display: none;
+  }
+  .gameGuide summary {
+    font-size: 13px;
+    padding-inline: 8px;
+  }
+}
