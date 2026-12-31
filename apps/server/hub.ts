@@ -125,6 +125,7 @@ export class Hub {
     readonly store: Store,
     private modules: Map<string, Factory>,
     private cloud?: CloudProfiles,
+    private temporary = false,
   ) {
     store.onError = (ids) => ids.forEach((id) => this.error(id, 'Could not save to disk. Keep a local copy.'))
   }
@@ -215,6 +216,7 @@ export class Hub {
     return {
       me: user(p),
       googleSignIn: !!this.cloud,
+      temporary: this.temporary,
       friends: p.friends.filter(visible).map((fid) => this.describe(p, fid)),
       incoming: p.incoming.filter(visible).map(this.public),
       outgoing: [...this.store.users.values()]

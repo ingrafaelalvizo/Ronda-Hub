@@ -142,6 +142,12 @@ export class Store {
     const s = this.sessionCache.get(digest(cookie))
     if (s && s.expires > Date.now()) return this.users.get(s.player)
   }
+  async admitGuest(cookie: string, expires: number) {
+    const guest = await this.guest('Neko', 0)
+    const hash = digest(cookie)
+    if (!this.sessionCache.has(hash)) this.sessionCache.set(hash, { player: guest.id, expires })
+    return this.session(cookie)
+  }
   async logout(cookie: string) {
     const key = digest(cookie)
     this.sessionCache.delete(key)

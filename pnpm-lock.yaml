@@ -100,18 +100,6 @@ importers:
         specifier: ^4.0.18
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(vite@7.3.8(@types/node@24.19.5)(tsx@4.23.18))
 
-  apps/server: {}
-
-  apps/web: {}
-
-  games/fifth-line: {}
-
-  games/studio16: {}
-
-  packages/contracts: {}
-
-  packages/game-sdk: {}
-
 packages:
 
   '@babel/code-frame@7.29.20':

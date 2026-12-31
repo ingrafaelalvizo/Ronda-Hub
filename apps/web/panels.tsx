@@ -722,7 +722,9 @@ function Profile({ ui }: { ui: UI }) {
             ))}
           </div>
         ))}
-      {!me.registered ? (
+      {!me.registered && ui.state.temporary ? (
+        <small>Guest play is temporary here. A server restart can end your room and reset local progress.</small>
+      ) : !me.registered ? (
         <>
           <small>
             Your guest profile lives in this browser. Add a password to keep friends and projects across

@@ -76,6 +76,7 @@ export interface Invitation {
 export interface HubState {
   me: User
   googleSignIn?: boolean
+  temporary?: boolean
   friends: Friend[]
   incoming: Player[]
   outgoing: Player[]

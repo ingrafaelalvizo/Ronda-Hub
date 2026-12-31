@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "pnpm run build:vercel",
+  "outputDirectory": "dist",
+  "fluid": true,
+  "functions": {
+    "api/ronda.mjs": {
+      "maxDuration": 300,
+      "excludeFiles": "dist/**",
+      "includeFiles": "node_modules/@electric-sql/pglite/dist/*.{data,wasm}"
+    }
+  },
+  "rewrites": [
+    { "source": "/ws", "destination": "/api/ronda" },
+    { "source": "/health", "destination": "/api/ronda?rondaPath=health" },
+    { "source": "/api/:path(.+)", "destination": "/api/ronda?rondaPath=:path" }
+  ]
+}

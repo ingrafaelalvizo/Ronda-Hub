@@ -19,6 +19,10 @@ The server starts a resumed creature in its home region with fresh health and st
 5. For a private playtest, set `RONDA_TEST_EMAILS` to a comma-separated list of approved Google email addresses. An empty list accepts all verified Google accounts. The server checks this list after Firebase Auth sign-in. It restricts Ronda profile access, not Firebase Auth account creation.
 6. Only when ready for live Auth and profile data, set the **server process** environment variable `RONDA_FIREBASE_ENABLED=1` and restart Ronda. Use HTTPS and set `APP_ORIGIN` to the exact public origin without a trailing slash for remote play. Keep one server instance and a persistent local data directory.
 
+### Vercel
+
+The import file for guest play leaves Firebase disabled. The Vercel function checks the HTTPS request host automatically. For future cloud access, set `RONDA_FIREBASE_ADMIN_JSON` as a **sensitive, server-only** variable containing the service account JSON for `ronda-hub`, or configure Application Default Credentials. A file path on your computer is inaccessible to Vercel. Keep Admin credentials out of Git, browser variables and the guest import file. Enable the flag only for the intended environment after configuring Auth and Firestore. Cloud sessions, pending writes and read caches are per instance. Functions can shut down before a delayed save completes. For reliable cloud saves, use the persistent server described above.
+
 Google sign-in can create a Firebase Auth account. The browser exchanges a fresh ID token for an HttpOnly Ronda session and clears in-memory Firebase authentication. Cloud sessions expire after 12 hours or a server restart. To disable cloud access again, unset the flag and restart. Shutdown flushes pending saves. Existing Firebase data is retained.
 
 ## Storage and usage

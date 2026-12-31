@@ -1,0 +1,15 @@
+.env*
+data/
+.data/
+.tmp/
+tmp/
+output/
+test-results/
+playwright-report/
+node_modules/
+dist/
+.ronda-server/
+*.pem
+*.p12
+*firebase-adminsdk*.json
+*service-account*.json

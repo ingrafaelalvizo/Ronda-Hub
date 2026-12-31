@@ -10,6 +10,7 @@ import { Hub, identity } from './hub'
 import { check, digest, hashPassword, Rejection, sessionSeconds, Store, user } from './store'
 import { modules } from './registry'
 import type { CloudProfiles } from './cloud'
+import { guestExpiry, guestPass } from './guest-pass'
 
 class Limits {
   private counts = new Map<string, { end: number; n: number }>()
@@ -31,11 +32,11 @@ class Limits {
 function cookie(req: IncomingMessage) {
   return req.headers.cookie?.match(/(?:^|;\s*)ronda=([0-9a-f]{64})(?:;|$)/)?.[1] ?? ''
 }
-function sameOrigin(req: IncomingMessage) {
+function sameOrigin(req: IncomingMessage, hosted: boolean) {
   const origin = req.headers.origin
   if (!origin) return false
   if (process.env.APP_ORIGIN) return origin === process.env.APP_ORIGIN
-  return origin === 'http://' + req.headers.host
+  return !!req.headers.host && origin === (hosted ? 'https://' : 'http://') + req.headers.host
 }
 function message(err: unknown) {
   return err instanceof Rejection ? err.message : 'Request failed.'
@@ -101,8 +102,9 @@ function validAudio(w: Buffer) {
 }
 type Link = { ws: WebSocket; cookie: string; last: number }
 
-export function service(store: Store, cloud?: CloudProfiles) {
-  const hub = new Hub(store, modules, cloud)
+export function service(store: Store, cloud?: CloudProfiles, { hosted = false } = {}) {
+  const hub = new Hub(store, modules, cloud, hosted)
+  const guestSecret = (hosted && process.env.RONDA_GUEST_SECRET) || ''
   if (cloud) cloud.onError = (id) => hub.error(id, 'Cloud save delayed. Keep this server running to retry.')
   const app = express()
   const server = createServer(app)
@@ -110,7 +112,7 @@ export function service(store: Store, cloud?: CloudProfiles) {
   const links = new Map<string, Link>()
   const limits = new Limits()
   const metrics = { requests: 0, errors: 0, opened: 0 }
-  const secure = process.env.APP_ORIGIN?.startsWith('https://') === true
+  const secure = hosted || process.env.APP_ORIGIN?.startsWith('https://') === true
   const uploads = new Map<string, number>()
   const pendingClips = new Map<string, Promise<void>>()
   const drafts = new Map<string, Draft>()
@@ -131,6 +133,15 @@ export function service(store: Store, cloud?: CloudProfiles) {
   let shuttingDown = false
   app.disable('x-powered-by')
   app.use((req, res, next) => {
+    // A Vercel rewrite can present the original path or the function URL with route captures.
+    if (hosted && req.path === '/api/ronda') {
+      const path = req.query.rondaPath
+      if (typeof path !== 'string' || !/^[\w-]+(?:\/[\w-]+)*$/.test(path)) {
+        res.sendStatus(404)
+        return
+      }
+      req.url = '/api/' + path
+    }
     metrics.requests++
     res.set('X-Request-ID', randomUUID())
     res.set('X-Content-Type-Options', 'nosniff')
@@ -141,7 +152,7 @@ export function service(store: Store, cloud?: CloudProfiles) {
       res.sendStatus(503)
       return
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req)) {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req, hosted)) {
       res.status(403).json({ error: 'Origin not allowed.' })
       return
     }
@@ -152,7 +163,7 @@ export function service(store: Store, cloud?: CloudProfiles) {
     res.json({ ok: !shuttingDown, service: 'ronda', protocol: 1 }),
   )
   app.get('/api/metrics', (req, res) => {
-    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '')) {
+    if (hosted || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '')) {
       res.sendStatus(403)
       return
     }
@@ -196,6 +207,7 @@ export function service(store: Store, cloud?: CloudProfiles) {
         await store.logout(existing)
         if (old) conflict(old.ws, 4003)
         res.clearCookie('ronda', options)
+        if (hosted) res.clearCookie('ronda_guest', options)
         res.json({ me: null })
         return
       }
@@ -241,7 +253,11 @@ export function service(store: Store, cloud?: CloudProfiles) {
         if (upgrade) old.cookie = sid
         else conflict(old.ws, 4003)
       }
-      res.cookie('ronda', sid, { ...options, maxAge: (p.cloud ? 12 * 3600 : sessionSeconds) * 1000 })
+      const maxAge = (p.cloud || hosted ? 12 * 3600 : sessionSeconds) * 1000
+      res.cookie('ronda', sid, { ...options, maxAge })
+      if (guestSecret && !p.registered) {
+        res.cookie('ronda_guest', guestPass(guestSecret, sid, Date.now() + maxAge), { ...options, maxAge })
+      } else if (hosted) res.clearCookie('ronda_guest', options)
       res.json({ me: user(p) })
       hub.refresh()
     },
@@ -389,6 +405,8 @@ export function service(store: Store, cloud?: CloudProfiles) {
     },
   )
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Unavailable.' }))
+  // Static assets are served directly by the Vercel CDN.
+  if (hosted) app.use((_req, res) => res.sendStatus(404))
   app.use(express.static(resolve('dist'), { index: 'index.html' }))
   app.get(/.*/, (req, res) => {
     if (!req.accepts('html') || req.path.includes('.')) {
@@ -405,24 +423,34 @@ export function service(store: Store, cloud?: CloudProfiles) {
     res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'File too large.' : message(err), me: null })
   })
 
-  server.on('upgrade', (req, socket, head) => {
+  server.on('upgrade', async (req, socket, head) => {
     socket.on('error', () => socket.destroy())
-    const sid = cookie(req),
-      p = store.session(sid)
+    const sid = cookie(req)
     if (
-      !sameOrigin(req) ||
-      req.url !== '/ws' ||
-      !p ||
+      !sameOrigin(req, hosted) ||
+      (req.url !== '/ws' && !(hosted && req.url === '/api/ronda')) ||
+      !sid ||
       shuttingDown ||
       !limits.consume('upgrade:' + req.socket.remoteAddress, 90, 10_000)
     ) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
+    let p = store.session(sid)
+    if (!p && guestSecret) {
+      const expires = guestExpiry(guestSecret, sid, req.headers.cookie || '')
+      if (expires && limits.consume('auth:' + req.socket.remoteAddress, 60, 60_000)) {
+        p = await store.admitGuest(sid, expires).catch(() => undefined)
+      }
+    }
+    if (!p || shuttingDown || socket.destroyed) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+      return
+    }
+    const id = p.id
     sockets.handleUpgrade(req, socket, head, (ws) => {
       metrics.opened++
-      const id = p.id,
-        prev = links.get(id)
+      const prev = links.get(id)
       if (prev) conflict(prev.ws, 4001)
       const link = { ws, cookie: sid, last: Date.now() }
       links.set(id, link)

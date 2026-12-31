@@ -17,10 +17,16 @@ export async function firebaseProfiles() {
       .map((s) => s.trim())
       .filter(Boolean),
   )
-  const { initializeApp, applicationDefault } = await import('firebase-admin/app')
+  const { initializeApp, applicationDefault, cert } = await import('firebase-admin/app')
   const { getAuth } = await import('firebase-admin/auth')
   const { getFirestore } = await import('firebase-admin/firestore')
-  const app = initializeApp({ projectId: 'ronda-hub', credential: applicationDefault() })
+  const secret = process.env.RONDA_FIREBASE_ADMIN_JSON
+  const account = secret ? JSON.parse(secret) : undefined
+  if (secret && account?.project_id !== 'ronda-hub') throw Error('Expected credentials for ronda-hub.')
+  const app = initializeApp({
+    projectId: 'ronda-hub',
+    credential: account ? cert(account) : applicationDefault(),
+  })
   const documents = getFirestore(app).collection('rondaProfiles')
   return new CloudProfiles({
     apiKey,

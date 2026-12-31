@@ -15,6 +15,20 @@ Blackjack seats up to six players. Play solo against the dealer, invite friends 
 3. Open [the hub](http://127.0.0.1:3210/) in desktop Chrome or Firefox. Choose a guest name or click the avatar to save a local account. Use a keyboard and mouse for play. The phone layout is intended for browsing and organizing a room.
 4. In PowerShell, run `pnpm.cmd stop` in this directory for an orderly shutdown. Restart with `.\Play.cmd` after code changes. For a launch without a new browser window run `.\Play.cmd --no-open`.
 
+## Import as one Vercel project
+
+Import this repository at `./` with the Vite preset. Leave the build settings at their defaults. The root [Vercel configuration](vercel.json) builds the browser games and one Node function for the API and WebSockets. Use Fluid compute. Import your private `.env.local` through **Environment Variables → Import .env**. Never commit the file.
+
+| Variable | Setting for guest play |
+| --- | --- |
+| `RONDA_GUEST_SECRET` | A private random 32-byte value. To generate a new one, run `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. |
+| `RONDA_FIREBASE_ENABLED` | `0` keeps cloud access off. |
+| `RONDA_FIREBASE_API_KEY` | Optional while disabled. Supply the Firebase web key for later use. |
+
+Leave `HOST`, `PORT`, `DATA_DIR` and `APP_ORIGIN` unset in Vercel. Each deployment accepts its own HTTPS origin. For a local packaging check, run `pnpm run build:vercel` and `node tests/vercel.mjs`.
+
+**Hosting limits.** On Vercel, guest progress, rooms, projects and recordings are temporary. A guest can connect when login and the socket reach different instances, but the new instance has its own guest profile. Players must reach the same instance to share a room. [Vercel WebSockets](https://vercel.com/docs/functions/websockets) reconnect when the function reaches its configured duration of five minutes. Reconnecting to another instance can lose the room. For continuous multiplayer with durable local saves, run `pnpm build` and `pnpm start` on one persistent Node host.
+
 ## Optional cloud profiles
 
 Cloud access is off by default. [Firebase setup and save behavior](docs/firebase.md) explains how to enable Google sign-in for a test group later. A cloud profile keeps a nickname, avatar and one OceanSurvival creature. Guests and local password accounts continue to use the local server.

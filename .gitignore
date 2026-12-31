@@ -1,5 +1,7 @@
 node_modules/
 dist/
+.vercel/
+.ronda-server/
 .env
 .env.*
 !.env.example
