@@ -2,8 +2,20 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { randomBytes } from 'node:crypto'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { join, matchesGlob } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { WebSocket } from 'ws'
+
+// A local build can succeed even if Vercel would reject files below a symlink.
+const config = JSON.parse(readFileSync('vercel.json', 'utf8'))
+const pattern = config.functions['api/ronda.mjs'].includeFiles
+for (const name of ['pglite.data', 'pglite.wasm']) {
+  const asset = '.ronda-server/' + name
+  assert.ok(matchesGlob(asset, pattern), 'Missing from the function package: ' + name)
+  assert.equal(realpathSync(asset), join(realpathSync('.'), asset), 'Linked package path: ' + name)
+  assert.ok(statSync(asset).size > 0)
+}
 
 process.env.RONDA_FIREBASE_ENABLED = '0'
 process.env.RONDA_GUEST_SECRET = randomBytes(32).toString('hex')

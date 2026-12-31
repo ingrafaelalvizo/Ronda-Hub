@@ -9,7 +9,7 @@
     "api/ronda.mjs": {
       "maxDuration": 300,
       "excludeFiles": "dist/**",
-      "includeFiles": "node_modules/@electric-sql/pglite/dist/*.{data,wasm}"
+      "includeFiles": ".ronda-server/*.{data,wasm}"
     }
   },
   "rewrites": [
