@@ -34,6 +34,7 @@ import {
   power,
   recipes,
   store,
+  rules,
   upgradeCost,
   upgrades,
   weapons,
@@ -739,12 +740,32 @@ export function StorePanel({ v, g, id, send }: P) {
     crystal: 'For the weapon bench',
   }
   return (
-    <Modal title="Supplies" close={() => g.resume()}>
+    <Modal title="Supplies & recovery" close={() => g.resume()}>
       <p className="gk-stock">
         <Coins size={16} /> {v.credits} credits <HeartPulse size={16} /> Bag {me.bag.length} of{' '}
         {heroes[me.hero].slots}
       </p>
+      {v.rescueDebt > 0 && <p>{v.rescueDebt} credits owed on next salvage sale</p>}
       <div className="gk-recipes">
+        {v.crew
+          .filter((c) => c.lock === Lock.dead)
+          .map((c) => {
+            const price = c.recovery === 'aboard' ? 0 : rules.cloneFee
+            return (
+              <article key={c.id}>
+                <h4>{c.name}</h4>
+                <p>{price ? 'Lost on a mission' : 'Body recovered'}</p>
+                <Btn
+                  size="small"
+                  sound="cash"
+                  disabled={v.credits < price}
+                  onClick={() => send({ type: 'revive', id: c.id })}
+                >
+                  Revive · {price || 'Free'}
+                </Btn>
+              </article>
+            )
+          })}
         {store.map((q) => (
           <article key={q.id}>
             <h4>{q.name}</h4>

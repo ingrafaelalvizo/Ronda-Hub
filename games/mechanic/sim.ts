@@ -80,7 +80,8 @@ export type View = Omit<State, 'crew'> & {
   spec: State['spec']
   read: boolean
   scan: string[] // hidden faults, only for the goggles
-  diagnostics?: string[] // unrounded inspection results from the connected computer
+  diagnostics?: string[]
+  pins?: import('./inspect').Pin[]
   hint?: Task
   notes: Note[]
   done: Done[]
@@ -179,6 +180,7 @@ export function broughtIn(
     },
     jobs: list,
     paintwork: '',
+    mods: { motor: '', spill: '', wing: false, neon: false, exhaust: false, last: -2 },
     lift: 0,
     u: -1.9,
     hook: 2.3,
@@ -276,6 +278,7 @@ export class Sim {
   private notes: Note[] = []
   private count = 0
   private order: string[] = []
+  private locating = new Set<string>()
   private acks: Record<string, number> = {}
   private last: Record<string, Record<string, number>> = {}
   private moved: Record<string, number> = {}
@@ -343,6 +346,7 @@ export class Sim {
     this.order = this.order.filter((q) => q !== id)
     delete this.s.crew[id]
     delete this.acks[id]
+    this.locating.delete(id)
     delete this.last[id]
     delete this.hints[id]
     // Fewer hands get the matching share of extra time.
@@ -409,6 +413,12 @@ export class Sim {
       c = s.crew[id]
     if (!c) return
     if (d.type === 'p') return this.pose(c, d.p)
+    if (d.type === 'locate' && s.phase === 'work') {
+      if (d.on === true) this.locating.add(id)
+      else this.locating.delete(id)
+      return
+    }
+    if (d.type === 'custom' && d.n === s.n && s.phase === 'work') return this.customize(c, d.key)
     if (d.type === 'ready') {
       if (s.phase === 'drive' || s.phase === 'report' || s.phase === 'intro') c.ready = true
       return
@@ -441,6 +451,43 @@ export class Sim {
     const why = act(s, id, op, (k, at, note) => this.fx(k, at, note, id))
     if (why) this.emit({ type: 'no', why, op: op[0] }, id)
     if (s.key >= 1) this.drive()
+  }
+  private customize(c: Crew, key: unknown) {
+    const s = this.s,
+      m = s.mods,
+      e = mounted(s)
+    if (s.t - m.last < 0.24) return
+    const at = slotPos(s, 'engine')
+    let message = '',
+      fx = 'fit'
+    if (key === 'motor') {
+      if (!e) return this.emit({ type: 'no', why: 'Mount an engine first' }, c.id)
+      m.motor = m.motor === e ? '' : e
+      message = m.motor ? 'fitted a sport motor · Faster on a clean drive' : 'restored the stock motor'
+      fx = m.motor ? 'rev' : 'fit'
+    } else if (key === 'wing' || key === 'exhaust' || key === 'neon') {
+      m[key] = !m[key]
+      message =
+        (m[key] ? 'fitted ' : 'removed ') +
+        { wing: 'the rear wing', neon: 'underglow', exhaust: 'flame pipes' }[key]
+    } else if (key === 'oil' || key === 'cool') {
+      if (key === 'oil' && !e) return
+      if (m.spill) return
+      m.spill = key
+      message =
+        'poured gas into the ' + (key === 'oil' ? 'oil filler' : 'radiator') + ' · Flush before driving!'
+      fx = 'kaboom'
+    } else if (key === 'flush' && m.spill) {
+      m.spill = ''
+      message = 'flushed the fuel spill'
+      fx = 'wash'
+    } else if (key === 'rev' && e) {
+      fx = m.spill ? 'kaboom' : 'rev'
+      if (s.t - m.last < 1.1) return
+    } else return
+    m.last = s.t
+    if (message) this.note(c.name + ' ' + message, m.spill ? 'bad' : 'info')
+    this.fx(fx, at, m.motor ? 'sport' : 'stock')
   }
   private near = (c: Crew, p: V3) => Math.hypot(p[0] - c.x, p[2] - c.z) < reach + 0.35
   private check(c: Crew, o: unknown[]): Op | undefined {
@@ -788,6 +835,8 @@ export class Sim {
         )
           scan.push('b:' + b)
       }
+    const pins: View['pins'] = this.locating.has(id) && s.phase === 'work' ? [] : undefined
+    const inspection = pins || s.leads.scanner.at === 'port' ? verdict(s, pins) : undefined
     return {
       ...s,
       left: r3(s.left),
@@ -798,7 +847,8 @@ export class Sim {
       camTo: read ? s.camTo : 99,
       read,
       scan,
-      diagnostics: s.leads.scanner.at === 'port' ? verdict(s).faults.map((fault) => fault.text) : undefined,
+      pins,
+      diagnostics: s.leads.scanner.at === 'port' ? inspection!.faults.map((fault) => fault.text) : undefined,
       hint: this.hints[id],
       notes: this.notes,
       done: this.done,

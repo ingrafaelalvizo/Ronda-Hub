@@ -780,8 +780,11 @@ const galaxykeepers: GoalReader = ({ state, id, options }) => {
     if (!s || !me) return 'Pick a role and fly to a world with loot'
     if (s.over) return 'See how the expedition went'
     if (s.phase === 'choose') return me.picked ? 'Waiting for the crew' : 'Pick a lab role or hero and join the crew'
-    if (me.lock === 4) return 'A clone waits when the ship leaves'
-    if (me.lock === 3) return 'Hold on until a crewmate revives you'
+    if (me.lock === 4) return me.recovery==='field'?'Recover the body for free station revival':'Spectate · Revival at Halo Bazaar ' + (me.recovery==='aboard'?'is free':'costs '+rules.cloneFee+' credits')
+    if (me.lock === 3) return 'A crewmate can stabilize you before you bleed out'
+    if (me.dragging) return 'Bring the body aboard for free revival · G to release'
+    if (s.phase==='ground'&&at?.kind==='market'&&s.crew.some(c=>c.lock===4))return 'Revive fallen crew at Supplies'
+    if (s.phase==='ground'&&me.battery===0&&!inShip(me))return 'Return to the ship to recharge your flashlight'
     if (s.phase === 'space') {
       if (s.cycles <= 0) return 'Sell your cargo at Halo Bazaar'
       return s.ship.auto || s.ship.pilot ? 'Fly to ' + dest?.name : s.captain === id ? 'Press M to choose a world' : 'The captain picks a world'
@@ -818,14 +821,14 @@ const galaxykeepers: GoalReader = ({ state, id, options }) => {
       ['C / Space', 'Crouch or jump'],
       ['Left mouse', 'Attack'],
       ['R', 'Holster to recharge or draw. Buy gear at the ship’s bench'],
-      ['Q / Right mouse', 'Crew skill'],
+      ['Q', 'Crew skill. Right mouse also works for heroes other than Quiller.'],
       ['Z', 'Scan nearby loot and its value on the ground'],
       ['J / U', 'Emotes or shipboard locker'],
       ['Space + direction', 'Boost while jumping as Quiller'],
-      ['E', 'Use the door, depart at the cockpit, pick up or hold to revive'],
+      ['E', 'Interact, stabilize or drag a body. Revive at Halo Bazaar Supplies.'],
       ['B', 'Paint and turrets in space. Change ship at Halo Bazaar'],
       ['G / 1–6', 'Drop or select an item'],
-      ['F', 'Flashlight'],
+      ['F', 'Flashlight · Recharge aboard the ship. Flash three times to repel Gloam.'],
       ['T', 'Ping for the crew'],
       ['M', 'Star map, or comms map for Rocky'],
       ['X', 'Autopilot'],

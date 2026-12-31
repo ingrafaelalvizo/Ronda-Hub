@@ -1,6 +1,8 @@
 // The hospital. Owns patients, money, reputation, procedures, nurses and events.
 import { clamp, rng } from '../common/net'
 import type { GameOptions, Score } from '../../packages/game-sdk'
+import { Rounds } from './rounds'
+import { badge, type Chart } from './shift'
 import {
   backup,
   careLabel,
@@ -112,6 +114,7 @@ export type Patient = {
   goal?: P
   home: string
   cheered?: boolean
+  chart?: Chart
 }
 type Carry = { kind: 'med'; med: number; dose: number } | { kind: 'box' }
 type Stats = {
@@ -128,7 +131,8 @@ type Stats = {
   help: number
   perfect: number
 }
-type Crew = {
+export type Crew = {
+  duty: ReturnType<typeof badge>
   id: string
   name: string
   i: number
@@ -203,7 +207,7 @@ export const suits: Record<Need, SiteKind[]> = {
   rest: ['ward'],
   cpr: ['exam', 'resus', 'ward', 'theatre', 'xray'],
 }
-type Prompt = {
+export type Prompt = {
   k: 'E' | 'Q' | 'B'
   text: string
   sub?: string
@@ -231,6 +235,17 @@ const blank = (): Stats => ({
 const near = (a: P, b: P) => Math.hypot(a.x - b.x, a.z - b.z)
 export const kitMax = 6
 export class Sim {
+  rounds?: Rounds
+  staffShift() {
+    this.rounds = new Rounds(this)
+    this.ups.add('theatre')
+  }
+  fxBoard(c: Crew) {
+    this.fx({ type: 'pop', kind: 'whiteboard', x: c.body.x, z: c.body.z }, c.id)
+  }
+  upgradeBoard(c: Crew) {
+    this.fx({ type: 'pop', kind: 'board', x: c.body.x, z: c.body.z }, c.id)
+  }
   time = 0
   phase: 'prep' | 'open' | 'closing' | 'over' = 'prep'
   phaseT = 0
@@ -310,7 +325,7 @@ export class Sim {
   note(text: string, tone: Note['tone'] = 'info') {
     this.notes = [...this.notes.slice(-5), { n: ++this.noteSerial, text, tone }]
   }
-  private pop(kind: string, at: P, text?: string, who?: string) {
+  pop(kind: string, at: P, text?: string, who?: string) {
     this.fx({ type: 'pop', kind, x: +at.x.toFixed(2), z: +at.z.toFixed(2), text, who })
   }
   // ---- Crew ----
@@ -319,13 +334,14 @@ export class Sim {
     const old = this.past.get(id)
     this.past.delete(id)
     const i = old?.i ?? this.joined++
-    const b = body(spots.spawn.x + ((i % 3) - 1) * 0.8, spots.spawn.z + Math.floor(i / 3) * 0.8)
+    const b = body(spots.spawn.x + (((i % 8) % 3) - 1) * 0.8, spots.spawn.z + Math.floor((i % 8) / 3) * 0.65)
     b.yaw = Math.PI
     this.crew.set(id, {
       id,
       name,
       i,
       body: b,
+      duty: badge(),
       ack: 0,
       steps: [],
       hands: [],
@@ -348,11 +364,13 @@ export class Sim {
   leave(id: string) {
     const c = this.crew.get(id)
     if (!c) return
+    this.rounds?.release(c)
     this.quit(c)
     this.drop(c)
     this.crew.delete(id)
     this.past.set(id, c)
     this.aim()
+    this.rounds?.balance()
   }
   // The goal follows the crew size and the time that is left.
   private aim() {
@@ -364,7 +382,7 @@ export class Sim {
   private gap() {
     return [84, 66, 54][this.level] / this.capacity
   }
-  private drop(c: Crew) {
+  drop(c: Crew) {
     if (c.item) {
       release(c.item, c.body, c.look)
       c.item = undefined
@@ -388,6 +406,7 @@ export class Sim {
   action(id: string, a: { type: string; key: string; id: string; n: number; x?: number; z?: number }) {
     const c = this.crew.get(id)
     if (!c) return
+    if (this.rounds && this.rounds.action(c, a)) return
     if (a.type === 'walk') {
       const v = unpackStep(a.key)
       if (v && v.seq > c.ack && c.steps.length < 30) c.steps.push(v)
@@ -475,7 +494,7 @@ export class Sim {
     this.note(c.name + ' bought ' + u.name.toLowerCase(), 'good')
     this.pop('buy', c.body, u.name)
   }
-  private quit(c: Crew) {
+  quit(c: Crew) {
     const run = this.runs.get(c.op)
     c.op = ''
     c.hands = []
@@ -535,7 +554,7 @@ export class Sim {
     }
     return best
   }
-  private settle(p: Patient, s: Site, by?: Crew) {
+  settle(p: Patient, s: Site, by?: Crew) {
     p.stage = 'site'
     p.site = s.id
     p.lead = p.push = ''
@@ -578,6 +597,7 @@ export class Sim {
   }
   // ---- Prompts ----
   prompts(c: Crew): Prompt[] {
+    if (this.rounds) return this.rounds.prompts(c)
     const list: (Prompt & { d: number })[] = [],
       me = c.body
     const add = (
@@ -846,7 +866,7 @@ export class Sim {
         })
     }
   }
-  private tell(c: Crew, text: string) {
+  tell(c: Crew, text: string) {
     this.fx({ type: 'pop', kind: 'tell', x: c.body.x, z: c.body.z, text }, c.id)
   }
   private lead(c: Crew, p: Patient) {
@@ -876,7 +896,7 @@ export class Sim {
     }
   }
   // ---- Procedures ----
-  private begin(c: Crew, key: string, kind: Kind, at: P, p?: Patient) {
+  begin(c: Crew, key: string, kind: Kind, at: P, p?: Patient) {
     if (this.runs.has(key) || c.op) return
     const s = siteOf(p?.site ?? '')
     let op = p?.saved && p.saved.kind === kind ? p.saved : undefined
@@ -898,7 +918,7 @@ export class Sim {
             : '',
       )
       const zone = s && zoneOf[s.kind]
-      if (zone && !['exam', 'cpr', 'rx'].includes(kind)) this.kits[zone]--
+      if (!this.rounds && zone && !['exam', 'cpr', 'rx'].includes(kind)) this.kits[zone]--
     }
     op.lamp = this.ups.has('lamp') ? 1 : 0
     op.fast = (kind === 'xray' && this.ups.has('xray')) || (kind === 'cpr' && this.ups.has('defib')) ? 1 : 0
@@ -1115,6 +1135,10 @@ export class Sim {
     this.finishRun(run)
     if (!c) return
     c.stats.slips += op.slips
+    if (this.rounds && p) {
+      this.rounds.complete(c, p, op.kind, q)
+      return
+    }
     if (p && op.kind !== (p.arrest ? 'cpr' : p.need[0])) {
       // The patient still needs the original treatment. Never award a save,
       // discharge, or assistant points for completing the wrong procedure.
@@ -1192,11 +1216,11 @@ export class Sim {
   private rate(n: number) {
     this.rep = clamp(this.rep + n, 0, 100)
   }
-  private speak(p: Patient, text: string) {
+  speak(p: Patient, text: string) {
     p.say = text
     p.sayT = 4
   }
-  private discharge(p: Patient, c?: Crew) {
+  discharge(p: Patient, c?: Crew) {
     const early = !p.well && p.heal < 1
     if (early && this.r() > p.heal) {
       p.hp -= 25
@@ -1218,6 +1242,9 @@ export class Sim {
     p.ride = 0
     p.well = true
     p.need = []
+    this.reward(p, c)
+  }
+  reward(p: Patient, c?: Crew) {
     const q = p.score.length ? p.score.reduce((a, b) => a + b, 0) / p.score.length : 0.8
     const pay = Math.round(cond(p.ill).pay * (0.55 + 0.45 * q) * (0.85 + p.mood / 400) * (p.vip ? 2 : 1))
     this.money += pay
@@ -1342,7 +1369,7 @@ export class Sim {
     p.sayT = Math.max(0, p.sayT - dt)
     if (!p.sayT) p.say = ''
     const run = this.runs.get(p.id)
-    if (this.phase !== 'over' && !p.well && p.stage !== 'roll') {
+    if (!this.rounds && this.phase !== 'over' && !p.well && p.stage !== 'roll') {
       if (p.arrest > 0) {
         const helped =
           run || this.nurses.some((n) => n.task?.kind === 'cpr' && n.task.id === p.id && n.task.t > 0)
@@ -1366,6 +1393,7 @@ export class Sim {
       }
     }
     if (
+      !this.rounds &&
       p.mood <= 0 &&
       !p.well &&
       !p.arrest &&
@@ -1815,6 +1843,12 @@ export class Sim {
     const busy = new Set(this.nurses.filter((m) => m !== n && m.task).map((m) => m.task!.id))
     const free = (id: string) => !busy.has(id)
     const nearest = (list: Patient[]) => list.sort((a, b) => near(n, a) - near(n, b))[0]
+    if (this.rounds) {
+      for (const run of this.runs.values())
+        if (major.includes(run.op.kind) && !run.nurse && free(run.key))
+          return { kind: 'assist', id: run.key, t: 0 }
+      return
+    }
     const down = this.patients.find((p) => p.arrest && !p.lead && !this.runs.has(p.id) && free(p.id))
     if (down) return { kind: 'cpr', id: down.id, t: 0 }
     if (this.dark > 22 && free('gen') && !this.runs.has('gen')) return { kind: 'gen', id: 'gen', t: 0 }
@@ -1856,7 +1890,7 @@ export class Sim {
     if (this.phase === 'over') return
     for (const obj of this.items) if (fly(obj, dt)) this.pop('bounce', obj)
     if (this.phase === 'prep') {
-      if (this.phaseT > 25) {
+      if (!this.rounds && this.phaseT > 25) {
         this.phase = 'open'
         this.phaseT = 0
         this.note('Doors are open', 'good')
@@ -1870,7 +1904,8 @@ export class Sim {
       }
     }
     if (this.broken) this.broken.t += dt
-    if (this.phase !== 'prep') this.direct(dt)
+    if (this.rounds) this.rounds.tick(dt)
+    else if (this.phase !== 'prep') this.direct(dt)
     for (const p of [...this.patients]) this.stepPatient(p, dt)
     for (const n of this.nurses) this.stepNurse(n, dt)
     this.part(dt)
@@ -1923,7 +1958,10 @@ export class Sim {
     c.coffee = Math.max(0, c.coffee - dt)
     c.tea = Math.max(0, c.tea - dt)
     c.sneeze = Math.max(0, c.sneeze - dt)
-    c.body.pace = (this.ups.has('shoes') ? 1.15 : 1) * (c.coffee ? 1.18 : 1)
+    c.body.pace =
+      (this.ups.has('shoes') ? 1.15 : 1) *
+      (c.coffee ? 1.18 : 1) *
+      (c.duty.effect === 9 ? 1.65 : c.duty.effect === 8 ? 0.74 : 1)
     const led = this.patient(c.lead) ?? this.patient(c.push)
     c.body.load = led
       ? led.ride === 2
@@ -2010,7 +2048,7 @@ export class Sim {
     advance(op, sample, 1 / 60)
     if (op.slips > before) {
       this.pop('slip', p ?? c.body, op.why, c.id)
-      if (p && !p.arrest) {
+      if (!this.rounds && p && !p.arrest) {
         p.hp -= [2.5, 4, 5.5][this.level] * (op.kind === 'exam' ? 0.3 : 1)
         p.mood = Math.max(0, p.mood - 4)
         if (p.hp <= 0) return this.collapse(p)
@@ -2029,12 +2067,11 @@ export class Sim {
   private grade() {
     const q = this.qualities.length ? this.qualities.reduce((a, b) => a + b, 0) / this.qualities.length : 0
     // Reaching the goal is worth four stars. The fifth needs a third more patients and careful work.
-    const done = this.cured / this.target,
+    const done = (this.cured + (this.rounds?.repairs ?? 0)) / this.target,
       s = 0.5 * Math.min(1, done) + 0.25 * q + 0.25 * (this.rep / 100)
     return {
       q,
-      stars:
-        this.cured === 0 ? 0 : s > 0.88 && done >= 1.3 ? 5 : s > 0.74 ? 4 : s > 0.58 ? 3 : s > 0.4 ? 2 : 1,
+      stars: !done ? 0 : s > 0.88 && done >= 1.3 ? 5 : s > 0.74 ? 4 : s > 0.58 ? 3 : s > 0.4 ? 2 : 1,
     }
   }
   private summary() {
@@ -2097,6 +2134,7 @@ export class Sim {
   }
   finish() {
     if (this.phase === 'over') return
+    if (this.rounds) for (const c of this.crew.values()) this.rounds.release(c)
     for (const run of [...this.runs.values()]) this.finishRun(run)
     for (const c of this.crew.values()) this.drop(c)
     this.phase = 'over'
@@ -2123,6 +2161,7 @@ export class Sim {
         ? closestItem(this.items, c.body, c.look)
         : undefined
     return {
+      shift: this.rounds?.view(),
       t: f(this.time),
       phase: this.phase,
       left:
@@ -2159,6 +2198,7 @@ export class Sim {
         used: f(used),
       })),
       crew: [...this.crew.values()].map((q) => ({
+        duty: { ...q.duty },
         id: q.id,
         name: q.name,
         i: q.i,
@@ -2195,6 +2235,7 @@ export class Sim {
         ride: this.patient(n.lead)?.ride ?? 0,
       })),
       patients: this.patients.map((p) => ({
+        chart: p.chart && (!p.known ? { ...p.chart, request: 'exam', drug: -1 } : { ...p.chart }),
         id: p.id,
         name: p.name,
         look: p.look,
@@ -2212,8 +2253,14 @@ export class Sim {
         site: p.site,
         hp: Math.round(p.hp),
         mood: Math.round(p.mood),
-        need: p.need[0] ?? '',
-        plan: p.known || p.arrest ? carePlan(p.known, p.need, p.arrest) : [],
+        need: p.chart && !p.known ? 'exam' : (p.need[0] ?? ''),
+        plan: p.chart
+          ? p.known
+            ? [...p.need]
+            : []
+          : p.known || p.arrest
+            ? carePlan(p.known, p.need, p.arrest)
+            : [],
         check: p.check,
         known: p.known,
         // Visible symptoms only. The illness itself stays on the server until somebody finds it.

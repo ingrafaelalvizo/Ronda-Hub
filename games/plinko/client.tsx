@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { ChevronsDown, Star, Trophy, ArrowDownLeft, ArrowDown, ArrowDownRight } from 'lucide-react'
 import type { GameProps } from '../../packages/game-sdk'
-import { Bank, Rack, Timer, useTable } from '../casino/table'
-import { money } from '../blackjack/rules'
-import { type Match, done, factor, prize } from './rules'
+import { Bank, Rack, useTable } from '../casino/table'
+import { money, starting } from '../blackjack/rules'
+import { type Match, factor, prize } from './rules'
 import Board from './Board'
 import './plinko.css'
 export default function Plinko(props: GameProps) {
@@ -16,15 +16,13 @@ export default function Plinko(props: GameProps) {
     [wild, risk] = useState(false)
   const stake = selected <= me.bank ? selected : 10
   const payoutMode = me.active[0]?.wild ?? wild
-  const remaining = s.limit - me.sent
-  const can = Math.min(remaining, Math.floor(me.bank / stake), 10 - me.active.length)
+  const can = Math.min(Math.floor(me.bank / stake), 10 - me.active.length)
   const n = burst <= can ? burst : 1
   const choose = (l: number) => {
     sound.play('click')
     aim(l)
   }
   const order = s.players.filter((q) => !q.away).sort((a, b) => b.bank - a.bank)
-  const finished = s.over || done(s, me)
   return (
     <div className="cs-game pl-room" {...attrs}>
       <div className="pl-main">
@@ -36,12 +34,14 @@ export default function Plinko(props: GameProps) {
           </div>
           <div className="pl-info">
             <strong>
-              {remaining} <small>balls left</small>
+              {me.sent} <small>{me.sent === 1 ? 'ball' : 'balls'} dropped</small>
             </strong>
             <div className="pl-meter">
-              <i style={{ width: (remaining / s.limit) * 100 + '%' }} />
+              <i style={{ width: me.active.length * 10 + '%' }} />
             </div>
-            <Timer now={props.now} until={s.until} />
+            <small role="status">
+              {me.refilled ? money(starting) + ' refill' : me.active.length + ' / 10 in play'}
+            </small>
           </div>
           <div>
             <span>Launch lane</span>
@@ -130,7 +130,6 @@ export default function Plinko(props: GameProps) {
             set(amount)
           }}
           bank={me.bank}
-          disabled={finished}
         />
         <div className="pl-count">
           <small>Balls per drop</small>
@@ -139,7 +138,7 @@ export default function Plinko(props: GameProps) {
               <button
                 key={i}
                 aria-pressed={n === i}
-                disabled={i > can || finished}
+                disabled={i > can}
                 onClick={() => {
                   count(i)
                   sound.play('click')
@@ -150,23 +149,17 @@ export default function Plinko(props: GameProps) {
             ))}
           </div>
         </div>
-        {s.over ? (
-          <button className="cs-btn gold" disabled={me.ready} onClick={() => props.send({ type: 'next' })}>
-            {me.ready ? 'Waiting' : 'Final scores'}
-          </button>
-        ) : (
-          <button
-            className="cs-btn gold"
-            disabled={can < 1}
-            onClick={() => {
-              sound.play('go')
-              props.send({ type: 'drop', lane, stake, wild: payoutMode, count: n, sent: me.sent })
-            }}
-          >
-            <ChevronsDown />
-            {finished ? 'Waiting' : can < 1 ? 'In play' : 'Drop ' + n + ' · ' + money(n * stake)}
-          </button>
-        )}
+        <button
+          className="cs-btn gold"
+          disabled={can < 1}
+          onClick={() => {
+            sound.play('go')
+            props.send({ type: 'drop', lane, stake, wild: payoutMode, count: n, sent: me.sent })
+          }}
+        >
+          <ChevronsDown />
+          {can < 1 ? 'In play' : 'Drop ' + n + ' · ' + money(n * stake)}
+        </button>
       </div>
     </div>
   )

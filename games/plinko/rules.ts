@@ -16,6 +16,5 @@ export type Drop = {
 }
 export const factor = (b: Drop) => multipliers(b.wild)[b.slot]
 export const prize = (b: Drop) => Math.round(b.stake * factor(b))
-export type Player = Stack & { sent: number; active: Drop[]; recent: Drop[]; best: number; ready: boolean }
-export type Match = { players: Player[]; limit: number; until: number; over: boolean }
-export const done = (s: Match, p: Player) => !p.active.length && (p.sent >= s.limit || p.bank < 10)
+export type Player = Stack & { sent: number; active: Drop[]; recent: Drop[]; best: number; refilled: boolean }
+export type Match = { players: Player[] }

@@ -101,6 +101,14 @@ export type State = {
   }
   jobs: JobId[]
   paintwork: string
+  mods: {
+    motor: '' | 'a' | 'b'
+    spill: '' | 'oil' | 'cool'
+    wing: boolean
+    neon: boolean
+    exhaust: boolean
+    last: number
+  }
   lift: number
   u: number // hoist position along the rail
   hook: number // hook height

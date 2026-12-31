@@ -1,4 +1,4 @@
-// The night shift: the Gloam that stalks, the Skinwalker that wears a friend, the Lampmoth, the giants,
+// The night shift: the Gloam that watches, the Skinwalker that wears a friend, the Lampmoth, the giants,
 // and the dread that decides when a scare is due. All of it reads real game state.
 import { giant, heroIds, heroes, mobIds, mobs, place } from './data'
 import { frontOf, inShip, isInside, roomAt, roomPoint, type V } from './ground'
@@ -27,14 +27,6 @@ const facing = (q: Mate, p: V) => {
     z = p.z - e.z
   return (x * v.x + y * v.y + z * v.z) / (Math.hypot(x, y, z) || 1)
 }
-// Does anybody's flashlight reach this point?
-export function litBy(s: Sim, p: V): Mate | undefined {
-  return s.crew.find((q) => {
-    if (!q.light || q.body.lock !== Lock.free || isInside(q.body.x) !== isInside(p.x)) return false
-    const d = flat(q.body, p)
-    return d < 19 && facing(q, p) > (d < 3 ? 0.7 : 0.89) && s.level.ground.sees(eyes(q), p)
-  })
-}
 export const alone = (s: Sim, q: Mate, r = 11) =>
   !s.crew.some(
     (o) =>
@@ -44,144 +36,122 @@ export const alone = (s: Sim, q: Mate, r = 11) =>
       flat(o.body, q.body) < r,
   )
 
-// ---- Gloam ---- Keeps out of sight behind its victim, comes closer as its nerve grows, breaks under light.
-export function shade(s: Sim, m: Beast, dt: number, k: Kit) {
-  const chest = { x: m.x, y: m.y + 1.7, z: m.z }
-  m.wait = Math.max(0, (m.wait ?? 0) - dt)
-  let q = s.mate(m.target)
-  if (!q || !k.prey(q) || (m.state === 'lurk' && (m.pick = (m.pick ?? 0) - dt) < 0)) {
-    m.pick = 9
-    const fear = (c: Mate) => c.dread + (alone(s, c) ? 0.6 : 0) + (c === q ? 0.2 : 0)
-    q = s.crew.filter(k.prey).sort((a, b) => fear(b) - fear(a))[0]
-    m.target = q?.id ?? ''
+// The Gloam waits in a sightline, then disappears without a sound. Bullets pass through it.
+const gazeHeight = 2.3
+function deepestLanding(s: Sim, q: Mate) {
+  const { rooms, ground, gates } = s.level
+  const lowest = Math.max(...rooms.map((r) => r.level))
+  const options = rooms
+    .filter((r) => r.level === lowest && r.type !== 'stairs')
+    .sort((a, b) => flat(b, q.body) - flat(a, q.body))
+  let fallback: V | undefined
+  for (const room of options) {
+    const p = roomPoint(s.level, rooms.indexOf(room), s.random)
+    if (ground.hit(p.x, p.y, p.z, heroes[q.body.hero].radius, heightOf(q.body), 0.05)) continue
+    fallback ??= p
+    if (s.mobs.some((m) => m.hp > 0 && flat(m, p) < 3) || s.crew.some((c) => flat(c.body, p) < 2)) continue
+    if (!gates.length || Number.isFinite(s.nav.distance(p, gates[0].in, s.time))) return p
   }
-  const torch = litBy(s, chest),
-    room = roomAt(s.level, m.x, m.z)
-  if (!q) {
-    m.bold = Math.max(0.1, m.bold - dt * 0.02)
-    if (m.state !== 'lurk') set(m, 'lurk')
-    return k.go(0)
-  }
-  const d = flat(q.body, m)
-  if (m.state === 'flee') {
-    k.go(9.5)
-    if (m.t > 4 || (m.goal && flat(m, m.goal) < 1.3)) set(m, 'lurk')
-    return
-  }
-  if (torch && m.state !== 'wind' && m.state !== 'rush') {
-    m.burn += dt
-    if (m.burn > 0.35) {
-      s.event('hiss', chest, { id: torch.id })
-      if (flat(torch.body, m) < 7) scare(s, torch, m)
-      m.bold = Math.max(0, m.bold - 0.22)
-      return retreat(s, m, q)
-    }
-  } else if (!torch) m.burn = Math.max(0, m.burn - dt * 0.8)
-  if (m.state === 'wind') {
-    // The shriek. Light during it still works.
-    k.go(0)
-    k.turn(q.body.x, q.body.z, 12)
-    if (torch && (m.burn += dt) > 0.6) {
-      m.bold = 0.35
-      s.event('hiss', chest, { id: torch.id })
-      return retreat(s, m, q)
-    }
-    if (m.t > mobs.shade.wind) set(m, 'rush')
-    return
-  }
-  if (m.state === 'rush') {
-    if (torch) m.burn += dt
-    k.go(torch ? 3.4 : 8.6, d < 5 ? q.body : undefined)
-    if (d < mobs.shade.range && Math.abs(q.body.y - m.y) < 2) {
-      k.strike(2.6, 9)
-      scare(s, q, m, true)
-      m.bold = 0.1
-      return retreat(s, m, q)
-    }
-    if (m.burn > 1 || m.t > 5) {
-      m.bold = 0.3
-      s.event('hiss', chest)
-      return retreat(s, m, q)
-    }
-    return
-  }
-  if (m.state !== 'lurk') set(m, 'lurk')
-  // Nerve grows fastest in the dark with a lonely victim, and shrinks in lit rooms.
-  const lonely = alone(s, q),
-    dark = s.glow(roomAt(s.level, q.body.x, q.body.z)) < 0.4
-  m.bold = Math.max(
-    0,
-    Math.min(1, m.bold + dt * s.danger * ((lonely ? 0.022 : 0.009) + (dark ? 0.008 : -0.012))),
-  )
-  // It puts out lamps on the way.
-  if (
-    room > 0 &&
-    m.bold > 0.3 &&
-    !m.wait &&
-    s.glow(room) > 0.4 &&
-    s.power &&
-    flat(m, s.level.rooms[room]) < 6
-  ) {
-    m.wait = 17
-    s.darken(room)
-  }
-  const watched = facing(q, chest) > 0.62 && s.level.ground.sees(eyes(q), chest)
-  if (m.bold >= 1 && d < 15 && !watched) {
-    set(m, 'wind')
-    m.burn = 0
-    m.goal = { x: q.body.x, y: q.body.y, z: q.body.z }
-    return s.event('shriek', chest, { id: q.id })
-  }
-  // Caught at the edge of view it stands perfectly still.
-  if (watched && d < 24) {
-    k.go(0)
-    k.turn(q.body.x, q.body.z, 5)
-    return
-  }
-  const want = 15 - m.bold * 10
-  if (!m.goal || m.t > 1.1) {
-    m.t = 0
-    let best: V | undefined,
-      score = -Infinity
-    for (let i = 0; i < 9; i++) {
-      const a = q.body.yaw + (s.random() - 0.5) * 3.4, // behind the victim
-        r = want * (0.8 + s.random() * 0.4),
-        p = { x: q.body.x + Math.sin(a) * r, y: 0, z: q.body.z + Math.cos(a) * r },
-        n = roomAt(s.level, p.x, p.z)
-      p.y = s.level.ground.elevation(p.x, p.z)
-      if (n < 0 || s.level.ground.hit(p.x, p.y, p.z, 0.45, 2)) continue
-      const far = s.nav.distance(p, q.body, s.time)
-      if (far > want * 2.6) continue
-      const v = (s.glow(n) < 0.4 ? 3 : 0) - Math.abs(far - want) * 0.25 - flat(p, m) * 0.12
-      if (v > score) {
-        score = v
-        best = p
-      }
-    }
-    m.goal = best ?? (d > want + 3 ? { x: q.body.x, y: q.body.y, z: q.body.z } : undefined)
-  }
-  if (d < want - 2.5 && !best2(m, q, want)) return k.go(0)
-  if (m.goal && flat(m, m.goal) > 0.9) k.go(mobs.shade.speed * (d > 18 ? 1.7 : 0.8 + m.bold * 0.5))
-  else {
-    k.go(0)
-    k.turn(q.body.x, q.body.z, 3)
-  }
+  return fallback
 }
-const best2 = (m: Beast, q: Mate, want: number) => !!m.goal && flat(m.goal, q.body) > want - 3
-function retreat(s: Sim, m: Beast, q: Mate) {
-  // The darkest room within reach that is not where the victim stands.
-  const from = roomAt(s.level, q.body.x, q.body.z),
-    list = s.level.rooms
-      .map((r, n) => ({
-        n,
-        d: Math.hypot(r.x - q.body.x, r.z - q.body.z),
-        own: Math.hypot(r.x - m.x, r.z - m.z),
-      }))
-      .filter((r) => r.n && r.n !== from && r.d > 10 && r.d < 34)
-      .sort((a, b) => a.own + s.glow(a.n) * 9 - a.d * 0.4 - (b.own + s.glow(b.n) * 9 - b.d * 0.4))
-  m.goal = list[0] ? roomPoint(s.level, list[0].n, s.random) : { ...m.home }
-  m.burn = 0
-  set(m, 'flee')
+export function shade(s: Sim, m: Beast, dt: number) {
+  const g = s.level.ground
+  const eye = { x: m.x, y: m.y + gazeHeight, z: m.z }
+  const chest = { ...eye, y: m.y + 1.65 }
+  const present = (c: Mate) => c.body.lock === Lock.free && isInside(c.body.x)
+  const spec = mobs.shade
+  // Count switch-on edges, including another crewmate's beam. Neither leaving
+  // the torch on nor sweeping an already lit torch across it counts as a flash.
+  if (s.time - (m.lastFlash ?? -10) > 1.15) m.flashes = 0
+  for (const c of s.crew) {
+    if (
+      !present(c) ||
+      !c.light ||
+      c.battery <= 0 ||
+      c.flashedAt < s.time - dt - 0.00001 ||
+      c.flashedAt <= (m.lastFlash ?? -10) ||
+      flat(c.body, m) > 19
+    )
+      continue
+    if (![chest, eye].some((p) => facing(c, p) > 0.91 && g.sees(eyes(c), p))) continue
+    m.lastFlash = c.flashedAt
+    if (++m.flashes >= 3) {
+      m.hp = 0
+      return
+    }
+  }
+  if (m.state === 'lurk') {
+    const candidates = s.crew.filter((c) => present(c) && flat(c.body, m) < spec.sight)
+    // A narrow cone around the eyes. Looking at the torso or through a door is safe.
+    const gaze = candidates.find((c) => {
+      const d = flat(c.body, m)
+      return facing(c, eye) > Math.cos(Math.atan2(0.16, d) + 0.007) && g.sees(eyes(c), eye)
+    })
+    if (!gaze || gaze.id !== m.target) m.stare = 0
+    const q = gaze ?? candidates.find((c) => c.id === m.target) ?? candidates[0]
+    if (!q || m.t > spec.rest) {
+      m.hp = 0
+      return
+    }
+    m.target = q.id
+    m.yaw = Math.atan2(m.x - q.body.x, m.z - q.body.z)
+    m.stare = (m.stare ?? 0) + (gaze ? dt : 0)
+    m.bold = 0.44 + m.stare * 2
+    if (m.stare >= 0.18) set(m, 'wind')
+    return
+  }
+  const q = s.mate(m.target)
+  if (!q || !present(q)) {
+    m.hp = 0
+    return
+  }
+  const b = q.body
+  m.yaw = Math.atan2(m.x - b.x, m.z - b.z)
+  // The figure reaches for the person who met its eyes. Keep a brief
+  // rescue window even if the player was standing right next to it.
+  if (m.state === 'wind') {
+    if (m.t > spec.wind) set(m, 'rush')
+    return
+  }
+  const k = Math.min(1, dt / Math.max(dt, 0.38 - m.t))
+  m.x += (b.x - m.x) * k
+  m.z += (b.z - m.z) * k
+  m.y += (b.y - m.y) * k
+  if (flat(m, b) > spec.range && m.t < 0.38) return
+  const to = deepestLanding(s, q)
+  m.hp = 0
+  if (!to) return
+  Object.assign(b, to, { vx: 0, vy: 0, vz: 0, ground: true, dash: 0 })
+  q.hold = ''
+  q.held_t = 0
+  q.spent = true
+  s.event('banish', to, { id: q.id })
+  s.hurt(q, spec.damage, m, 'shade')
+}
+
+function apparition(s: Sim, c: Mate) {
+  const b = c.body
+  const { ground } = s.level
+  // Prefer a clear view near the edge of the player's vision. For narrow
+  // corridors try the other directions too. Never spawn on top of a player.
+  for (let i = 0; i < 32; i++) {
+    const a = b.yaw + (i % 2 ? -1 : 1) * (0.22 + s.random() * (i < 10 ? 0.5 : 2.9))
+    const d = 3.5 + s.random() * 7
+    const x = b.x - Math.sin(a) * d,
+      z = b.z - Math.cos(a) * d
+    const n = roomAt(s.level, x, z)
+    if (n < 0) continue
+    const y = ground.elevation(x, z)
+    if (Math.abs(y - b.y) > 1.6 || ground.hit(x, y, z, 0.45, 2.7)) continue
+    if (!ground.sees(eyes(c), { x, y: y + gazeHeight, z }) || s.crew.some((o) => flat(o.body, { x, z }) < 3))
+      continue
+    const m = s.addMob('shade', { x, y, z })
+    if (!m) return false
+    m.target = c.id
+    m.yaw = Math.atan2(x - b.x, z - b.z)
+    return true
+  }
+  return false
 }
 
 // ---- Skinwalker ---- Checks caches and walks with a crew member until it can ambush them.
@@ -326,7 +296,7 @@ export function moth(s: Sim, m: Beast, dt: number) {
     !inShip(c.body) &&
     Math.hypot(c.body.x, c.body.z - 6) > 9
   if (q && good(q)) m.seen = s.time
-  else if (s.time - m.seen > 1.4 || !q) {
+  else if (s.time - m.seen > 1.4 || !q || q.body.lock >= Lock.down || inShip(q.body) || isInside(q.body.x)) {
     q = s.crew
       .filter((c) => good(c) && flat(c.body, m) < mobs.moth.sight)
       .sort((a, b) => flat(a.body, m) - flat(b.body, m))[0]
@@ -365,7 +335,7 @@ export function moth(s: Sim, m: Beast, dt: number) {
     return
   }
   if (m.state === 'wind') {
-    if (!q) return set(m, 'idle')
+    if (!q || !good(q)) return set(m, 'idle')
     steer(q.body.x - m.vx, q.body.y + 7.5, q.body.z - m.vz, 2.5)
     m.yaw = Math.atan2(-(q.body.x - m.x), -(q.body.z - m.z))
     if (m.t > mobs.moth.wind) {
@@ -615,7 +585,7 @@ function grasp(s: Sim, m: Giant, dt: number) {
   m.gaze = { x: b.x, z: b.z }
   m.handY = b.y + 0.86
   if (m.elapsed < 2.65) return
-  // Leave the dropped tag and equipment where the hand closed, within reach of the crew.
+  // Leave the body and equipment where the hand closed, within reach of the crew.
   s.event('wound', b, { id: q.id })
   Object.assign(b, m.goal, { y: floor })
   q.held = 0
@@ -824,8 +794,7 @@ export function dread(s: Sim, c: Mate, dt: number) {
     for (const m of s.mobs) {
       if (isInside(m.x) !== inside) continue
       const d = flat(m, b)
-      if (m.kind === 'shade' && d < 16) want += 0.12 + m.bold * 0.3
-      else if (d < 11 && m.target === c.id && m.state !== 'pose') want += 0.12
+      if (m.kind !== 'shade' && d < 11 && m.target === c.id && m.state !== 'pose') want += 0.12
     }
     for (const m of s.giants) if (m.target === c.id) want += 0.4
   }
@@ -850,14 +819,11 @@ export function haunt(s: Sim, p: { tier: number }, dt: number) {
     s.visitT += dt * (1 + (floor - 1) * 0.22)
   }
   // The Gloam finds the crew after a while.
-  if (s.visitT > s.gloamAt && inside.length && count('shade') < (s.danger > 1.2 && p.tier > 1 ? 2 : 1)) {
-    s.gloamAt = s.visitT + 80
-    const from = inside.sort((a, b) => b.dread - a.dread)[0].body,
-      rooms = s.level.rooms
-        .map((q, n) => ({ n, d: Math.hypot(q.x - from.x, q.z - from.z) }))
-        .filter((q) => q.n && q.d > 20 && s.glow(q.n) < 0.5)
-    const q = rooms.sort((a, b) => a.d - b.d)[0]
-    if (q) s.addMob('shade', roomPoint(s.level, q.n, s.random))
+  if (s.visitT > s.gloamAt && inside.length && !count('shade')) {
+    const candidates = inside
+      .filter((c) => c.body.lock === Lock.free)
+      .sort((a, b) => Number(a.bot) - Number(b.bot) || b.dread - a.dread)
+    s.gloamAt = s.visitT + (candidates.some((c) => apparition(s, c)) ? 80 : 3)
   }
   // A Skinwalker needs somebody alone and a crewmate who is elsewhere.
   if (s.visitT > s.skinAt && !count('skinner')) {

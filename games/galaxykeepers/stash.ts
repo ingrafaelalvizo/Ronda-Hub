@@ -402,7 +402,7 @@ export class Stash {
   private lever?: T.Group
   private bulbs?: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>
   constructor(lv: Level) {
-    const mat = clayMaterial({ detail: 0.8 })
+    const mat = clayMaterial({ detail: 0.95, wear: 0.8 })
     this.list = lv.caches.map((cache, i) => {
       const d = designs[cache.kind],
         g = new T.Group(),

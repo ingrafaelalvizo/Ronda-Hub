@@ -27,7 +27,12 @@ test('friends can join every multiplayer lobby and return to live or fixed-roste
       if (game.limits(game.defaults)[0] <= 2) {
         hub.action(host.id, { type: 'start' })
         const id = mine().room!.matchId
+        if (game.capabilities.includes('casino')) {
+          expect(() => hub.action(host.id, { type: 'end' })).toThrow(/Leave the table/)
+          expect(mine().room?.phase).toBe('playing')
+        }
         hub.action(guest.id, { type: 'leave' })
+        if (game.capabilities.includes('casino')) expect(hub.snapshot(host.id).room?.matchId).toBe(id)
         if (hub.snapshot(host.id).room?.phase === 'playing') {
           expect(mine().friends[0].action, game.id).toBe(game.lateJoin ? 'join' : 'wait')
           hub.action(guest.id, { type: 'access', id: host.id })

@@ -19,8 +19,95 @@ import {
 } from './hud'
 import { Play } from './play'
 import type { View } from './sim'
+import { mounted } from './rules'
+import './freestyle.css'
 import './style.css'
 
+function Workbench({ g, v }: { g: Play; v: View }) {
+  const pins = v.pins,
+    index = g.pinIndex,
+    current = pins?.[index],
+    m = v.mods
+  const engine = mounted(g.m ?? v)
+  const set = (key: string) => g.w.send({ type: 'custom', key, n: v.n })
+  return (
+    <div className="cm-bench">
+      <div>
+        <button aria-pressed={!!pins} onClick={() => g.togglePins()}>
+          <kbd>L</kbd> Highlight issues
+        </button>
+        <button aria-expanded={g.freestyle} onClick={() => g.toggleMods()}>
+          <kbd>J</kbd> Freestyle
+        </button>
+      </div>
+      {pins && (
+        <button className="cm-readout" onClick={() => g.selectPin()}>
+          {current ? (
+            <>
+              <strong>
+                {index + 1} / {pins.length}
+              </strong>{' '}
+              {current.text}
+              {pins.length > 1 && <kbd>N ›</kbd>}
+            </>
+          ) : (
+            '✓ Inspection clear'
+          )}
+        </button>
+      )}
+      {g.freestyle && (
+        <section>
+          <header>
+            Custom shop{' '}
+            <button aria-label="Close freestyle" onClick={() => g.toggleMods()}>
+              ×
+            </button>
+          </header>
+          <div>
+            <button
+              disabled={!engine}
+              aria-pressed={!!engine && m.motor === engine}
+              onClick={() => set('motor')}
+            >
+              {engine && m.motor === engine ? 'Restore stock' : 'Sport motor'}
+            </button>
+            <button disabled={!engine} onClick={() => set('rev')}>
+              Rev engine
+            </button>
+            {(['wing', 'neon', 'exhaust'] as const).map((k, i) => (
+              <button key={k} aria-pressed={m[k]} onClick={() => set(k)}>
+                {['Rear wing', 'Underglow', 'Flame pipes'][i]}
+              </button>
+            ))}
+          </div>
+          <p>
+            {!engine
+              ? 'Mount an engine to swap motors.'
+              : m.motor
+                ? 'Sport motor equipped. Fix faults for a faster drive.'
+                : 'Custom parts leave the repair order intact.'}
+          </p>
+          {m.spill ? (
+            <>
+              <p className="cm-danger">Fuel spill! Driving will blow up the car.</p>
+              <button onClick={() => set('flush')}>Flush spill</button>
+            </>
+          ) : (
+            <>
+              <p className="cm-danger">Gas can · Wrong port causes a blast</p>
+              <div>
+                <button disabled={!engine} onClick={() => set('oil')}>
+                  Gas → Oil filler
+                </button>
+                <button onClick={() => set('cool')}>Gas → Radiator</button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}
 export default function Mechanic(p: GameProps) {
   const game = useRef<Play>(null),
     [, draw] = useReducer((n: number) => n + 1, 0),
@@ -38,8 +125,13 @@ export default function Mechanic(p: GameProps) {
       if (needle) needle.style.transform = `rotate(${Math.min(156, g.dial.value) * 1.8 - 135}deg)`
       for (const el of marks.current?.children ?? []) {
         const { dataset, style } = el as HTMLElement,
-          at = dataset.ping ? g.pings.find((q) => String(q.id) === dataset.ping)?.pos : g.mark?.pos,
-          s = at && g.project(at)
+          at =
+            dataset.pin !== undefined
+              ? undefined
+              : dataset.ping
+                ? g.pings.find((q) => String(q.id) === dataset.ping)?.pos
+                : g.mark?.pos,
+          s = dataset.pin !== undefined ? g.pinPosition(Number(dataset.pin)) : at && g.project(at)
         style.opacity = s ? '1' : '0'
         if (s) {
           const x = Math.max(2, Math.min(98, s.x))
@@ -72,7 +164,8 @@ export default function Mechanic(p: GameProps) {
           <>
             <Slot at="top-left">
               <WorkOrder v={v} page={g?.scanPage} />
-              <Feed list={feed} />
+              {g && <Workbench g={g} v={v} />}
+              {!g?.freestyle && <Feed list={feed} />}
             </Slot>
             <Slot at="top">
               <Timer v={v} />
@@ -82,7 +175,7 @@ export default function Mechanic(p: GameProps) {
               {g?.manual && v.read && <Manual v={v} />}
             </Slot>
             <Slot at="bottom-left">
-              {!me.held && !me.lead && <RoleCard c={me} />}
+              {!g?.freestyle && !me.held && !me.lead && <RoleCard c={me} />}
               <Belt v={v} c={g?.m?.crew[p.me.id] ?? me} play={g ?? undefined} />
             </Slot>
             <Slot at="bottom-right">
@@ -139,7 +232,17 @@ export default function Mechanic(p: GameProps) {
               {g?.gauge.on && <Level play={g} />}
             </div>
             <div className="cm-marks" ref={marks} aria-hidden>
-              {g?.mark && (
+              {v.pins?.map((pin, i) => (
+                <i
+                  key={i}
+                  data-pin={i}
+                  className={'cm-beacon' + (i === g?.pinIndex ? ' selected' : '')}
+                  title={pin.text}
+                >
+                  {i + 1}
+                </i>
+              ))}
+              {g?.mark && !v.pins?.length && (
                 <span className="cm-hint">
                   <i />
                   {g.mark.text}

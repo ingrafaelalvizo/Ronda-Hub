@@ -9,6 +9,7 @@ import type { Glow } from './surface'
 
 export type Indoor = {
   root: T.Group
+  clusters: T.Group[]
   glows: Glow[]
   doors: T.Object3D[]
   lamps: { mat: T.MeshBasicMaterial; hue: T.Color; room: number }[] // everything that shines in a room
@@ -19,6 +20,7 @@ export type Indoor = {
 export function indoor(lv: Level): Indoor {
   const o: Indoor = {
       root: new T.Group(),
+      clusters: lv.rooms.map(() => new T.Group()),
       glows: [],
       doors: [],
       lamps: [],
@@ -33,12 +35,19 @@ export function indoor(lv: Level): Indoor {
       panels: b !== 'bones',
       coat: mood.coat,
       coatAmount: b === 'frost' ? 0.5 : 0.42,
-      detail: 0.8,
+      detail: 1.04,
+      wear: b === 'bones' ? 0.2 : 1,
     }),
-    propMat = clayMaterial({ coat: mood.coat, coatAmount: 0.5, detail: 0.7 })
+    propMat = clayMaterial({
+      coat: mood.coat,
+      coatAmount: 0.47,
+      detail: 0.96,
+      wear: b === 'bones' ? 0.25 : 0.87,
+    })
   const steel: Finish = { metal: 0.6, rough: 0.5 },
     organic = b === 'bones',
     s: Finish = { metal: b === 'jungle' || organic ? 0 : 0.25, rough: 0.75 }
+  o.root.add(...o.clusters)
   const walls = lv.rooms.map(() => new Clay()),
     decor = lv.rooms.map(() => new Clay()),
     neon = lv.rooms.map(() => new Clay()),
@@ -214,11 +223,20 @@ export function indoor(lv: Level): Indoor {
     const cone = (y: number, near: number, far: number, power: number, px = x, pz = z) => {
       const m = shaft(hue, near, far, y - 0.1, power)
       m.position.set(px, a.y + y, pz)
-      o.root.add(m)
+      o.clusters[n].add(m)
       o.shafts.push({ mesh: m, room: n })
     }
     const lamp = (y: number, power: number, range: number, px = x, pz = z) =>
-      o.glows.push({ x: px, y, z: pz, color: hue, power, range, room: n, wired: true })
+      o.glows.push({
+        x: px,
+        y,
+        z: pz,
+        color: hue,
+        room: n,
+        wired: true,
+        power: power * (a.type === 'hall' ? 0.58 : a.type === 'start' ? 1 : 0.85),
+        range: range * (a.type === 'hall' ? 0.55 : a.type === 'start' ? 1 : 0.8),
+      })
     const tube = (px: number, pz: number, tilt = 0) =>
       f.at(px, top - 0.12, pz, 0, turn ? Math.PI / 2 : 0, 0, () => {
         f.box(0x3a3f4a, 0, 0, 0, 1.9, 0.12, 0.36, steel)
@@ -282,7 +300,7 @@ export function indoor(lv: Level): Indoor {
         head.add(m)
         o.shafts.push({ mesh: m, room: n })
       }
-      o.root.add(head)
+      o.clusters[n].add(head)
       o.beacons.push({ g: head, room: n })
       lamp(top - 0.75, 10, 12)
     } else {
@@ -516,15 +534,15 @@ export function indoor(lv: Level): Indoor {
   for (const g of o.glows) if (g.room !== undefined) g.y += lv.rooms[g.room].y
   walls.forEach((c, i) => {
     const y = lv.rooms[i].y
-    if (!c.empty) solid(o.root, c, wallMat, true).position.y = y
-    if (!decor[i].empty) solid(o.root, decor[i], propMat, true).position.y = y
+    if (!c.empty) solid(o.clusters[i], c, wallMat, true).position.y = y
+    if (!decor[i].empty) solid(o.clusters[i], decor[i], propMat, true).position.y = y
     if (neon[i].empty) return
     const mat = new T.MeshBasicMaterial({ vertexColors: true })
-    solid(o.root, neon[i], mat, false).position.y = y
+    solid(o.clusters[i], neon[i], mat, false).position.y = y
     o.lamps.push({ mat, hue: new T.Color(hues[i]), room: i })
   })
   // Locked doors slide up.
-  const doorMat = clayMaterial({ detail: 0.6 })
+  const doorMat = clayMaterial({ detail: 0.95, wear: 1 })
   for (const d of lv.doors) {
     const g = new T.Group(),
       c = new Clay()

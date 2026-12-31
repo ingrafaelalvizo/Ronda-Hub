@@ -694,10 +694,15 @@
 .gk-boost u {
   background: #ff9a3d;
 }
-.gk-off {
-  opacity: 0.6;
-  align-self: center;
-  color: #fff;
+.gk-body .gk-cell {
+  color: #b5f7ef;
+  min-width: 89px;
+}
+.gk-cell.is-off {
+  color: #a7b8bf;
+}
+.gk-cell.is-low {
+  color: #ff9d68;
 }
 .gk-aim {
   position: absolute;
@@ -756,6 +761,20 @@
   font-size: 20px;
   font-weight: 700;
   text-align: center;
+}
+.gk-big.gk-spectating {
+  top: auto;
+  bottom: 4%;
+  font-size: 17px;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  justify-items: start;
+  text-align: left;
+  column-gap: 12px;
+  max-width: min(80vw, 620px);
+}
+.gk-spectating svg {
+  grid-row: span 2;
 }
 .gk-big small {
   font-size: 14px;

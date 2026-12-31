@@ -95,7 +95,7 @@ export const heroes: Record<HeroId, Hero> = {
     slots: 4,
     stamina: 7,
     skill: 'Overcharge',
-    skillNote: 'Fire a piercing blast with an equipped weapon',
+    skillNote: 'Press Q to fire a piercing blast with an equipped weapon',
     cool: 7,
     color: 0xd8433b,
   },
@@ -516,14 +516,14 @@ export const mobs: Record<MobId, Mob> = {
   },
   shade: {
     name: 'Gloam',
-    tip: 'Follows whoever is alone. Your light drives it off',
+    tip: 'Avoid its eyes or it takes you to the lowest floor. Flash your light at it three times',
     hp: 260,
-    speed: 4.4,
-    damage: 46,
-    range: 1.8,
-    wind: 0.95,
-    rest: 1,
-    sight: 0,
+    speed: 0,
+    damage: 18,
+    range: 0.85,
+    wind: 1.65,
+    rest: 9,
+    sight: 21,
     radius: 0.4,
     height: 2.7,
   },
@@ -759,7 +759,7 @@ export const upgrades: Upgrade[] = [
   { id: 'engine', name: 'Engine', note: '+25% speed each', price: [90, 190, 340] },
   { id: 'tank', name: 'Fuel tank', note: '+40 fuel each', price: [70, 150, 260] },
   { id: 'hull', name: 'Hull plating', note: 'Asteroids hurt half as much', price: [80, 170] },
-  { id: 'med', name: 'Med bay', note: '+20% crew health and free clones at level 2', price: [110, 240] },
+  { id: 'med', name: 'Med bay', note: '+20% crew health per level', price: [110, 240] },
   { id: 'turret', name: 'Landing turret', note: 'Guards the ramp', price: [150, 280] },
   { id: 'lamp', name: 'Field lights', note: 'Longer, brighter flashlights', price: [60, 130] },
 ]
@@ -782,7 +782,9 @@ export const rules = {
   landing: 5.5,
   launch: 5,
   choose: 30,
-  cloneFee: 20,
+  cloneFee: 67,
+  battery: 150, // seconds of continuous light
+  chargeTime: 12,
 }
 export const quotaFor = (term: number, crew: number) => {
   const base = rules.quota[term] ?? 1900 + (term - 4) * 750

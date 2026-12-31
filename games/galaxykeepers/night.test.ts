@@ -3,7 +3,7 @@ import { caches, items, rules } from './data'
 import { isInside } from './ground'
 import { beast } from './mobs'
 import { Sim, type Mate } from './sim'
-import { bit, Lock, pack, step } from './walk'
+import { bit, Lock, pack, step, eyeOf, skillKey } from './walk'
 import { newGiant, stepGiant } from './haunt'
 
 const dt = 1 / 60
@@ -296,42 +296,104 @@ describe('the dark', () => {
     expect(s.giants.length).toBe(0)
     expect(s.mobs.length).toBe(0)
   })
-  it('the Gloam freezes in view, flees from light and advances on a turned back', () => {
-    const s = start('normal')
-    land(s)
+  const encounter = (world = 'moss', seed = 5) => {
+    const s = start('normal', 0, seed)
+    land(s, world)
+    s.cutAt = s.gloamAt = Infinity
     const me = s.mate('p0')!,
-      n = s.level.rooms.findIndex(
-        (r, i) => i > 0 && r.type !== 'machine' && r.type !== 'nest' && r.type !== 'pillars',
-      ),
-      r = s.level.rooms[n],
-      m = beast(900, 'shade', { x: r.x, y: 0, z: r.z - 3.5 }, 1)
-    s.cutAt = Infinity
-    m.target = 'p0'
-    m.pick = 99
-    m.bold = 0.5
-    s.mobs = [m]
+      b = me.body
+    const r = s.level.rooms.find((q) => q.level === 1 && q.type === 'hall')!
+    put(me, r.x, r.y, r.z + 2)
+    b.yaw = b.pitch = 0
     me.light = false
-    const face = (yaw: number) => {
-      put(me, r.x, 0, r.z + 4)
-      me.body.yaw = yaw
-      me.hp = 100
-      s.mobs = [m]
+    const m = beast(900, 'shade', { x: r.x, y: r.y, z: r.z - 2 }, 1)
+    s.mobs = [m]
+    const gaze = () => {
+      b.pitch = Math.atan2(2.3 - eyeOf(b), 4)
     }
-    face(0) // looking straight at it
-    const at = { x: m.x, z: m.z }
-    run(s, 1.5, () => face(0))
-    expect(m.state).toBe('lurk')
-    expect(Math.hypot(m.x - at.x, m.z - at.z)).toBeLessThan(0.6)
-    // Nerve grows behind a turned back until it attacks.
-    m.bold = 0.99
-    run(s, 3, () => face(Math.PI))
-    expect(heard).toContain('shriek')
-    // Light drives it off.
-    Object.assign(m, { x: r.x, z: r.z - 1, state: 'lurk', t: 0, bold: 0.5, burn: 0, wait: 99 })
+    const flash = (who = me) => {
+      const toggle = () => s.action(who.id, { type: 'light', id: '', key: '', n: 0 })
+      if (who.light) toggle()
+      toggle()
+      run(s, 0.1)
+    }
+    heard.clear()
+    return { s, me, m, b, gaze, flash }
+  }
+  it('watches silently, ignores a steady light, damage and taunts, then vanishes', () => {
+    const { s, me, m, b } = encounter()
     me.light = true
-    run(s, 1, () => face(0))
-    expect(heard).toContain('hiss')
-    expect(m.state).toBe('flee')
+    me.taunt = 4
+    s.damage(m, 99999, me)
+    expect(m.hp).toBe(m.max)
+    run(s, 3)
+    expect(m.state).toBe('lurk')
+    b.yaw = Math.PI
+    run(s, 5)
+    expect(m).toMatchObject(m.home)
+    expect(s.mobs).toContain(m)
+    run(s, 1.4)
+    expect(s.mobs).not.toContain(m)
+    expect(me.kills).toBe(0)
+    for (const event of ['wound', 'hiss', 'shriek', 'cry', 'die', 'hit', 'scare', 'lampout', 'banish'])
+      expect(heard.has(event)).toBe(false)
+  })
+  it('pulls the person making eye contact to solid ground on the lowest level', () => {
+    for (const world of ['moss', 'violet'])
+      for (let seed = 1; seed <= 6; seed++) {
+        const { s, b, gaze, me, m } = encounter(world, seed)
+        const hp = me.hp
+        gaze()
+        run(s, 0.35)
+        expect(m.state).toBe('wind')
+        b.yaw = Math.PI
+        run(s, 2.25)
+        expect(s.mobs).not.toContain(m)
+        expect(heard.has('banish')).toBe(true)
+        const level = s.level.rooms[s.roomOf(b)].level
+        expect(level).toBe(Math.max(...s.level.rooms.map((r) => r.level)))
+        expect(b.y).toBeCloseTo(s.level.ground.elevation(b.x, b.z))
+        expect(s.level.ground.hit(b.x, b.y, b.z, 0.36, 1.8)).toBeUndefined()
+        expect(me.hp).toBeLessThan(hp)
+        for (const event of ['hiss', 'shriek', 'cry', 'scare', 'swing']) expect(heard.has(event)).toBe(false)
+      }
+  })
+  it('counts only fresh, aimed beams and allows another player to stop the attack', () => {
+    const { s, b, me, m, gaze, flash } = encounter()
+    b.yaw = Math.PI
+    flash()
+    expect(m.flashes).toBe(0)
+    b.yaw = 0
+    flash()
+    run(s, 1.2)
+    expect(m.flashes).toBe(0)
+    gaze()
+    run(s, 0.3)
+    expect(m.state).toBe('wind')
+    s.join('friend', 'Friend')
+    const friend = s.mate('friend')!
+    put(friend, b.x, b.y, b.z)
+    friend.body.yaw = friend.body.pitch = 0
+    friend.light = false
+    flash()
+    flash(friend)
+    expect(m.flashes).toBe(2)
+    expect(s.mobs).toContain(m)
+    flash()
+    run(s, 2)
+    expect(s.mobs).not.toContain(m)
+    expect(heard.has('banish')).toBe(false)
+    expect(me.kills).toBe(0)
+  })
+  it('never locks eyes through walls or lets flat batteries repel the Gloam', () => {
+    const { s, b, me, m, gaze, flash } = encounter()
+    gaze()
+    me.battery = 0
+    flash()
+    expect(m.flashes).toBe(0)
+    s.level.ground.add({ x: b.x, y: b.y + 1.4, z: b.z - 2, w: 3, h: 3, d: 0.3, look: 'none' })
+    run(s, 0.7)
+    expect(m.state).toBe('lurk')
   })
   it('a blackout ends at the breaker', () => {
     const s = start('normal')
@@ -344,6 +406,36 @@ describe('the dark', () => {
 })
 
 describe('weapon handling', () => {
+  it('requires a deliberate Q press for Quiller and never re-arms on a packet gap', () => {
+    const s = start('normal')
+    land(s)
+    const b = s.mate('p0')!.body
+    expect(skillKey(b, 'KeyQ', true)).toBe(false)
+    b.weapon = 'blasters'
+    expect(skillKey(b, 'Mouse2', true)).toBe(false)
+    expect(skillKey(b, 'KeyQ', false)).toBe(false)
+    expect(skillKey(b, 'KeyQ', true)).toBe(true)
+    let seq = 0
+    const send = (bits: number) => {
+      s.action('p0', {
+        type: 'move',
+        id: '',
+        key: pack(++seq, { bits, mx: 0, mz: 0, yaw: 0, pitch: 0 }),
+        n: 0,
+      })
+      s.tick(dt)
+    }
+    for (const bits of [bit.jump, bit.run, bit.fire, bit.use, bit.crouch, bit.fire | bit.run, -1]) send(bits)
+    expect(b.casts).toBe(0)
+    send(bit.skill)
+    expect(heard.has('beam')).toBe(true)
+    run(s, 8)
+    send(bit.skill)
+    expect(b.casts).toBe(1)
+    send(0)
+    send(bit.skill)
+    expect(b.casts).toBe(2)
+  })
   it('holsters without losing gear or blocking movement and requires a fresh Overcharge press', () => {
     const s = start('normal')
     s.credits = 128

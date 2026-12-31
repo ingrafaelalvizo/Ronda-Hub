@@ -1,4 +1,5 @@
 import type { GoalReader } from '../../apps/web/goals/types'
+import { staff, requestName } from './shift'
 import { careLabel, tools, type Need } from './data'
 import { objects } from './objects'
 import { rooms, type RoomId } from './map'
@@ -35,6 +36,23 @@ const there = (p: PatientView) => {
 function advice(v: View, id: string) {
   const me = v.crew.find((c) => c.id === id)
   if (v.over) return 'See how the shift went'
+  if (v.shift && me) {
+    const d = me.duty
+    if (!d.role) return 'Choose your role on the whiteboard'
+    if (v.run) return 'Follow the steps · X returns to bedside'
+    if (d.repair) return 'Tune the dial and press the highlighted contact'
+    if (d.pharmacy) return 'Pick a pill · X to leave the shelf'
+    const patient = v.patients.find((q) => q.id === d.patient)
+    if (patient?.chart)
+      return patient.well
+        ? 'Cured · keep playing, hand off or send home'
+        : !patient.known
+          ? 'Examine this mystery case'
+          : staff[patient.chart.role][0] + ' · ' + requestName(patient.chart)
+    return d.role === 'maintenance'
+      ? 'B for repairs · E at the machine'
+      : 'B for patients · T to change roles'
+  }
   const object = v.items.find((i) => i.owner === id)
   if (object) {
     if (object.kind === 'heart') return 'Squeeze the heart with G for steady hands'
@@ -84,17 +102,15 @@ export const goals: GoalReader = ({ state, id }) => {
     me = v?.crew?.find((c) => c.id === id),
     down = v?.patients?.find((p) => p.arrest > 0 && !p.op)
   return {
-    win: v
-      ? `Cure ${v.target} patients before the shift ends. Careful work earns more stars.`
-      : 'Cure enough patients before the shift ends. Careful work earns more stars.',
+    win: 'Cure patients and fix equipment together. Each cure counts once, even after more procedures.',
     next: v?.crew ? advice(v, id) : 'Get ready for your shift',
-    progress: v?.crew ? `${v.cured}/${v.target} cured · $${v.money}` : undefined,
+    progress: v?.crew ? `${v.cured + (v.shift?.repairs ?? 0)}/${v.target} jobs · $${v.money}` : undefined,
     urgent: down && v && !v.over ? `${first(down)} needs CPR in ${down.arrest}s` : undefined,
     controls: [
-      ['WASD', 'Walk. Shift runs and V switches view.'],
+      ['WASD', 'Walk. Shift runs. T opens the staff whiteboard.'],
       ['G', 'Grab or use a prop. R rotates, wheel adjusts reach and left click tosses.'],
-      ['E', 'Lead, treat or repair. Hold when asked.'],
-      ['B', 'Reopen bedside care. Use 1–5 for exam tools.'],
+      ['E', 'Attend a patient or use nearby equipment.'],
+      ['B', 'Open the live patient and repair list.'],
       ['Mouse', 'Look around. Hold left to work and right to steady your hand.'],
       ['Q', 'Drop or let go. In surgery, Q absorbs fluid and F adds sleep gas.'],
       ['X', 'Step away. Progress on the recommended procedure stays.'],

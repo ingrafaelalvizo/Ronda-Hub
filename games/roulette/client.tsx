@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { RotateCcw, Undo2, Trash2, Disc3 } from 'lucide-react'
 import type { GameProps } from '../../packages/game-sdk'
 import { Bank, Rack, Timer, useTable } from '../casino/table'
-import { money, profit } from '../blackjack/rules'
+import { minimum, money, profit, starting } from '../blackjack/rules'
 import { Chip } from '../blackjack/cards'
 import { type Table, bets, color, wager } from './rules'
 import Wheel from './Wheel'
@@ -16,7 +16,7 @@ export default function Roulette(props: GameProps) {
   const stake = wager(me.chips)
   const left = me.bank - stake
   const chip = selected > left ? 10 : selected
-  const betting = s.phase === 'bet' && !me.locked && me.bank >= 10
+  const betting = s.phase === 'bet' && !me.locked && me.bank >= minimum
   const result = s.phase === 'result',
     spinning = s.phase === 'spin'
   const others = s.players.filter((p) => p !== me && !p.away)
@@ -87,10 +87,16 @@ export default function Roulette(props: GameProps) {
   const headline = result ? (
     <>
       <b data-color={color(s.result)}>{s.result}</b> {color(s.result)}{' '}
-      <strong className={me.net > 0 ? 'cs-win' : 'cs-loss'}>{profit(me.net)}</strong>
+      <strong className={me.net > 0 ? 'cs-win' : 'cs-loss'}>
+        {me.bank < minimum ? money(starting) + ' next spin' : profit(me.net)}
+      </strong>
     </>
   ) : spinning ? (
-    'No more bets'
+    stake ? (
+      'No more bets'
+    ) : (
+      'Joining next spin'
+    )
   ) : me.locked ? (
     'Bets locked'
   ) : !betting ? (
@@ -104,7 +110,7 @@ export default function Roulette(props: GameProps) {
     <div {...attrs} className="cs-game rl-room" data-phase={s.phase}>
       <div className="rl-top">
         <div className="cs-row">
-          <Disc3 /> Spin {s.round} / {s.rounds} {!spinning && <Timer until={s.until} now={props.now} />}
+          <Disc3 /> Spin {s.round} {!spinning && <Timer until={s.until} now={props.now} />}
         </div>
         <span className="rl-brand">Ronda Royale</span>
         <div className="rl-track">
@@ -191,7 +197,7 @@ export default function Roulette(props: GameProps) {
         </div>
         {result ? (
           <button className="cs-btn gold" disabled={me.locked} onClick={() => send('next')}>
-            {me.locked ? 'Waiting' : s.over ? 'Final scores' : 'Next spin'}
+            {me.locked ? 'Waiting' : 'Next spin'}
           </button>
         ) : (
           <button className="cs-btn gold" disabled={!spin} onClick={() => spin?.(0.4)}>

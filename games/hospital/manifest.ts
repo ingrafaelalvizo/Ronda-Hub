@@ -2,16 +2,16 @@ import { game } from '../common/manifest'
 const copy = {
   tag: 'Co-op hospital',
   description:
-    'Run a busy hospital with your friends. Cheer patients with toys, investigate mystery cases and try any procedure at the bedside. A wrong treatment can cost a life.',
+    'Pick a role, open your department and run a first-person hospital. Operate, nurse, dispense surprise pills or keep the lights on. Hand patients to friends whenever you like.',
   controls:
-    'WASD walks, Shift runs, V switches view. G grabs or uses a prop, left click throws, Q drops. Use E to lead patients to a bed and review care. B reopens the chart. Try tools 1–5 or choose any procedure. Hold left to work, right to steady and X to step away.',
+    'WASD walks, Shift runs. E interacts. G grabs or uses props, Q drops. B opens the case list, T opens the staff whiteboard. Select a tool and click the patient, or start a guided procedure. X steps away.',
   duration: '6–18 min',
 }
 const base = game(
   'hospital',
   'Code Blue Hospital',
   1,
-  6,
+  8,
   copy,
   copy,
   {

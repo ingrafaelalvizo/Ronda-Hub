@@ -1,13 +1,14 @@
 import { randomInt } from 'node:crypto'
 import type { GameContext, GameServer } from '../../packages/game-sdk'
 import { scores } from '../casino/score'
+import { tableSeats } from '../casino/seats'
 import { denominations, minimum, starting } from '../blackjack/rules'
 import { type Table, type Player, spinTime, bets, wager, payout } from './rules'
 
 export default function roulette(ctx: GameContext): GameServer {
-  const players: Player[] = ctx
-    .players()
-    .map(({ id, name, avatar }) => ({
+  const { players, seated, multiplayer, deadline, join, leave, clearDeparted } = tableSeats<Player>(
+    ctx,
+    (id, name, avatar) => ({
       id,
       name,
       avatar,
@@ -20,26 +21,22 @@ export default function roulette(ctx: GameContext): GameServer {
       locked: false,
       straight: false,
       combo: false,
-    }))
-  const timed = players.length > 1
-  const deadline = (ms: number) => (timed ? ctx.now() + ms : 0)
+    }),
+  )
   const s: Table = {
     players,
     round: 1,
-    rounds: Number(ctx.options.rounds),
     phase: 'bet',
     until: deadline(45000),
     result: -1,
     history: [],
-    over: false,
     power: 0,
   }
   let closed = false
-  const seated = () => players.filter((p) => !p.away)
   const results = () => scores(players, 'spin')
-  function finish() {
-    closed = true
-    ctx.finish(results())
+  function syncClock() {
+    if (s.phase === 'bet') s.until = deadline(45000)
+    else if (s.phase === 'result') s.until = deadline(10000)
   }
   function spin() {
     if (!seated().some((p) => p.chips.length)) {
@@ -58,6 +55,7 @@ export default function roulette(ctx: GameContext): GameServer {
   function settle() {
     s.phase = 'result'
     s.history.unshift(s.result)
+    if (s.history.length > 6) s.history.pop()
     s.until = deadline(10000)
     for (const p of players) {
       const win = payout(p.chips, s.result)
@@ -71,34 +69,40 @@ export default function roulette(ctx: GameContext): GameServer {
       )
         p.combo = true
     }
-    s.over = s.round >= s.rounds || seated().every((p) => p.bank < minimum)
   }
   function advance() {
-    if (s.over || seated().every((p) => p.bank < minimum)) return finish()
+    clearDeparted()
     s.phase = 'bet'
     s.round++
     s.power = 0
     s.until = deadline(45000)
     for (const p of players) {
+      if (p.bank < minimum) p.bank = starting
       p.chips = []
       p.locked = false
       p.net = 0
     }
   }
   function check() {
-    if (s.phase === 'result' && seated().every((p) => p.locked)) advance()
-    else if (s.phase === 'bet') {
-      if (seated().every((p) => p.bank < minimum)) finish()
-      else if (seated().every((p) => p.locked || p.bank < minimum)) spin()
-    }
+    const active = seated()
+    if (!active.length || !active.every((p) => p.locked)) return
+    if (s.phase === 'result') advance()
+    else if (s.phase === 'bet') spin()
   }
   return {
-    join() {},
+    join(user) {
+      const timed = multiplayer()
+      if (closed || !join(user)) return
+      if (timed !== multiplayer()) syncClock()
+      ctx.changed()
+    },
     leave(id) {
-      const p = players.find((q) => q.id === id)
-      if (closed || !p) return
-      p.away = true
-      if (s.phase === 'bet') p.chips = []
+      if (closed) return
+      const timed = multiplayer()
+      const p = leave(id)
+      if (!p) return
+      if (s.phase === 'bet' || !p.chips.length) players.splice(players.indexOf(p), 1)
+      if (timed !== multiplayer()) syncClock()
       check()
       ctx.changed()
     },

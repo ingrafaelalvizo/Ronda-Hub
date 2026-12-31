@@ -53,12 +53,12 @@ export type Beast = V & {
   cry: number
   cutAt?: number // last lunge hit
   rage: number // seconds of fury left
-  bold: number // Gloam: 0 hides far away, 1 attacks
-  burn: number // Gloam: seconds under a flashlight
+  bold: number // Gloam eye glow
+  flashes: number
+  lastFlash?: number
   last?: V // where the target was seen
   plan?: V // flanking route through another door
   wait?: number
-  pick?: number
   stare?: number
   copy?: string // specific crew id, even when several players share a hero
   skin?: number // hero worn by a Skinwalker, 1 based
@@ -96,7 +96,7 @@ export function beast(id: number, kind: MobId, at: V, hp: number, elite = false)
     cry: 0,
     rage: 0,
     bold: 0.1,
-    burn: 0,
+    flashes: 0,
   }
 }
 type P = { x: number; z: number }
@@ -149,6 +149,7 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
   m.t += dt
   m.slow = Math.max(0, m.slow - dt)
   m.think -= dt
+  if (m.kind === 'shade') return shade(s, m, dt)
   if (m.stun > 0) {
     m.stun -= dt
     if (m.kind === 'skinner' || m.kind === 'moth')
@@ -175,16 +176,16 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
     s.event('tired', m)
   }
   // Perception.
-  if (m.think <= 0 && (m.kind === 'shade' || m.state === 'pose')) {
+  if (m.think <= 0 && m.state === 'pose') {
     m.think = 0.14
-    const aim = m.state === 'rush' ? target?.body : m.goal
+    const aim = m.goal
     m.way = aim ? (flat(aim, m) < 1.5 ? aim : s.nav.toward(m, aim, s.time)) : undefined
   } else if (m.think <= 0 && m.kind !== 'lurker') {
     m.think = 0.16 + (m.id % 5) * 0.012
     const eye = { x: m.x, y: m.y + (m.kind === 'skinner' ? 0.2 : spec.height * 0.8), z: m.z }
     let best: Mate | undefined,
       score = Infinity
-    if (m.kind !== 'listener')
+    if (m.kind !== 'listener' && !(m.kind === 'mimic' && m.state === 'hide'))
       for (const q of s.crew) {
         if (!prey(q)) continue
         const d = flat(q.body, m),
@@ -382,7 +383,6 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
     level = target ? Math.abs(target.body.y - m.y) < 2.2 : false
   const visible = !!target && s.time - m.seen < 0.4
   const kit: Kit = { go, strike, turn: (x, z, rate) => turn(m, x, z, dt, rate), prey }
-  if (m.kind === 'shade') return shade(s, m, dt, kit)
   if (m.kind === 'skinner') return skinner(s, m, dt, kit, target, visible)
   if (m.state === 'roar') {
     go(0, undefined)
@@ -441,6 +441,10 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
           q.body.lock === Lock.free &&
           flat(q.body, m) < spec.range &&
           q.body.y < m.y - 1 &&
+          g.sees(
+            { x: m.x, y: m.y - 0.2, z: m.z },
+            { x: q.body.x, y: q.body.y + eyeOf(q.body), z: q.body.z },
+          ) &&
           s.zones.every((o) => o.kind !== 'dome' || flat(o, m) > o.r)
         ) {
           m.target = q.id
@@ -480,7 +484,16 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
     }
     case 'mimic':
       if (m.state === 'hide') {
-        const q = s.crew.find((c) => prey(c) && flat(c.body, m) < 1.9 && Math.abs(c.body.y - m.y) < 1.5)
+        const q = s.crew.find(
+          (c) =>
+            prey(c) &&
+            flat(c.body, m) < 1.9 &&
+            Math.abs(c.body.y - m.y) < 1.5 &&
+            g.sees(
+              { x: m.x, y: m.y + 0.5, z: m.z },
+              { x: c.body.x, y: c.body.y + eyeOf(c.body), z: c.body.z },
+            ),
+        )
         if (q) {
           m.target = q.id
           m.seen = s.time
@@ -493,7 +506,7 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
     case 'stalker': {
       let watched = false
       for (const q of s.crew) {
-        if (q.body.lock === Lock.dead || isInside(q.body.x) !== isInside(m.x)) continue
+        if (q.body.lock >= Lock.down || isInside(q.body.x) !== isInside(m.x)) continue
         const eye = { x: q.body.x, y: q.body.y + eyeOf(q.body), z: q.body.z },
           x = m.x - eye.x,
           y = m.y + 1.3 - eye.y,

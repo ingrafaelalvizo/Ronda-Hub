@@ -14,7 +14,7 @@ A co-op salvage game for 1 to 8 players. Fly a rusty ship through an open star s
 
 Everyone starts unarmed. Face the weapon bench on the port side of the ship and press **E**. Spend crew credits on any of seven weapons for yourself or an AI crewmate. Each purchase stays with that crewmate through the expedition. Switching between owned weapons at the bench is free. Rocky can craft tools and upgrade weapons with alloy and crystal. When no human plays Rocky, anyone can do this.
 
-Use **R** to holster or draw your weapon. Ranged weapons recharge automatically when empty. Holster to top up early. Drawing the weapon again keeps the recharge timer running. Tap **Q** or right-click once for your hero skill. In space press **B** to take a turret. Between raids the captain can use this panel to choose paint and change individual gun mounts. To switch between Kestrel, Merlin, Atlas and the two free DLC hulls Nightjar and Leviathan, land at Halo Bazaar and use the shipyard to the left of the Appraiser. The crew keeps its paint, weapons and upgrades.
+Use **R** to holster or draw your weapon. Ranged weapons recharge automatically when empty. Holster to top up early. Drawing the weapon again keeps the recharge timer running. Press **Q** for your hero skill. Quiller's Overcharge requires a drawn weapon and a fresh **Q** press while looking around. Other heroes can also right-click. In space press **B** to take a turret. Between raids the captain can use this panel to choose paint and change individual gun mounts. To switch between Kestrel, Merlin, Atlas and the two free DLC hulls Nightjar and Leviathan, land at Halo Bazaar and use the shipyard to the left of the Appraiser. The crew keeps its paint, weapons and upgrades.
 
 Night falls while you are on a danger world. Creatures get more active, the Maw starts digging under open ground, and the ship leaves on its own when time is up.
 
@@ -48,7 +48,7 @@ Danger worlds generate a new facility on each landing. Follow hallways and stair
 
 ## Dark places
 
-Every indoor room has its own light: warm lamps, cold tubes, a flickering tube, a red beacon or nothing at all. **F** is your flashlight. Creatures break lamps, and the power can fail until someone resets the breaker.
+Watch your battery in the dark. **F** toggles the flashlight. A full charge gives you 150 seconds of light away from the ship. Turn it off to save power. Recharge aboard the ship in 12 seconds, then press **F** to switch a depleted light back on. Creatures break lamps and a power failure can leave the crew searching for the breaker.
 
 Press **Z** on the ground to scan a 20 m radius for four seconds. Look around for price tags on valuables or supply labels. The scanner is ready again after six seconds.
 
@@ -69,19 +69,21 @@ Below ground, each descent adds 14% to creature damage and shortens the time bef
 
 Skitters hunt in packs. Hornbacks charge, so step aside, and wounded ones rage. Blinkers freeze while someone looks at them. Mimics pose as loot. Snares hang from the ceiling. Hold attack to struggle free or shoot one off a friend. Listeners are blind, so crouch past them. The Maw digs under open ground at night.
 
-- **Gloam** stalks whoever is alone in the dark. Shine a light on it before it rushes you.
+- **Gloam** stands perfectly still and vanishes after nine seconds. Avoid its eyes. Direct eye contact makes it reach for you and pull you to the lowest floor. Aim at its torso and tap **F** to flash your light on three times in quick succession. A teammate can help. A steady beam and weapons have no effect.
 - **Skinwalker** wears a crewmate's body. It copies the crewmate's name and outfit and can move alongside the crew. When found out it sheds the skin and crawls along walls and ceilings.
 - **Lampmoths** dive at flashlights.
 
 Jumpscares need a real creature next to you and leave a long pause in between. Heartbeat, breathing and whispers follow how scared your hero is. **Reduced motion** in Settings softens the scares.
 
-Hold **E** next to a fallen friend to revive them. If nobody arrives in time they come back as a clone after launch, for a fee. Bring their crew tag home to avoid it.
+Hold **E** to stabilize a bleeding crewmate before they die. Once dead, you can only spectate. Click or press **Space** to switch between surviving friends. Anyone left outside when the ship departs dies.
+
+Hold **E** near a body to drag it back to the ship. **G** lets go. At **Halo Bazaar**, visit **Supplies & recovery** to revive a crewmate for 67 credits, or for free if their body made it aboard. If every human pilot dies, an emergency tow brings the ship to Halo. The station restores one pilot and collects any unpaid balance from future salvage sales.
 
 ## Outside on danger worlds
 
 Gusts carry mist across the trails. Follow the lamps through the haze. A distant figure in a field suit with two white lights behind the visor may watch your crew. It fades as you approach and cannot hurt anyone.
 
-After dark, a giant may stand still, wander away or vanish and reappear nearby. Some never attack. If one starts following you, sprint to cover. When it reaches down, sprint clear of the spot where you stood. A shield dome can also stop the grab. A captured crewmate is lifted and swallowed. Look for their equipment and tag where the giant caught them.
+After dark, a giant may stand still, wander away or vanish and reappear nearby. Some never attack. If one starts following you, sprint to cover. When it reaches down, sprint clear of the spot where you stood. A shield dome can also stop the grab. A captured crewmate is lifted and swallowed. Recover their body and equipment where the giant caught them.
 
 ## Pirates
 

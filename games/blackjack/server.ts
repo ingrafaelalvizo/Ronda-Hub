@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto'
 import type { GameContext, GameServer } from '../../packages/game-sdk'
+import { tableSeats } from '../casino/seats'
 import {
   type View,
   type Choice,
@@ -38,6 +39,7 @@ const seat = (id: string, name: string, avatar: number, bot = false): Player => 
   last: 50,
   hands: [],
   net: 0,
+  totalNet: 0,
   wins: 0,
   naturals: 0,
   doubles: 0,
@@ -50,51 +52,46 @@ export default function create(ctx: GameContext): GameServer {
 // Keep the shuffled shoe and the dealer's second card outside all public snapshots.
 export function createTable(ctx: GameContext, makeShoe: () => number[]): GameServer {
   const bots = ctx.options.mode === 'house'
-  const players = ctx
-    .players()
-    .slice(0, bots ? 4 : 6)
-    .map((p) => seat(p.id, p.name, p.avatar))
-  const multiplayer = players.length > 1
+  const { players, seated, multiplayer, deadline, join, leave, clearDeparted } = tableSeats(ctx, seat)
   if (bots) players.push(seat('bot-1', 'Ruby', 5, true), seat('bot-2', 'Jade', 6, true))
   const s: View = {
     players,
     phase: 'bet',
     round: 0,
-    rounds: [3, 5, 10].find((n) => n === Number(ctx.options.rounds)) ?? 5,
     who: '',
     hand: 0,
     turn: 0,
     until: 0,
     dealer: [],
-    over: false,
-    multiplayer,
+    multiplayer: multiplayer(),
   }
   let shoe: number[] = []
   let hole = 0
   let closed = false
   const draw = () => shoe.shift()!
-  const deadline = (ms: number) => (multiplayer ? ctx.now() + ms : 0)
-  const playing = () => players.filter((p) => !p.away && p.bank >= minimum)
-  const committed = () => players.filter((p) => !p.away && p.bet > 0)
+  function syncClock() {
+    if (s.multiplayer === multiplayer()) return
+    s.multiplayer = multiplayer()
+    if (s.phase === 'bet') s.until = deadline(30000)
+    else if (s.phase === 'result') s.until = deadline(9000)
+    else if (s.phase === 'play' && !players.find((p) => p.id === s.who)?.bot) s.until = deadline(25000)
+  }
   function startRound() {
+    clearDeparted()
     s.round++
     s.phase = 'bet'
     s.dealer = []
     s.until = deadline(30000)
     for (const p of players) {
+      if (p.bank < minimum) p.bank = starting
       p.net = p.bet = 0
       p.hands = []
       p.ready = false
-      if (p.bot && p.bank >= minimum)
-        p.bet = Math.min(
-          limit(p.bank),
-          p.id === 'bot-1' ? (s.round % 2 ? 100 : 50) : s.round === s.rounds ? 200 : 50,
-        )
+      if (p.bot) p.bet = Math.min(limit(p.bank), p.id === 'bot-1' && s.round % 2 ? 100 : 50)
     }
   }
   function deal() {
-    const seats = committed()
-    if (!seats.length) return finish()
+    const seats = seated()
     // Every deal is freshly shuffled so a full split table always has enough cards.
     shoe = makeShoe()
     for (const p of seats) {
@@ -170,6 +167,7 @@ export function createTable(ctx: GameContext, makeShoe: () => number[]): GameSer
         const result = payout(h, s.dealer, p.hands.length === 2)
         Object.assign(h, result)
         p.net += result.net
+        p.totalNet += result.net
         p.bank += h.bet + result.net
         if (result.net > 0) {
           p.wins++
@@ -179,8 +177,7 @@ export function createTable(ctx: GameContext, makeShoe: () => number[]): GameSer
       }
     }
     s.phase = 'result'
-    s.over = s.round >= s.rounds || !playing().some((p) => !p.bot)
-    s.until = deadline(s.over ? 12000 : 9000)
+    s.until = deadline(9000)
   }
   function scores() {
     const leader = Math.max(...players.filter((p) => !p.away).map((p) => p.bank))
@@ -198,32 +195,25 @@ export function createTable(ctx: GameContext, makeShoe: () => number[]): GameSer
           (players.length > 1 && p.bank === leader ? ' · Top stack' : ''),
       }))
   }
-  function finish() {
-    closed = true
-    ctx.finish(scores())
-  }
   function check() {
-    if (s.phase === 'result' && players.every((p) => p.away || p.bot || p.ready)) {
-      if (s.over || !playing().some((p) => !p.bot)) finish()
-      else startRound()
-    } else if (s.phase === 'bet' && playing().every((p) => p.bet > 0)) {
-      if (!playing().some((p) => !p.bot)) finish()
-      else deal()
-    }
+    const active = seated()
+    if (!active.some((p) => !p.bot)) return
+    if (s.phase === 'result' && active.every((p) => p.bot || !p.hands.length || p.ready)) startRound()
+    else if (s.phase === 'bet' && active.every((p) => p.bet > 0)) deal()
   }
   startRound()
   return {
     join(player) {
-      const p = players.find((p) => p.id === player.id)
-      if (!closed && p?.away) {
-        p.away = false
-        ctx.changed()
-      }
+      if (closed || !join(player)) return
+      syncClock()
+      ctx.changed()
     },
     leave(id) {
-      const p = players.find((p) => p.id === id)
-      if (closed || !p || p.bot) return
-      p.away = true
+      if (closed) return
+      const p = leave(id)
+      if (!p) return
+      if (!p.hands.length) players.splice(players.indexOf(p), 1)
+      syncClock()
       // Returning after someone else plays must never grant another turn on a skipped hand.
       for (const h of p.hands) h.held = true
       if (s.phase === 'play' && s.who === id) playNext()
@@ -263,7 +253,7 @@ export function createTable(ctx: GameContext, makeShoe: () => number[]): GameSer
       if (closed || !s.until || ctx.now() < s.until) return
       switch (s.phase) {
         case 'bet':
-          for (const p of playing()) if (!p.bet) p.bet = minimum
+          for (const p of seated()) if (!p.bet) p.bet = minimum
           check()
           break
         case 'deal':
@@ -280,8 +270,7 @@ export function createTable(ctx: GameContext, makeShoe: () => number[]): GameSer
           house()
           break
         case 'result':
-          if (s.over) finish()
-          else startRound()
+          startRound()
       }
       ctx.changed()
     },

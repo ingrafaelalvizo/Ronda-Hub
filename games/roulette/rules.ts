@@ -40,11 +40,9 @@ export type Player = Stack & {
 export type Table = {
   players: Player[]
   round: number
-  rounds: number
   phase: 'bet' | 'spin' | 'result'
   until: number
   result: number
   history: number[]
-  over: boolean
   power: number
 }

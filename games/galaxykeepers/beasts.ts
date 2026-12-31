@@ -557,7 +557,7 @@ export function stir(m: Monster, o: Beat, t: number) {
     })
     m.lows.forEach((l) => (l.rotation.x += ((scream ? 0.7 : 0.12) - l.rotation.x) * k))
     jaw.position.y += (-0.05 - scream * 0.13 - jaw.position.y) * k
-    // Eyes catch fire only when it has the nerve.
+    // The eyes brighten during eye contact and open wide during the silent lunge.
     eyes.scale.setScalar(
       Math.max(
         0.001,

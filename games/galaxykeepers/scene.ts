@@ -43,7 +43,7 @@ import { gapTo, reach, turnRate, type Ship } from './space'
 import { Stash } from './stash'
 import { outdoor, visibleScenery, type Glow, type Outdoor } from './surface'
 import { choose, type Option } from './use'
-import { bit, eyeOf, Lock, look, pack, step, type Body, type Input } from './walk'
+import { bit, eyeOf, Lock, look, pack, skillKey, step, type Body, type Input } from './walk'
 
 export type PanelName =
   '' | 'map' | 'ship' | 'bench' | 'comms' | 'wardrobe' | 'emotes' | 'yard' | 'store' | 'settings'
@@ -131,10 +131,10 @@ export class Game {
   private actors = new T.Group()
   private lineup = new Map<HeroId, Rig>()
   private lamps: { light: T.PointLight; glow?: Glow; power: number }[] = []
-  private torch = new T.SpotLight(0xfff0d8, 0, 34, 0.5, 0.75, 1)
+  private torch = new T.SpotLight(0xfff4dd, 0, 34, 0.43, 0.55, 1)
   private beams: T.SpotLight[] = []
   private cones: ReturnType<typeof shaft>[] = [] // the visible part of a crewmate's flashlight
-  private lootMat = clayMaterial({ rim: 0.35, detail: 0.3 })
+  private lootMat = clayMaterial({ rim: 0.21, detail: 0.7, wear: 0.58 })
   private seenMat = ghostMat()
   private hand = new T.Group()
   private handKey = ''
@@ -187,7 +187,6 @@ export class Game {
     }
     const t = this.torch
     t.castShadow = true
-    t.shadow.mapSize.set(1024, 1024)
     t.shadow.bias = -0.002
     t.shadow.normalBias = 0.03
     t.shadow.camera.near = 0.2
@@ -225,6 +224,11 @@ export class Game {
     w.onWheel = (d) => this.scroll(d)
     // Panels keep their key presses to themselves, so close them before they see M.
     window.addEventListener('keydown', this.panelKey, true)
+    const clearSkill = () => {
+      this.skillPress = false
+    }
+    window.addEventListener('blur', clearSkill, { signal: w.controller.signal })
+    document.addEventListener('pointerlockchange', clearSkill, { signal: w.controller.signal })
     ;(window as unknown as { __gk?: Game }).__gk = this
   }
   private panelKey = (e: KeyboardEvent) => {
@@ -266,6 +270,7 @@ export class Game {
     this.onUi()
   }
   open(panel: PanelName) {
+    if (this.me?.lock === Lock.dead && panel !== 'settings') return
     if (this.v.over || this.v.phase === 'choose') panel = panel === 'settings' ? panel : ''
     this.set({ panel })
     if (panel) {
@@ -328,7 +333,7 @@ export class Game {
     // Pointerup can refer to the other button when mouse buttons overlap. Consume
     // a physical press exactly once, never the possibly stale held state.
     if (
-      (k === 'KeyQ' || (k === 'Mouse2' && this.ui.locked)) &&
+      skillKey(b, k, this.ui.locked) &&
       v.phase === 'ground' &&
       b.lock === Lock.free &&
       !b.holstered &&
@@ -344,6 +349,7 @@ export class Game {
     }
     if (k === 'KeyT') send({ type: 'ping' })
     if (k === 'KeyF' && b.lock !== Lock.seat) {
+      if (!this.me?.battery) return this.w.props.notify('Battery empty · Recharge aboard the ship')
       send({ type: 'light' })
       this.w.sfx('toggle')
     }
@@ -478,6 +484,8 @@ export class Game {
     if (v.me) {
       const old = this.pred.state
       const far = old ? Math.hypot(old.x - v.me.body.x, old.z - v.me.body.z) : 99
+      if (v.me.body.lock === Lock.dead && this.ui.panel && this.ui.panel !== 'settings')
+        this.set({ panel: '' })
       this.pred.confirm(v.me.body as Body, v.me.ack)
       if (!old) {
         this.yaw = v.me.body.yaw
@@ -652,7 +660,7 @@ export class Game {
   private input(v: View): Input {
     const { w } = this,
       b = this.body!
-    const still = !!this.ui.panel || w.props.paused || v.phase === 'choose'
+    const still = b.lock === Lock.dead || !!this.ui.panel || w.props.paused || v.phase === 'choose'
     let bits = 0
     if (!still) {
       const free = this.ui.locked
@@ -932,7 +940,8 @@ export class Game {
         c.lock !== Lock.dead &&
         !(c.lock === Lock.seat)
       const r = m.rig.root
-      r.visible = !choosing && c.lock !== Lock.dead && !first && isInside(p.x) === inHere
+      const corpse = c.lock === Lock.dead && (c.recovery === 'field' || c.recovery === 'aboard')
+      r.visible = !choosing && (c.lock !== Lock.dead || corpse) && !first && isInside(p.x) === inHere
       if (mine && b && c.lock === Lock.seat && !this.ui.third) r.visible = false
       if (!mine && Math.hypot(p.x - this.w.camera.position.x, p.z - this.w.camera.position.z) < 0.5)
         r.visible = false
@@ -943,7 +952,7 @@ export class Game {
       const far = r.position.distanceTo(this.w.camera.position)
       actorDetail(r, far, detail)
       m.rig.face.root.visible = far < detail * 1.65
-      const lock = c.lock
+      const lock = corpse ? Lock.down : c.lock
       animate(
         m.rig,
         {
@@ -955,10 +964,13 @@ export class Game {
           crouch: mine && b ? b.crouch : c.crouch,
           lock,
           shots: mine && b ? b.shots : c.shots,
-          weapon: c.holstered || c.gesture || (c.bot && v.phase === 'space') ? 'none' : c.weapon,
+          weapon:
+            corpse || c.dragging || c.holstered || c.gesture || (c.bot && v.phase === 'space')
+              ? 'none'
+              : c.weapon,
           gesture: c.gesture,
           level: c.level,
-          busy: c.bag.some((q) => itemKinds[q.kind]?.big),
+          busy: !!c.dragging || c.bag.some((q) => itemKinds[q.kind]?.big),
           helping: 'helps' in c || 'digs' in c,
           hero: c.hero,
           fear: c.fear,
@@ -1035,19 +1047,6 @@ export class Game {
         p.y >
           this.level.ground.floor(p.x, p.z, this.level.ground.elevation(p.x, p.z) + 0.6, 0.3) +
             (q.high ? 1 : 1.7)
-      if (q.m.kind === 'shade' && Math.random() < dt * 9)
-        this.w.fx.emit(p.x, p.y + 0.2 + Math.random() * 1.1 + this.worldY, p.z, {
-          sprite: 'smoke',
-          n: 1,
-          color: 0x050609,
-          size: 0.3,
-          grow: 1.5,
-          life: 1.2,
-          speed: 0.3,
-          spread: 1,
-          area: 0.35,
-          alpha: 0.32,
-        })
       if (q.row[10] === 1 && q.m.kind === 'brute' && Math.random() < dt * 20)
         this.w.fx.emit(p.x, p.y + 2.2 + this.worldY, p.z, {
           sprite: 'smoke',
@@ -1267,7 +1266,8 @@ export class Game {
       camera.position.set(Math.sin(a) * 30, 12 + Math.sin(t * 0.2) * 3, Math.cos(a) * 30)
       camera.lookAt(0, 3, 0)
     } else if (b.lock === Lock.dead) {
-      const list = v.crew.filter((c) => c.lock !== Lock.dead),
+      const humans = v.crew.filter((c) => !c.bot && c.lock !== Lock.dead)
+      const list = humans.length ? humans : v.crew.filter((c) => c.lock !== Lock.dead),
         c = list[this.spectate % Math.max(1, list.length)],
         m = c && this.crew.get(c.id),
         p = m?.line.at() as V | undefined
@@ -1571,22 +1571,34 @@ export class Game {
       const here = this.wall ? roomAt(this.wall, w.camera.position.x, w.camera.position.z) : 0,
         want = this.shine(here, t, v, false)
       this.bright += (want - this.bright) * (1 - Math.exp(-dt * (want < this.bright ? 5 : 2)))
+      const hall = this.wall?.rooms[here]?.type === 'hall'
       const c = new T.Color(m.dark)
-      fog.color.copy(c).multiplyScalar(0.012 + this.bright * 0.03)
-      fog.near = 4
-      fog.far = 40 - 6 * ((this.wall?.rooms[here]?.level ?? 1) - 1)
-      w.scene.environmentIntensity = 0.008 + this.bright * 0.05
+      fog.color.copy(c).multiplyScalar(0.009 + this.bright * 0.021)
+      fog.near = 3
+      fog.far = 33 - 5 * ((this.wall?.rooms[here]?.level ?? 1) - 1)
+      // Keep a full cell of margin for walls shared with the next room.
+      const reach = (fog.far + cell) ** 2
+      this.rooms?.clusters.forEach((cluster, i) => {
+        const room = this.wall!.rooms[i]
+        cluster.visible = (room.x - w.camera.position.x) ** 2 + (room.z - w.camera.position.z) ** 2 < reach
+      })
+      const fill = this.bright * (hall ? 0.55 : 1)
+      w.scene.environmentIntensity = 0.004 + fill * 0.022
       w.light.intensity = 0
       w.hemi.color.copy(c)
-      w.hemi.groundColor.copy(c).multiplyScalar(0.6)
-      w.hemi.intensity = 0.075 + this.bright * 0.42
+      w.hemi.groundColor.copy(c).multiplyScalar(0.46)
+      w.hemi.intensity = 0.043 + fill * 0.22
     } else if (show) {
       const f = w.skybox.uniforms.horizon.value as T.Color
       fog.color.copy(f)
       fog.near = m.fog[0] * (1 - night * 0.6)
       fog.far = m.fog[1] * (1 - night * 0.42)
-      if (planet && !cabin) fog.far = Math.max(28, fog.far * (0.92 - 0.09 * wind))
-      w.scene.environmentIntensity = (cabin ? 0.25 : 0.55) * (1 - night * 0.975)
+      if (planet && !cabin) {
+        fog.near *= 0.7
+        fog.far = Math.max(27, fog.far * (0.84 - 0.12 * wind))
+        fog.color.multiplyScalar(0.8)
+      }
+      w.scene.environmentIntensity = (cabin ? 0.25 : planet ? 0.39 : 0.55) * (1 - night * 0.975)
       w.light.color.setHex(m.sun).lerp(new T.Color(0x7f9ad8), night)
       w.light.intensity = m.sunPower * (1 - night * 0.983)
       w.hemi.color.setHex(m.hemi[0])
@@ -1615,15 +1627,15 @@ export class Game {
     const { look } = w
     const fear = this.dread.fear
     look.exposure = inside
-      ? 1.22 - this.bright * 0.16
+      ? 1.13 - this.bright * 0.13
       : cabin && v.phase !== 'choose' && b.lock !== Lock.seat
         ? 0.89
         : 1
     look.vignette = Math.min(0.85, (inside ? 0.44 : 0.26) + fear * 0.24 + this.dread.jolt * 0.3)
-    look.bloom = 0.5
+    look.bloom = inside ? 0.39 : 0.5
     look.ao = 0.9
     look.shafts = show && !inside ? 0.35 * (1 - night) : 0
-    look.saturation = (inside ? 1 : 1.08) - fear * 0.24
+    look.saturation = (inside ? 0.91 : planet && !cabin ? 0.94 : 1.08) - fear * 0.24
     look.aberration = this.w.props.reducedMotion ? 0 : Math.max(0, fear - 0.5) * 0.5 + this.dread.jolt * 1.1
     look.grain = inside ? 0.022 + fear * 0.03 : 0.012
     const hp = this.me ? this.me.hp / this.me.max : 1,
@@ -1756,12 +1768,16 @@ export class Game {
     const cam = this.w.camera.position,
       zone = this.ui.zone,
       show = !!this.wall && zone !== 'space'
-    for (const l of this.rooms?.lamps ?? [])
-      l.mat.color.copy(l.hue).multiplyScalar(0.025 + this.shine(l.room, t, v) * 2.7)
-    for (const q of this.rooms?.shafts ?? []) {
-      const k = this.shine(q.room, t, v)
-      q.mesh.visible = k > 0.1
-      q.mesh.material.uniforms.power.value = k * (this.wall!.rooms[q.room].light === 'red' ? 0.42 : 0.17)
+    if (zone === 'inside' && this.rooms) {
+      for (const l of this.rooms.lamps)
+        if (this.rooms.clusters[l.room].visible)
+          l.mat.color.copy(l.hue).multiplyScalar(0.012 + this.shine(l.room, t, v) * 2.65)
+      for (const q of this.rooms.shafts) {
+        if (!this.rooms.clusters[q.room].visible) continue
+        const k = this.shine(q.room, t, v)
+        q.mesh.visible = k > 0.1
+        q.mesh.material.uniforms.power.value = k * (this.wall!.rooms[q.room].light === 'red' ? 0.32 : 0.135)
+      }
     }
     const night = show ? smooth(140, rules.night, v.day) : 1
     const list: { g: Glow; d: number; p: number }[] = []
@@ -1811,12 +1827,20 @@ export class Game {
     const boost = 1 + upLevel(v.up, 'lamp') * 0.3,
       me = this.me,
       b = this.body
-    const useful = (p?: V) =>
-      v.phase === 'ground' && !!p && !inShip(p) && (isInside(p.x) || night > 0.1 || v.at === 'quarry')
+    const useful = (p?: V) => (v.phase === 'ground' || v.phase === 'launch') && !!p && !inShip(p)
     const on = me?.light && me.lock < Lock.dead && useful(b)
-    this.torch.intensity = on ? 17 * boost : 0
+    this.torch.intensity = on ? 21 * boost : 0
     this.torch.distance = 30 * boost
-    this.torch.shadow.autoUpdate = !!on
+    // Respect automatic quality drops without compiling a second shader.
+    const mapSize = this.w.pipe.tier === 'low' ? 512 : this.w.pipe.tier === 'medium' ? 768 : 1024
+    const shadow = this.torch.shadow
+    if (shadow.mapSize.x !== mapSize) {
+      shadow.mapSize.set(mapSize, mapSize)
+      shadow.map?.dispose()
+      shadow.map = null
+      shadow.needsUpdate = true
+    }
+    shadow.autoUpdate = !!on
     if (b) {
       const d = look(this.yaw, this.pitch),
         y = this.eyeY + eyeOf(b)
@@ -2007,7 +2031,7 @@ export class Game {
         z = f.z,
         at = { x, y, z },
         here = isInside(x) === (this.ui.zone === 'inside')
-      if (f.k === 'gate' && mine) {
+      if ((f.k === 'gate' || f.k === 'banish') && mine) {
         this.yaw = f.a ?? this.yaw
         this.pitch = 0
         this.white = 0
@@ -2015,8 +2039,10 @@ export class Game {
         if (this.veil) this.veil.dataset.dark = '1'
         this.white = 1
         window.setTimeout(() => this.veil && delete this.veil.dataset.dark, 900)
-        w.sfx('servo', undefined, { rate: 0.6 })
-        w.sfx('clank', undefined, { gain: 0.7, rate: 0.7 })
+        if (f.k === 'gate') {
+          w.sfx('servo', undefined, { rate: 0.6 })
+          w.sfx('clank', undefined, { gain: 0.7, rate: 0.7 })
+        }
         continue
       }
       if (this.raidFx(f, mine, v)) continue
@@ -2318,16 +2344,6 @@ export class Game {
           break
         case 'dusk':
           w.sfx('bell', undefined, { rate: 0.32, gain: 0.22 })
-          break
-        case 'hiss':
-          fx.burst('smoke', x, y, z, { n: 16, color: 0x0a0b10, to: 0x030305 })
-          w.sfx('steam', at, { rate: 0.55, gain: 1 })
-          w.sfx('swipe', at, { rate: 0.4 })
-          break
-        case 'shriek':
-          w.sfx('alarm', at, { rate: 2.1, gain: 0.8 })
-          w.sfx('glass', at, { rate: 0.6, gain: 0.8 })
-          this.pulse(x, this.worldY + 0.12, z, 1.4, 0xdfe6ff)
           break
         case 'shed':
           fx.burst('splash', x, y + 1, z, { n: 60, color: [0xc48f78, 0x8c3a3c], size: 0.2, speed: 7 })
@@ -2683,6 +2699,7 @@ export class Game {
         for (const row of v.mobs) {
           const [id, index, x, y, z] = row
           if (
+            mobIds[index] !== 'shade' &&
             (resistsClubs(mobIds[index]) || row[9]) &&
             Math.hypot(x - b.x, y - b.y, z - b.z) < 6 &&
             this.level.ground.sees({ x: b.x, y: b.y + eyeOf(b), z: b.z }, { x, y: y + 1, z })
@@ -2692,6 +2709,13 @@ export class Game {
       }
       // Copy the exact crew identity, including when multiple people picked one hero.
       for (const [id, q] of this.mobs) {
+        if (q.m.kind === 'shade' && q.row[7] === 3 && q.m.root.visible) {
+          const p = q.m.root.position
+          if (
+            this.level.ground.sees({ x: b.x, y: b.y + eyeOf(b), z: b.z }, { x: p.x, y: p.y + 1.65, z: p.z })
+          )
+            put('gloam' + id, p.x, p.y + 1.2, p.z, 'is-bad', 'Flash F × ' + (3 - q.row[11]))
+        }
         const like = q.mask && v.crew[q.row[11]]
         if (!like || !q.mask!.root.visible || pilot) continue
         const p = q.mask!.root.position,
@@ -2711,21 +2735,24 @@ export class Game {
         if (c.id === this.id || pilot) continue
         const m = this.crew.get(c.id),
           p = (m?.line.at() as V | undefined) ?? c
-        if (isInside(p.x) !== (zone === 'inside') || c.lock === Lock.dead) continue
+        const body = c.lock === Lock.dead
+        if (isInside(p.x) !== (zone === 'inside') || (body && c.recovery !== 'field')) continue
         const far = d(p),
-          down = c.lock === Lock.down,
+          down = body || c.lock === Lock.down,
           caught = c.lock === Lock.held
         const chat = far < 9 && !down && !caught && inShip(b) && c.line
         const h = down ? 0.9 : heroes[c.hero].height + 0.3
-        const text = down
-          ? `${c.name} is down · ${Math.ceil(c.bleed)} s`
-          : caught
-            ? c.giantGrab
-              ? `A giant has ${c.name}`
-              : `${c.name} is caught! Help them break free`
-            : far > 14
-              ? `${c.name} · ${Math.round(far)} m`
-              : c.name
+        const text = body
+          ? c.name + ' · ' + (v.crew.some((q) => q.dragging === c.id) ? 'In tow' : 'Recover body')
+          : down
+            ? `${c.name} is down · ${Math.ceil(c.bleed)} s`
+            : caught
+              ? c.giantGrab
+                ? `A giant has ${c.name}`
+                : `${c.name} is caught! Help them break free`
+              : far > 14
+                ? `${c.name} · ${Math.round(far)} m`
+                : c.name
         put(
           'c' + c.id,
           p.x,
@@ -2868,6 +2895,8 @@ export class Game {
                   name: c.name,
                   hero: c.hero,
                   lock: c.lock,
+                  recovery: c.recovery,
+                  dragging: c.dragging,
                   x: c.x,
                   y: c.y,
                   z: c.z,

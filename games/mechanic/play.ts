@@ -136,6 +136,28 @@ export class Play {
   goggles = false
   manual = false
   scanPage = 0
+  pinIndex = 0
+  freestyle = false
+  togglePins() {
+    this.pinIndex = 0
+    this.w.send({ type: 'locate', on: !this.view?.pins })
+  }
+  selectPin() {
+    this.pinIndex = (this.pinIndex + 1) % Math.max(1, this.view?.pins?.length ?? 0)
+    this.onUi()
+  }
+  toggleMods() {
+    this.freestyle = !this.freestyle
+    if (this.freestyle) {
+      this.manual = false
+      if (document.pointerLockElement === this.w.canvas) document.exitPointerLock()
+    }
+    this.onUi()
+  }
+  pinPosition(i: number) {
+    const p = this.view?.pins?.[i]
+    return p ? this.project(v3(p.at), true) : undefined
+  }
   brushSize = 1
   private locate = -1
   private locateUntil = 0
@@ -257,6 +279,11 @@ export class Play {
     for (const b of boltIds) this.m.bolts[b] ??= 0
     this.pending = first ? [] : this.pending.filter((p) => p.s > v.ack)
     if (first || !v.diagnostics) this.scanPage = 0
+    if (first || v.phase !== 'work') {
+      this.freestyle = false
+      this.pinIndex = 0
+    }
+    if (this.pinIndex >= (v.pins?.length ?? 0)) this.pinIndex = 0
     for (const p of this.pending) act(this.m, this.id, p.op)
     if (this.lastVal && this.grip) act(this.m, this.id, ['val', this.lastVal.id, this.lastVal.v])
     touch(this.m)
@@ -365,7 +392,27 @@ export class Play {
       w.fx.burst('sparks', p[0], p[1], p[2], { n, size: 0.02, speed: 3, ...o })
     const puff = (n: number, o: Partial<Emit> = {}) =>
       w.fx.burst('dust', p[0], p[1], p[2], { n, size: 0.14, speed: 0.6, alpha: 0.28, ...o })
-    if (k === 'play') {
+    if (k === 'kaboom') {
+      w.shake(0.6)
+      w.audio.play('explosion')
+      w.fx.burst('shock', ...p, { size: 1.4 })
+      w.fx.burst('fire', p[0], p[1] + 0.55, p[2], { n: 48, speed: 5, size: 1.2, life: 0.7 })
+      w.fx.burst('smoke', p[0], p[1] + 0.8, p[2], { n: 24, speed: 2, size: 1.25, life: 2 })
+      spark(48, { speed: 6 })
+    } else if (k === 'rev') {
+      w.audio.play('shopIgnition', { rate: note === 'sport' ? 1.45 : 1 })
+      w.shake(note === 'sport' ? 0.17 : 0.07)
+      const flame = this.m?.mods.exhaust || note === 'sport'
+      for (const x of [-0.48, 0.48])
+        w.fx.burst(flame ? 'fire' : 'smoke', x, p[1] - 0.28, -2.24, {
+          dir: [x * 0.1, 0.1, -1],
+          speed: flame ? 5 : 1.8,
+          n: 18,
+          size: 0.36,
+          life: 0.6,
+        })
+      spark(8)
+    } else if (k === 'play') {
       if (note === 'cat') {
         w.sfx('pop', at, { rate: 0.9 })
         w.fx.burst('confetti', p[0], p[1], p[2], {
@@ -463,6 +510,9 @@ export class Play {
       if (k === 'Space' || k === 'Enter' || k === 'Mouse0') this.w.send({ type: 'ready' })
       return
     }
+    if (k === 'KeyL') return this.togglePins()
+    if (k === 'KeyJ') return this.toggleMods()
+    if (k === 'KeyN' && this.view?.pins) return this.selectPin()
     if (k === 'Mouse0') return this.press()
     if (k === 'KeyG') {
       this.locate = (this.locate + 1) % extras.length
@@ -2127,10 +2177,10 @@ export class Play {
     h.instanceMatrix.needsUpdate = true
   }
   // Screen position in percent, for labels.
-  project(p: T.Vector3): { x: number; y: number } | undefined {
+  project(p: T.Vector3, edge = false): { x: number; y: number } | undefined {
     const q = a1.copy(p).project(this.w.camera)
     if (q.z > 1) {
-      if (p === this.mark?.pos && (this.crew.lead === 'scanner' || this.now < this.locateUntil))
+      if (edge || (p === this.mark?.pos && (this.crew.lead === 'scanner' || this.now < this.locateUntil)))
         return { x: q.x < 0 !== this.mirrored ? 97 : 3, y: 50 }
       return
     }

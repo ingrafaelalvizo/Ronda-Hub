@@ -83,13 +83,11 @@ export type Table = {
   board: number[]
   street: number
   round: number
-  rounds: number
   turn: number
   dealer: number
   actor: number
   until: number
   phase: 'play' | 'runout' | 'result'
-  over: boolean
   price: number
   raiseBy: number
 }

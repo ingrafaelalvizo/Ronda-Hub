@@ -620,7 +620,7 @@ function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
           : ''
   const botSetting = game.settings.find((s) => s.key === botKey)
   const blackjack = game.id === 'blackjack'
-  const casino = blackjack || game.capabilities.includes('casino')
+  const casino = game.capabilities.includes('casino')
   const awarded = game.id === 'distrito' || game.id === 'pacto' || game.id === 'hackathon'
   const ranked =
     game.capabilities.includes('competitive') && !(game.id === 'pulso' && r.options.mode === 'workshop')

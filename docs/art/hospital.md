@@ -2,7 +2,7 @@
 
 ![Two surgeons repairing a heart](../../apps/web/public/hospital.jpg)
 
-Run a hospital with 1 to 6 players. Press **V** to switch between third person and a first-person view through your doctor's eyes. Treatments move in close and the mouse becomes your gloved hand.
+Play in first person with 1 to 8 people. Choose a job on the staff whiteboard. Each role has two places and only staffed departments receive new work. Press **T** to change roles during the shift. When the crew starts another shift everyone gets to choose again.
 
 ## Around the hospital
 
@@ -10,28 +10,19 @@ Try the toy cart on your right when you arrive. A turquoise ring marks the objec
 
 Squeak Dr. Quack, hug Nurse Teddy, squeeze a stress heart or dribble a foam ball near a patient to cheer them up once per visit. A stress heart also steadies your hand for 30 seconds. Look for the desk bell and coffee mug at reception. Coffee helps you run faster for 45 seconds but makes your hands shake.
 
-## A patient, start to finish
+## From waiting room to bedside
 
-1. Meet someone in the waiting room with **E** and lead them to an exam bed. Heavy cases travel on a stretcher, and a second player can push too.
-2. Press **E** at the bed. The first patient arrives with a diagnosis. About one in ten later arrivals needs an exam. Choose a tool with **1–5** or click its name. Follow the white rings with the highlighted tool to reveal the condition. You can use all five tools on anyone, and findings stay on the chart.
-3. The green recommendation shows the next step. Choose it to start care, collect medicine at the pharmacy or move the patient to a specialist room. You can also prepare a prescription at the bed. Using a portable kit for a specialist procedure lowers the quality of that step by 15%. The chart lists the full sequence, including an X-ray before a cast when required.
-4. After big treatments they rest in a ward bed. Check on them if they feel worse.
-5. Send them home when they are well.
+Press **B** to see the queue or approach someone and press **E**. Taking a patient reserves a bed for you. Most charts say exactly what they need. On mystery cases choose **Examine**, select instruments with **1–5** and follow the rings until you identify the condition. Press **X** to return to the bedside.
 
-## Treatments, easy to hard
+- **Main Surgeon** can choose **Bed** or **Chair**. Open **Procedures** for guided surgery or use **Freestyle** to take a tool and touch the highlighted rings. Try the saw on a limb, forceps on an organ or eye, then fit a replacement with Spare parts.
+- **Nurse** can vaccinate, take X-rays and provide non-surgical care. The glove leaves bruises and the sponge cleans up bruises and messes.
+- **Pharmacist** can give a patient the capsule on their chart or experiment. Wrong pills can cause a few surprises. To dose a friend, take a capsule at the pharmacy, leave the shelf, approach your friend and use **E** or the roster. Effects last eight seconds.
+- **Maintenance** can take a repair ticket or walk to a broken machine. Turn the dial to the indicated frequency and press the numbered contact. Follow the sequence to bring the equipment online.
 
-Use **B** at a bed to reopen the chart after choosing care or while someone rests. The procedure list lets you try the full sequence for any treatment, including CPR or surgery. Finishing the wrong procedure hurts the patient and the hospital’s reputation. It can be fatal and never counts as a cure. Press **X** to step away. Progress on an indicated operation stays with the patient.
+On guided procedures, use the contact marker to position the tool. Hold the right mouse button to steady your hand. During surgery **F** gives sleep gas and **Q** soaks up fluid. Optional AI nurses help with major procedures.
 
-Click in the ward to look around with the centered ring. **Esc** releases the mouse. A white crosshair shows where you're aiming during procedures. Use the contact marker to place the working tip. Follow the guides to stretch a joint, stitch a cut or repair a cloudy lens. Hold **right mouse** to steady your breath. During surgery **F** gives sleep gas and **Q** soaks up fluid. A second player can join an operation to pass tools with **R**, hold the opening wide and work the suction.
-
-## Trouble
-
-Ambulances, a crash with three patients, power cuts, a sneeze outbreak, a VIP, broken machines, someone collapsing in the waiting room and a sleepwalker heading for the street.
+The first cure counts immediately. You can keep experimenting without losing that win. **Waiting room** hands the patient back to the team with their changes intact. **Send home** ends the visit.
 
 ## The shift
 
-Cure enough patients before time runs out. Reaching the goal is worth up to four stars. The fifth needs about a third more patients and careful work. Money buys eight upgrades at the front desk, such as faster shoes, more beds or a second theatre. AI nurses can help small crews. Shifts last 6, 10 or 18 minutes.
-
-## Under the hood
-
-`sim.ts` runs patients, staff, events and scoring. `proc.ts` defines treatment steps such as tracing, holding, stitching or timing a click. `field.ts` draws the work area and `people.ts` the characters. `objects.ts` handles shared prop movement and collisions, while `playthings.ts` draws the props and the doctor's grip. Automated tests use simulated doctors to check balance.
+Shifts last 6, 10 or 18 minutes. Both cures and repairs count toward the team goal. Use the front desk to buy hospital upgrades.

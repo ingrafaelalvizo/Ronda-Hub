@@ -154,6 +154,8 @@ export default function Board(props: Props) {
       const moving =
         players.some((p) => p.active.length) || me.recent.some((b) => time - b.start < stepMs * 11 + 650)
       if (moving || dirty) {
+        const firstActive = me.active[0]?.number ?? me.sent + 1
+        for (const id of hits.keys()) if (id < firstActive) hits.delete(id)
         ctx.clearRect(0, 0, width, height)
         ctx.drawImage(art, 0, 0, width, height)
         for (const [seat, p] of players.entries()) {

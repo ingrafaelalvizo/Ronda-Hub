@@ -63,15 +63,13 @@ function Opponent({ player: q, s }: { player: Player; s: View }) {
         ) : s.phase === 'bet' ? (
           q.bet ? (
             'Ready'
-          ) : q.bank >= minimum ? (
-            'Betting'
           ) : (
-            'Out'
+            'Betting'
           )
         ) : s.phase === 'result' ? (
-          <strong className={resultStyle(q.net)}>{q.hands.length ? profit(q.net) : 'Out'}</strong>
+          <strong className={resultStyle(q.net)}>{q.hands.length ? profit(q.net) : 'Next deal'}</strong>
         ) : !q.hands.length ? (
-          'Out'
+          'Next deal'
         ) : q.hands.every((h) => h.held) ? (
           stateText(q.hands[0], q.hands.length > 1)
         ) : (
@@ -83,7 +81,7 @@ function Opponent({ player: q, s }: { player: Player; s: View }) {
   )
 }
 
-function Rules({ close, solo, timed }: { close: () => void; solo: boolean; timed: boolean }) {
+function Rules({ close, timed }: { close: () => void; timed: boolean }) {
   return (
     <div className="bj-overlay" onClick={close}>
       <section role="dialog" aria-label="How to play" onClick={(e) => e.stopPropagation()}>
@@ -108,8 +106,8 @@ function Rules({ close, solo, timed }: { close: () => void; solo: boolean; timed
           refund, or win 3 to 2 for an unsplit two-card 21.
         </p>
         <p>
-          Play money starts at $1,000 every match. Bet $10 to $500 in steps of $10.{' '}
-          {solo ? 'Finish ahead to win.' : 'The biggest stack wins.'} Below $10, you sit out.
+          Start with $1,000 in play money. Bet $10 to $500 in steps of $10. If you fall below $10, you’ll
+          start the next deal with $1,000.
         </p>
         {timed && (
           <p>
@@ -204,12 +202,11 @@ function Controls({
       <b>Waiting for the table…</b>
     ) : (
       <button className="bj-btn bright" onClick={() => send('next')}>
-        {s.over ? 'Final scores' : 'Next deal'}
+        Next deal
       </button>
     )
   if (s.phase === 'bet') {
     const max = limit(me.bank)
-    if (me.bank < minimum) return <b>Below the minimum · watching this deal</b>
     if (me.bet) return <b>Waiting for other bets…</b>
     function place(n: number) {
       set(n)
@@ -285,20 +282,10 @@ function Controls({
   )
 }
 
-function headline(s: View, me: Player, solo: boolean) {
+function headline(s: View, me: Player) {
+  if (s.phase !== 'bet' && !me.hands.length) return 'Joining next deal'
   if (s.phase === 'result') {
-    if (s.over) {
-      if (solo)
-        return me.bank === starting
-          ? 'Broke even'
-          : me.bank > starting
-            ? 'You won the match!'
-            : 'Dealer wins the match'
-      const leaders = s.players.filter((p) => !p.away).sort((a, b) => b.bank - a.bank)
-      if (leaders[1]?.bank === leaders[0].bank) return 'Tied for first · ' + money(leaders[0].bank)
-      return leaders[0] === me ? 'You won the table!' : leaders[0].name + ' wins the table'
-    }
-    if (!me.hands.length) return 'Deal complete'
+    if (me.bank < minimum) return money(starting) + ' refill next deal'
     if (me.hands[0].result === 'Blackjack') return 'Blackjack! ' + profit(me.net)
     return me.net > 0
       ? 'You won ' + money(me.net)
@@ -306,8 +293,7 @@ function headline(s: View, me: Player, solo: boolean) {
         ? 'Dealer wins · ' + profit(me.net)
         : 'Even · bet returned'
   }
-  if (s.phase === 'bet')
-    return me.bet ? 'Your bet is in' : me.bank >= minimum ? 'Place your bet' : 'Watching the table'
+  if (s.phase === 'bet') return me.bet ? 'Your bet is in' : 'Place your bet'
   if (s.phase === 'dealer') {
     const total = value(s.dealer).total
     if (natural(s.dealer)) return 'Dealer blackjack'
@@ -324,7 +310,6 @@ export default function Blackjack(p: GameProps) {
   const me = s.players.find((q) => q.id === p.me.id)!
   const others = s.players.filter((q) => q !== me && !q.away)
   const mine = s.who === me.id
-  const solo = s.players.length === 1
   const [sound] = useState(() => new Sound())
   const [rules, show] = useState(false)
   const [amount, set] = useState(() => Math.min(me.last, limit(me.bank)))
@@ -369,9 +354,9 @@ export default function Blackjack(p: GameProps) {
       (s.phase === 'play' && !s.players.find((q) => q.id === s.who)?.bot))
   const remaining = Math.max(0, Math.ceil((s.until - now) / 1000))
   const waiting = s.phase === 'bet' && !me.bet && me.bank >= minimum
-  const title = headline(s, me, solo)
+  const title = headline(s, me)
   const settled = s.phase === 'result'
-  const net = settled ? me.net : me.bank + (me.hands.length ? wager(me) : 0) - starting
+  const net = settled ? me.net : me.totalNet
   return (
     <div
       className={'bj-table' + (p.reducedMotion ? ' still' : '')}
@@ -385,7 +370,7 @@ export default function Blackjack(p: GameProps) {
       <div className="bj-meta">
         <span>
           <Gem size={17} />
-          Deal {s.round} / {s.rounds}
+          Deal {s.round}
         </span>
         <button onClick={() => show(true)}>
           <CircleHelp size={17} />
@@ -456,12 +441,12 @@ export default function Blackjack(p: GameProps) {
             <b>{me.wins}</b>
           </div>
           <div>
-            <small>{settled ? 'This deal' : 'Match net'}</small>
+            <small>{settled ? 'This deal' : 'Session net'}</small>
             <b className={resultStyle(net)}>{profit(net)}</b>
           </div>
         </div>
       </div>
-      {rules && <Rules close={() => show(false)} solo={solo} timed={s.multiplayer} />}
+      {rules && <Rules close={() => show(false)} timed={s.multiplayer} />}
     </div>
   )
 }

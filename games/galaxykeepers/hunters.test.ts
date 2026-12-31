@@ -4,6 +4,7 @@ import { isInside } from './ground'
 import { Sim } from './sim'
 import { stepMob } from './mobs'
 import { haunt } from './haunt'
+import { Lock } from './walk'
 
 const dt = 1 / 60
 function visit(world: string, seed: number, crew = 0) {
@@ -120,6 +121,124 @@ describe('landing site ecology', () => {
       stepMob(s, hunter, dt)
       expect(hunter.target).toBe('')
     }
+  })
+  it('keeps a Mimic hidden and quiet until it can ambush, and stops Snares through walls', () => {
+    const { s, b } = visit('moss', 12)
+    s.mobs = []
+    const r = s.level.rooms.find((q) => q.type === 'hall' && q.level === 1)!
+    Object.assign(b, { x: r.x, y: r.y, z: r.z + 2.4 })
+    const mimic = s.addMob('mimic', { x: r.x, y: r.y, z: r.z })!
+    mimic.think = 0
+    stepMob(s, mimic, dt)
+    expect(mimic.state).toBe('hide')
+    expect(mimic.target).toBe('')
+    expect(s.fx.some((f) => f.k === 'cry')).toBe(false)
+    const snare = s.addMob('lurker', { x: r.x, y: r.y + r.tall, z: r.z })!
+    b.z = r.z + 1.2
+    s.level.ground.add({ x: r.x, y: r.y + 2, z: r.z + 0.6, w: 2, h: 4, d: 0.2, look: 'none' })
+    for (const m of [mimic, snare]) stepMob(s, m, dt)
+    expect(mimic.state).toBe('hide')
+    expect(b.lock).toBe(Lock.free)
+    b.z = r.z - 1
+    for (const m of [mimic, snare]) stepMob(s, m, dt)
+    expect(mimic.state).toBe('wind')
+    expect(b.lock).toBe(Lock.held)
+  })
+  it('protects the ambush rules of the Hornback, Skitter, Blinker and Spitbloom', () => {
+    const { s, b } = visit('moss', 12)
+    s.mobs = []
+    const r = s.level.rooms.find((q) => q.type === 'hall' && q.level === 1)!
+    Object.assign(b, { x: r.x, y: r.y, z: r.z + 2.5, yaw: 0 })
+    const spawn = (kind: 'brute' | 'skitter' | 'stalker' | 'spitter') => {
+      const m = s.addMob(kind, { x: r.x, y: r.y, z: r.z - 2.5 })!
+      m.think = 0
+      return m
+    }
+    const brute = spawn('brute'),
+      skitter = spawn('skitter')
+    brute.hp = skitter.hp = 1
+    stepMob(s, brute, dt)
+    stepMob(s, skitter, dt)
+    expect(brute.state).toBe('roar')
+    expect(skitter.state).toBe('flee')
+    const spitter = spawn('spitter')
+    for (let i = 0; i < 45; i++) stepMob(s, spitter, dt)
+    expect(s.shots.some((q) => q.kind === 'acid')).toBe(true)
+    expect(spitter.z).toBe(r.z - 2.5)
+    const blinker = spawn('stalker')
+    stepMob(s, blinker, dt)
+    expect(blinker.state).toBe('freeze')
+    b.lock = Lock.down
+    stepMob(s, blinker, dt)
+    expect(blinker.state).not.toBe('freeze')
+  })
+  it('cancels a Lampmoth wind-up when light goes out or its target enters the facility', () => {
+    const { s, b, player } = visit('moss', 12)
+    s.mobs = []
+    Object.assign(b, { x: 30, y: s.level.ground.height(30, 0), z: 0 })
+    const moth = s.addMob('moth', { x: 30, y: b.y + 6, z: 4 })!
+    player.light = true
+    stepMob(s, moth, dt)
+    expect(moth.target).toBe(player.id)
+    moth.state = 'wind'
+    moth.t = 2
+    player.light = false
+    stepMob(s, moth, dt)
+    expect(moth.state).toBe('idle')
+    const r = s.level.rooms[0]
+    Object.assign(b, { x: r.x, y: r.y, z: r.z })
+    player.light = true
+    stepMob(s, moth, dt)
+    expect(moth.target).toBe('')
+  })
+  it('gives a crouching player room to pass a Hushhart, and warns before the Maw strikes', () => {
+    const { s, b, player } = visit('moss', 12)
+    s.mobs = []
+    const y = s.level.ground.height(30, 0)
+    Object.assign(b, { x: 30, y, z: 0, crouch: true })
+    const hart = s.addMob('hart', { x: 30, y: s.level.ground.height(30, 4), z: 4 })!
+    hart.think = 0
+    player.light = false
+    stepMob(s, hart, dt)
+    expect(hart.target).toBe('')
+    b.run = true
+    b.crouch = false
+    hart.think = 0
+    stepMob(s, hart, dt)
+    expect(hart.target).toBe(player.id)
+    const maw = s.addMob('maw', { x: 30, y, z: 0.5 })!
+    s.day = rules.night + 1
+    maw.think = 0
+    maw.t = 3
+    const hp = player.hp
+    stepMob(s, maw, dt)
+    expect(maw.state).toBe('wind')
+    expect(player.hp).toBe(hp)
+    for (let i = 0; i < 90; i++) stepMob(s, maw, dt)
+    expect(player.hp).toBeLessThan(hp)
+  })
+  it('puts a solitary Gloam in a clear sightline near a living player and retires it on departure', () => {
+    const { s, b } = visit('violet', 12)
+    s.mobs = []
+    const room = s.level.rooms.find((r) => r.type === 'hall' && r.level === 2)!
+    Object.assign(b, { x: room.x, y: room.y, z: room.z, lock: Lock.dead })
+    s.gloamAt = 0
+    s.visitT = 100
+    const planet = place('violet')!
+    haunt(s, planet, 1)
+    expect(s.mobs).toHaveLength(0)
+    b.lock = Lock.free
+    for (let i = 0; i < 12; i++) haunt(s, planet, 1)
+    const shades = s.mobs.filter((m) => m.kind === 'shade')
+    expect(shades).toHaveLength(1)
+    const m = shades[0]
+    expect(Math.hypot(m.x - b.x, m.z - b.z)).toBeGreaterThan(3)
+    expect(s.level.ground.sees({ x: b.x, y: b.y + 1.64, z: b.z }, { x: m.x, y: m.y + 2.3, z: m.z })).toBe(
+      true,
+    )
+    b.lock = Lock.down
+    stepMob(s, m, dt)
+    expect(m.hp).toBe(0)
   })
   it('copies the specific bot, joins the group and unmasks up close', () => {
     const { s, b } = visit('violet', 12, 3)

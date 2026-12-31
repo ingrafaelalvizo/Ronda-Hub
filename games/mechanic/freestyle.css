@@ -1,0 +1,121 @@
+.cm-bench {
+  font-size: 13px;
+  pointer-events: auto;
+  display: grid;
+  gap: 5px;
+  width: 252px;
+  margin-top: 3px;
+  color: white;
+}
+.cm-bench div {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.cm-bench button {
+  font: inherit;
+  line-height: 1.25;
+  font-weight: 800;
+  background: #332720;
+  color: #fff9e9;
+  border: 1px solid #fff5;
+  border-radius: 5px;
+  cursor: pointer;
+  padding: 7px 6px;
+  flex: auto;
+  box-shadow: 0 2px 3px #0003;
+}
+.cm-bench button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cm-bench kbd {
+  font: inherit;
+  font-size: 11px;
+  color: #ffc849;
+}
+.cm-bench button:hover,
+.cm-bench button[aria-pressed='true'],
+.cm-bench button[aria-expanded='true'] {
+  background: #a73418;
+}
+.cm-bench .cm-readout {
+  text-align: left;
+  background: #601a16;
+}
+.cm-bench .cm-readout strong {
+  color: #ffda72;
+  margin-right: 6px;
+}
+.cm-bench .cm-readout kbd {
+  float: right;
+}
+.cm-bench section {
+  border-radius: 7px;
+  background: #251b19ee;
+  padding: 10px;
+  max-height: 38vh;
+  overflow: auto;
+  box-shadow: 0 4px 15px #0004;
+}
+.cm-bench header {
+  font:
+    800 20px 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+.cm-bench header button {
+  flex: none;
+  padding: 1px 7px;
+}
+.cm-bench section p {
+  margin: 7px 1px;
+}
+.cm-bench .cm-danger {
+  color: #ffbb73;
+}
+.cm .cm-beacon {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid white;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  color: white;
+  background: #c73114;
+  font:
+    900 12px 'Nunito Sans Variable',
+    sans-serif;
+  box-shadow: 0 0 6px #0009;
+}
+.cm .cm-beacon.selected {
+  z-index: 1;
+  background: #ffdb54;
+  color: #3e2115;
+  width: 26px;
+  height: 26px;
+  animation: cm-ripple 1.2s ease-out infinite;
+}
+@keyframes cm-ripple {
+  from {
+    box-shadow: 0 0 0 2px #ffd345;
+  }
+  to {
+    box-shadow: 0 0 0 17px #ffd34500;
+  }
+}
+@media (max-width: 850px) {
+  .cm-bench {
+    width: 206px;
+    font-size: 11px;
+  }
+  .cm-bench button {
+    padding: 6px 3px;
+  }
+}

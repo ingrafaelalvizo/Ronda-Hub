@@ -397,6 +397,7 @@ export class Hub {
     r.ready.delete(id)
     r.waiting.delete(id)
     if (active && r.current) {
+      if (getGame(r.game)?.capabilities.includes('casino')) r.current.participants.delete(id)
       try {
         r.current.api.leave(id)
       } catch (e) {
@@ -793,6 +794,7 @@ export class Hub {
         return this.start(r, getGame(r.game)!)
       case 'end':
         check(r?.leader === id && r.current)
+        check(!getGame(r.game)?.capabilities.includes('casino'), 'Leave the table or switch games instead.')
         check(!r.current.api.busy?.(), busy)
         return this.finish(r, r.current.api.scores?.() ?? [])
       case 'propose': {

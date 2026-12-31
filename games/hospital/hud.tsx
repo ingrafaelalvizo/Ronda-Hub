@@ -329,7 +329,9 @@ export function Exam({ v, g, send }: { v: View; g: Game; send: GameProps['send']
           <span>{p.hp} HP</span>
         </header>
         <div>
-          {!need ? (
+          {v.shift && p.known ? (
+            <p>Exam complete. Press X to return to bedside.</p>
+          ) : !need ? (
             <p>
               <b>Unknown condition</b>
               <br />

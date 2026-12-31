@@ -1,22 +1,23 @@
 import type { GoalReader } from './types'
 import { choose, minimum, money, starting, value, type View } from '../../../games/blackjack/rules'
 
-export const blackjack: GoalReader = ({ state, id, options, now }) => {
+export const blackjack: GoalReader = ({ state, id, now }) => {
   const s = state as View | undefined
   const p = s?.players.find((q) => q.id === id)
   const current = s?.players.find((q) => q.id === s.who)
-  const rounds = s?.rounds ?? Number(options.rounds || 5)
-  const solo = s ? s.players.length === 1 : options.mode === 'practice'
-  const win = solo
-    ? 'Beat the dealer without going over 21. Finish ' + rounds + ' deals above ' + money(starting) + '.'
-    : 'Beat the dealer without going over 21. Have the biggest stack after ' + rounds + ' deals.'
+  const win = 'Beat the dealer without going over 21. Start with ' + money(starting) + ' in play money.'
   let next = 'Set your bet with chips, then press Deal'
   let urgent: string | undefined
   if (s && p) {
     const left = Math.ceil((s.until - now) / 1000)
     if (s.phase === 'result')
-      next = p.ready ? 'Wait for the table' : s.over ? 'See the final scores' : 'Press Next deal to continue'
-    else if (!p.bet && p.bank < minimum) next = 'Watch the table · below minimum bet'
+      next =
+        p.bank < minimum
+          ? '$1,000 refill next deal'
+          : p.ready
+            ? 'Wait for the table'
+            : 'Press Next deal to continue'
+    else if (s.phase !== 'bet' && !p.hands.length) next = 'You’ll join the next deal'
     else if (s.phase === 'bet') {
       if (p.bet) next = 'Wait for the other bets'
       else if (s.until && left <= 5) urgent = '$10 auto-bet in ' + Math.max(0, left) + 's'
@@ -39,7 +40,7 @@ export const blackjack: GoalReader = ({ state, id, options, now }) => {
     win,
     next,
     urgent,
-    progress: s && p ? 'Deal ' + s.round + '/' + rounds + ' · ' + money(p.bank) : undefined,
+    progress: s && p ? 'Deal ' + s.round + ' · ' + money(p.bank) : undefined,
     controls: [
       ['Chips', 'Add play money to your bet. Clear resets it.'],
       ['Deal', 'Commit $10–$500 for this deal.'],

@@ -1,6 +1,7 @@
 // Merged low-part models. Each limb or room becomes one mesh with color, roughness, metalness and glow per vertex.
 import * as T from 'three'
 import { bevelBox, bevelTube, windClock } from '../common/render'
+import { patina } from './patina'
 
 export type Finish = {
   rough?: number
@@ -159,11 +160,11 @@ export const gates = { box: { value: vectors() }, from: { value: vectors() }, si
 const gated = T.ShaderChunk.lights_fragment_begin
   .replace(
     'getPointLightInfo( pointLight, geometryPosition, directLight );',
-    '$& if (directLight.visible) directLight.color *= lampGate(UNROLLED_LOOP_INDEX);',
+    'if (any(greaterThan(pointLight.color,vec3(0.)))) { $& if (directLight.visible) directLight.color *= lampGate(UNROLLED_LOOP_INDEX); } else { directLight.visible = false; }',
   )
   .replace(
     'getSpotLightInfo( spotLight, geometryPosition, directLight );',
-    '$& if (directLight.visible) directLight.color *= lampGate(7 + UNROLLED_LOOP_INDEX);',
+    'if (any(greaterThan(spotLight.color,vec3(0.)))) { $& if (directLight.visible) directLight.color *= lampGate(7 + UNROLLED_LOOP_INDEX); } else { directLight.visible = false; }',
   )
   // Many scenes only use a few of the eleven fixed light slots. Spare dark
   // fragments the PBR evaluation without recompiling when lights turn on.
@@ -176,6 +177,7 @@ export type MatOptions = {
   coat?: number // color that settles on upward faces: moss, snow, ash
   coatAmount?: number
   panels?: boolean // wall plate seams and grime
+  wear?: number // chipped enamel and oxidized metal on equipment
   rim?: number
   rimColor?: number
   sway?: number
@@ -226,6 +228,8 @@ export function clayMaterial(o: MatOptions = {}): ClayMaterial {
       amount,
       haze,
       wind: windClock,
+      patina: { value: patina() },
+      wear: { value: o.wear ?? (o.panels ? 1 : 0) },
       lampBox: gates.box,
       lampFrom: gates.from,
       lampSide: gates.side,
@@ -235,7 +239,7 @@ export function clayMaterial(o: MatOptions = {}): ClayMaterial {
         '#include <common>',
         `#include <common>
         attribute vec3 surf; varying vec3 vSurf; varying vec3 vSpot; varying vec3 vUp; uniform float wind; uniform vec3 amount;
-        uniform vec3 fabric; uniform vec3 dye;`,
+        varying vec3 vLocal; uniform vec3 fabric; uniform vec3 dye;`,
       )
       .replace(
         '#include <color_vertex>',
@@ -250,7 +254,7 @@ export function clayMaterial(o: MatOptions = {}): ClayMaterial {
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        vSurf = surf; mat4 place = modelMatrix;
+        vLocal = position; vSurf = surf; mat4 place = modelMatrix;
         #ifdef USE_INSTANCING
           place = modelMatrix * instanceMatrix;
         #endif
@@ -266,9 +270,7 @@ export function clayMaterial(o: MatOptions = {}): ClayMaterial {
         `#include <common>
         varying vec3 vSurf; varying vec3 vSpot; varying vec3 vUp; uniform float flash; uniform vec3 tint, coat, rim, amount;
         float gh(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-        float gn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
-          return mix(mix(mix(gh(i), gh(i + vec3(1,0,0)), f.x), mix(gh(i + vec3(0,1,0)), gh(i + vec3(1,1,0)), f.x), f.y),
-            mix(mix(gh(i + vec3(0,0,1)), gh(i + vec3(1,0,1)), f.x), mix(gh(i + vec3(0,1,1)), gh(i + vec3(1,1,1)), f.x), f.y), f.z); }
+        varying vec3 vLocal; uniform sampler2D patina; uniform float wear;
         float gRough; uniform float haze; uniform vec4 lampBox[11], lampFrom[11], lampSide[11];
         float lampGate(int i){
           vec4 b = lampBox[i]; if (b.w < .5) return 1.;
@@ -292,26 +294,46 @@ export function clayMaterial(o: MatOptions = {}): ClayMaterial {
         '#include <color_fragment>',
         `#include <color_fragment>
         diffuseColor.rgb *= tint;
-        float grime = gn(vSpot * 1.1) * .6 + gn(vSpot * 5.3) * .3 + gn(vSpot * 17.) * .1; gRough = vSurf.x;
-        diffuseColor.rgb *= 1. + (grime - .5) * amount.x;
+        // Use local coordinates so the paint rides with each moving object.
+        // Two packed samples replace three octaves of per-pixel 3D noise.
+        vec2 plane = abs(vUp.y) > .6 ? vLocal.xz : vec2(vLocal.x + vLocal.z, vLocal.y);
+        vec4 tileWear = texture2D(patina, plane * .33);
+        vec4 scuffs = texture2D(patina, plane.yx * .83 + vLocal.xz * .09);
+        float grime = tileWear.r * .64 + scuffs.r * .36;
+        gRough = vSurf.x;
+        diffuseColor.rgb *= 1. + (grime - .5) * amount.x * 1.5;
+        float flatOnly = step(vSurf.z, .01);
+        float grow = smoothstep(.42, .85, vUp.y + (grime - .5) * 1.1) * amount.y * flatOnly;
+        diffuseColor.rgb = mix(diffuseColor.rgb, coat * (.7 + grime * .6), grow); gRough = mix(gRough, .92, grow);
+        float flake = tileWear.g * .72 + scuffs.g * .28;
+        float runoff = smoothstep(.55, .89, tileWear.b) * (1. - abs(vUp.y));
         #ifdef PANELS
-          vec2 wall = abs(vUp.y) > .6 ? vSpot.xz : vec2(vSpot.x + vSpot.z, vSpot.y);
-          vec2 tile = abs(vUp.y) > .6 ? vec2(2.) : vec2(2., 1.35);
-          vec2 cellv = wall / tile; cellv.x += abs(vUp.y) > .6 ? 0. : step(1., mod(floor(cellv.y), 2.)) * .5;
-          vec2 edge = abs(fract(cellv) - .5) * tile; vec2 gapv = tile * .5 - edge;
-          float seam = 1. - smoothstep(.012, .035, min(gapv.x, gapv.y));
+          bool slab = abs(vUp.y) > .6;
+          vec2 tile = slab ? vec2(1.5) : vec2(1.18, .56);
+          vec2 cellv = plane / tile;
+          if (!slab) cellv.x += step(1.,mod(floor(cellv.y),2.)) * .5;
+          vec2 gapv = (.5 - abs(fract(cellv) - .5)) * tile;
+          float dist = min(gapv.x, gapv.y);
+          float edge = 1. - smoothstep(.01,.084,dist);
+          float seam = 1. - smoothstep(.003,.019,dist);
           float plate = gh(vec3(floor(cellv), 3.));
-          vec2 bolt = abs(gapv - .13); float rivet = 1. - smoothstep(.018, .03, length(bolt));
-          float flatOnly = step(vSurf.z, .01);
-          diffuseColor.rgb *= mix(1., (.86 + plate * .26) * (1. - seam * .72) * (1. + rivet * .35), flatOnly);
-          float drip = smoothstep(.56, .86, gn(vec3(vSpot.x * 3., vSpot.y * .5, vSpot.z * 3.))) * (1. - abs(vUp.y));
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.5, .4, .34), drip * .7 * flatOnly);
-          float dirt = (1. - smoothstep(0., .9, vSpot.y)) * (1. - abs(vUp.y));
-          diffuseColor.rgb *= 1. - dirt * .45 * flatOnly;
-          gRough = mix(gRough, gRough + (plate - .5) * .3 + drip * .3, flatOnly);
+          float rivet = 1. - smoothstep(.012, .024, length(gapv - .065));
+          diffuseColor.rgb *= mix(1., (.81 + plate * .38) * (1. - seam * .80) * (1. + rivet * .75), flatOnly);
+          float dirt = (1. - smoothstep(.05, .70, vLocal.y)) * (1. - abs(vUp.y));
+          diffuseColor.rgb *= 1. - dirt * .55 * flatOnly;
+          flake += edge * .105 + dirt * .065;
+          float wet = smoothstep(.54,.7,tileWear.r) * max(0.,vUp.y);
+          gRough = mix(gRough + (plate - .5) * .27, .31, wet * .8);
+          diffuseColor.rgb *= 1. - wet * .35;
         #endif
-          float grow = smoothstep(.42, .85, vUp.y + (grime - .5) * 1.1) * amount.y * step(vSurf.z, .01);
-          diffuseColor.rgb = mix(diffuseColor.rgb, coat * (.7 + grime * .6), grow); gRough = mix(gRough, .92, grow);`,
+        if (wear > 0.) {
+          float damage = wear * flatOnly;
+          float chip = smoothstep(.598,.65,flake + runoff * .05);
+          vec3 rust = mix(diffuseColor.rgb * vec3(.41,.29,.21), vec3(.032,.038,.041), smoothstep(.67,.77,flake));
+          diffuseColor.rgb = mix(diffuseColor.rgb, rust, damage * max(chip,runoff * .81));
+          diffuseColor.rgb += vec3(.19,.205,.216) * scuffs.a * damage;
+          gRough = mix(gRough, .82, chip * damage) - scuffs.a * .28 * damage;
+        }`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -322,6 +344,14 @@ export function clayMaterial(o: MatOptions = {}): ClayMaterial {
         '#include <emissivemap_fragment>',
         `totalEmissiveRadiance = vColor.rgb * vSurf.z;
         float facing = 1. - abs(dot(normalize(vViewPosition), normal));
+        // In a blackout let the eye pick out a nearby wall and floor edge.
+        // A short falloff keeps distant doors, loot and creatures in shadow.
+        if (wear > 0. && vSpot.x > 220.) {
+          float nearWall = 1. - smoothstep(1.85, 5.8, length(vViewPosition));
+          float albedo = dot(diffuseColor.rgb, vec3(.3, .55, .15));
+          float relief = (.012 + min(.024, albedo * .12)) * (.91 + .23 * vUp.y + .18 * facing);
+          totalEmissiveRadiance += vec3(.91, 1., 1.15) * relief * nearWall;
+        }
         totalEmissiveRadiance += rim * facing * facing * facing;
         totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(1.6, .55, .4), flash);`,
       )

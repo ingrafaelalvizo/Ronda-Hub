@@ -13,7 +13,7 @@ function table(cards: number[], count = 1, bots = false) {
     handle: 'p' + i,
     name: 'Friend ' + i,
   }))
-  const options = { mode: bots ? 'house' : count === 1 ? 'practice' : 'table', rounds: '3' }
+  const options = { mode: bots ? 'house' : count === 1 ? 'practice' : 'table' }
   let time = 500
   const scores: Score[][] = []
   const ctx: GameContext = {
@@ -57,9 +57,9 @@ function table(cards: number[], count = 1, bots = false) {
 }
 
 describe('Blackjack', () => {
-  it('registers native solo, friends and two-bot tables without late joins', () => {
+  it('registers open-ended solo, friends and two-bot tables', () => {
     const g = getGame('blackjack')!
-    expect(g.lateJoin).toBe(false)
+    expect(g.lateJoin).toBe(true)
     expect(modules.has(g.id)).toBe(true)
     expect(g.limits(g.defaults)).toEqual([1, 6])
     expect(g.limits({ mode: 'house' })).toEqual([1, 4])
@@ -216,22 +216,26 @@ describe('Blackjack', () => {
     expect(y.me().bank).toBe(800)
     expect(y.me().hands).toHaveLength(2)
   })
-  it('ends a busted solo match and settles the scores exactly once', () => {
+  it('refills a busted solo player only at the next deal without changing net winnings', () => {
     const x = table([5, 9, 3, 8, 1])
     x.deal(500)
     x.send('double')
     x.settle()
-    expect(x.view().over).toBe(true)
     expect(x.me().bank).toBe(0)
+    expect(x.goal().next).toContain('$1,000')
     x.send('next')
     x.send('next')
     x.advance()
-    expect(x.scores).toHaveLength(1)
-    expect(x.scores[0][0].points).toBe(0)
+    expect(x.scores).toHaveLength(0)
+    expect(x.view().round).toBe(2)
+    expect(x.me().bank).toBe(1000)
+    expect(x.me().totalNet).toBe(-1000)
+    x.deal(100)
+    expect(x.me().bank).toBe(900)
   })
-  it('runs three deals against the dealer and two independent bots, then reports only real players', () => {
+  it('keeps dealing to two independent bots beyond the former limit', () => {
     const x = table([5, 7, 1, 6, 10, 20, 4, 10, 8, 9], 1, true)
-    for (let round = 1; round <= 3; round++) {
+    for (let round = 1; round <= 20; round++) {
       x.deal()
       expect(x.view().round).toBe(round)
       x.settle()
@@ -239,8 +243,8 @@ describe('Blackjack', () => {
       expect(x.view().players.every((p) => p.hands.length && p.hands.every((h) => h.result))).toBe(true)
       x.send('next')
     }
-    expect(x.scores).toHaveLength(1)
-    expect(x.scores[0].map((q) => q.id)).toEqual(['p0'])
+    expect(x.scores).toHaveLength(0)
+    expect(x.api.scores!().map((q) => q.id)).toEqual(['p0'])
   })
   it('moves on when the active player leaves, with no extra seats or chips on rejoin', () => {
     const x = table([3, 4, 5, 6, 7, 8], 2)
@@ -258,9 +262,12 @@ describe('Blackjack', () => {
   it('never stalls a six-player room when every guest stops responding', () => {
     const x = table(Array(14).fill(9), 6)
     for (let n = 0; n < 50; n++) x.advance(31000)
-    expect(x.scores).toHaveLength(1)
-    expect(x.scores[0]).toHaveLength(6)
-    expect(x.scores[0].every((p) => p.points === 1000)).toBe(true)
+    expect(x.view().round).toBeGreaterThan(3)
+    expect(x.scores).toHaveLength(0)
+    expect(x.view().players).toHaveLength(6)
+    expect(x.view().players.every((p) => p.bank + (x.view().phase === 'result' ? 0 : p.bet) === 1000)).toBe(
+      true,
+    )
   })
   it('uses only the public up card for hints and recommends keeping a pair of tens', () => {
     const a = table([9, 6, 9, 10])
@@ -270,7 +277,7 @@ describe('Blackjack', () => {
     expect(a.goal().next).toBe(b.goal().next)
     expect(a.goal().next).toMatch(/Stand/)
   })
-  it('lets other players complete the match after someone loses their stack', () => {
+  it('returns a busted guest to the very next deal without changing the other stack', () => {
     const x = table([2, 8, 9, 3, 9, 7, 1], 2)
     x.bet(500)
     x.bet(20, 1)
@@ -278,14 +285,32 @@ describe('Blackjack', () => {
     x.send('double')
     x.settle()
     expect(x.me().bank).toBe(0)
-    expect(x.view().over).toBe(false)
+    const other = x.view().players[1].bank
     x.send('next')
     x.send('next', 1)
+    expect(x.view().players.map((p) => p.bank)).toEqual([1000, other])
     x.bet(10)
-    expect(x.me().bet).toBe(0)
+    expect(x.me().bet).toBe(10)
     x.bet(10, 1)
     expect(x.view().phase).toBe('deal')
-    expect(x.me().hands).toHaveLength(0)
+    expect(x.me().hands).toHaveLength(1)
+  })
+  it('seats a new friend next deal and restores solo timing after they leave', () => {
+    const x = table([3, 4, 5, 6, 7, 8], 2)
+    x.api.leave('p1')
+    x.bet()
+    x.advance(1100)
+    expect(x.view().until).toBe(0)
+    x.api.join(x.guests[1])
+    expect(x.view().until).toBeGreaterThan(0)
+    expect(x.view().players[1].hands).toEqual([])
+    x.settle()
+    x.send('next')
+    x.deal()
+    expect(x.view().players[1].hands).toHaveLength(1)
+    x.api.leave('p1')
+    expect(x.view().multiplayer).toBe(false)
+    expect(x.view().until).toBe(0)
   })
   it('provides a pregame guide and unlocks natural only once the dealer has lost', () => {
     const x = table([0, 5, 9, 10])

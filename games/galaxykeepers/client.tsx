@@ -339,8 +339,20 @@ function Choose({ v, g, me, send }: { v: View; g: Game; me: string; send: GamePr
 function objective(v: View, me: View['crew'][number], cargo: number, carried: number): [string, string] {
   const at = place(v.at),
     captain = v.captain === me.id
-  if (me.lock === Lock.down) return ['You are down', 'Hold on. A crewmate can revive you']
-  if (me.lock === Lock.dead) return ['Waiting for a clone', 'You return when the ship leaves']
+  if (me.lock === Lock.down) return ['Bleeding out', 'A crewmate can stabilize you before you die']
+  if (me.lock === Lock.dead)
+    return [
+      'Spectating',
+      'Revival at Halo Bazaar · ' + (me.recovery === 'aboard' ? 'Free' : rules.cloneFee + ' credits'),
+    ]
+  if (me.dragging)
+    return [
+      'Dragging ' + v.crew.find((c) => c.id === me.dragging)?.name,
+      'Bring them inside the ship for free station revival · G to release',
+    ]
+  if (v.crew.some((c) => c.lock === Lock.dead) && v.phase === 'ground' && v.at === 'halo')
+    return ['Revive your crew', 'Press E at Supplies on the station']
+  if (!me.battery && !inShip(me)) return ['Flashlight depleted', 'Return to the ship to recharge']
   if (v.phase === 'landing') return ['Landing on ' + at?.name, at?.note ?? '']
   if (v.phase === 'launch') return ['Get aboard!', 'The ramp closes in ' + Math.ceil(v.left) + ' s']
   if (v.phase === 'space' && v.raid) {
@@ -532,7 +544,11 @@ function Play({
               </span>
               <em>
                 {c.lock === Lock.dead
-                  ? 'Lost'
+                  ? c.recovery === 'aboard'
+                    ? 'Recovered'
+                    : c.recovery === 'field'
+                      ? 'Body'
+                      : 'Lost'
                   : c.lock === Lock.down
                     ? `Down ${Math.ceil(c.bleed)}`
                     : c.lock === Lock.held && !c.giantGrab
@@ -556,20 +572,22 @@ function Play({
           ))}
         </ul>
       </Slot>
-      <Slot at="top" className="gk-goal">
-        <strong key={title}>{title}</strong>
-        <span>{sub}</span>
-        {danger && (
-          <div className={'gk-clock' + (left < 60 ? ' is-late' : v.day > rules.dusk ? ' is-dusk' : '')}>
-            <i style={{ '--d': Math.min(1, v.day / rules.day) } as React.CSSProperties} />
-            {v.day < rules.dusk
-              ? `Dusk in ${clock(rules.dusk - v.day)}`
-              : v.day < rules.night
-                ? `Nightfall in ${clock(rules.night - v.day)}`
-                : `Night · ship leaves in ${clock(left)}`}
-          </div>
-        )}
-      </Slot>
+      {me.lock !== Lock.dead && (
+        <Slot at="top" className="gk-goal">
+          <strong key={title}>{title}</strong>
+          <span>{sub}</span>
+          {danger && (
+            <div className={'gk-clock' + (left < 60 ? ' is-late' : v.day > rules.dusk ? ' is-dusk' : '')}>
+              <i style={{ '--d': Math.min(1, v.day / rules.day) } as React.CSSProperties} />
+              {v.day < rules.dusk
+                ? `Dusk in ${clock(rules.dusk - v.day)}`
+                : v.day < rules.night
+                  ? `Nightfall in ${clock(rules.night - v.day)}`
+                  : `Night · ship leaves in ${clock(left)}`}
+            </div>
+          )}
+        </Slot>
+      )}
       <Slot at="right" className="gk-feed">
         <Feed list={feed} />
       </Slot>
@@ -666,7 +684,19 @@ function Play({
                 </i>
               </span>
             )}
-            {!me.light && <Flashlight size={16} className="gk-off" />}
+            <span className={'gk-cell' + (!me.light ? ' is-off' : '') + (me.battery <= 20 ? ' is-low' : '')}>
+              <Flashlight size={16} />
+              <b>{me.battery}%</b>
+              <small>
+                {inShip(me) && me.battery < 100
+                  ? 'Charging'
+                  : !me.battery
+                    ? 'Return to ship'
+                    : me.light
+                      ? 'Light on'
+                      : 'Light off'}
+              </small>
+            </span>
           </div>
         </Slot>
       )}
@@ -705,12 +735,22 @@ function Play({
         </div>
       )}
       {me.lock === Lock.dead && (
-        <div className="gk-big">
-          <Skull size={22} /> Watching {g.ui.watch || 'the crew'}
-          <small>Click to change view. A clone waits on the ship when it leaves</small>
+        <div className="gk-big gk-spectating">
+          <Skull size={22} /> {g.ui.watch ? 'Watching ' + g.ui.watch : 'Emergency recall'}
+          <small>
+            {g.ui.watch ? 'Click or Space to cycle · ' : ''}
+            {me.recovery === 'aboard'
+              ? 'Body aboard · Free revival'
+              : me.recovery === 'field'
+                ? 'Drag body aboard for free revival'
+                : 'Revival costs ' + rules.cloneFee + ' credits'}{' '}
+            at Halo Bazaar Supplies
+          </small>
         </div>
       )}
-      {!g.ui.locked && !g.ui.panel && !p.paused && <div className="gk-click">Click to look around</div>}
+      {me.lock !== Lock.dead && !g.ui.locked && !g.ui.panel && !p.paused && (
+        <div className="gk-click">Click to look around</div>
+      )}
       <Slot at="bottom-right" className="gk-help">
         {me.lock < Lock.down && <Prompts list={keys} />}
         <Btn
@@ -723,6 +763,7 @@ function Play({
       </Slot>
       {!post &&
         !v.raid &&
+        me.lock !== Lock.dead &&
         (danger || v.phase === 'space' || (v.phase !== 'ground' && at?.kind === 'danger')) && (
           <Slot at="left" className="gk-coach">
             <Coach

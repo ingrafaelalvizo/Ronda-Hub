@@ -1172,17 +1172,19 @@ export function Panels({ ui }: { ui: UI }) {
           >
             {ui.pending ? 'Leave anyway' : 'Leave for home'}
           </button>
-          {r.phase === 'playing' && r.leader === me.id && (
-            <button
-              className="soft"
-              onClick={() => {
-                send({ type: 'end' })
-                close()
-              }}
-            >
-              End round for everyone
-            </button>
-          )}
+          {r.phase === 'playing' &&
+            r.leader === me.id &&
+            !getGame(r.game)?.capabilities.includes('casino') && (
+              <button
+                className="soft"
+                onClick={() => {
+                  send({ type: 'end' })
+                  close()
+                }}
+              >
+                End round for everyone
+              </button>
+            )}
           <button className="link" onClick={close}>
             Cancel
           </button>

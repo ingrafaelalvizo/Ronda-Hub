@@ -1,5 +1,6 @@
 // Client scene: camera, prediction, people, first person work and feedback.
 import * as T from 'three'
+import { Clinic } from './clinic'
 import type { World } from '../common/stage'
 import { Predictor, Timeline } from '../common/predict'
 import { clamp, rng } from '../common/net'
@@ -50,12 +51,13 @@ type Actor = {
   foot: number
 }
 type Pop = { type: string; kind: string; x: number; z: number; text?: string; who?: string }
-export type Ui = { panel: '' | 'board' }
+export type Ui = { panel: '' | 'board' | 'roles' | 'cases' }
 export class Game {
   b: Building
   field: Field
   items: Playthings
-  eye = false
+  clinic: Clinic
+  readonly eye = true
   yaw = Math.PI
   pitch = 0.2
   tool = 0
@@ -91,7 +93,6 @@ export class Game {
   private rings: T.Mesh[] = []
   private models: Record<string, T.BufferGeometry> = {}
   private dark = 0
-  private far = 3.3
   private beat = 0
   private traces: { ctx: CanvasRenderingContext2D; tex: T.CanvasTexture; x: number; site: string }[] = []
   private relock = false
@@ -116,6 +117,7 @@ export class Game {
     this.b = build(w)
     this.skin = clayMaterial({ rim: 0.12 })
     this.field = new Field(w, this.b.material)
+    this.clinic = new Clinic(w, this.b.material)
     this.items = new Playthings(w.scene, this.b.material)
     this.ambulance = w.group(w.scene, 40, 0, -60)
     solid(this.ambulance, ambulanceModel(), this.b.material)
@@ -175,6 +177,7 @@ export class Game {
       this.pitch = clamp(this.pitch + e.movementY * 0.0019, -0.55, this.eye ? 1.4 : 1.05)
     }
     w.onPointer = (_x, _y, phase, button) => {
+      if (phase === 'down' && button === 0 && !this.run && this.duty?.patient) this.clinic.use()
       if (button === 0 && phase === 'down' && this.run && this.k > 0.55) this.tap = true
       if (phase === 'cancel') this.tap = false
     }
@@ -199,7 +202,6 @@ export class Game {
       if (this.busy) return
       if (this.view.items.some((it) => it.owner === w.id))
         this.items.distance = clamp(this.items.distance + d * 0.0008, 0.42, 0.88)
-      else this.far = clamp(this.far + d * 0.002, 1.8, 4.6)
     }
     w.onKey = (k) => this.press(k)
     w.props.subscribe((e: Pop) => {
@@ -209,6 +211,7 @@ export class Game {
   }
   close() {
     for (const a of this.actors.values()) a.person.dispose()
+    this.clinic.dispose()
     this.field.dispose()
     forget()
   }
@@ -224,7 +227,14 @@ export class Game {
   }
   // The cursor is free while hands are busy or a panel is open.
   get busy() {
-    return !!this.run || !!this.ui.panel || !!this.view.over
+    return !!this.run || !!this.ui.panel || !!this.view.over || this.assigned
+  }
+  get duty() {
+    return this.view?.crew?.find((c) => c.id === this.w.id)?.duty
+  }
+  get assigned() {
+    const d = this.duty
+    return !!this.view?.shift && (!d?.role || !!d.patient || !!d.pharmacy || !!d.repair)
   }
   private act(type: string, key = '') {
     this.w.send({ type, key, id: '', n: 0 })
@@ -242,14 +252,23 @@ export class Game {
       if (k === 'KeyF') this.w.sfx('steam', undefined, { gain: 0.4 })
       return
     }
+    if (v.shift) {
+      if (k === 'KeyT') {
+        this.open(this.ui.panel === 'roles' ? '' : 'roles')
+        return
+      }
+      if (!this.duty?.role) return
+      if (this.assigned && !this.ui.panel) {
+        if (k === 'KeyX') this.act('quit')
+        return
+      }
+      if (k === 'KeyB') {
+        this.open(this.ui.panel === 'cases' ? '' : 'cases')
+        return
+      }
+    }
     if (this.ui.panel) {
       if (k === 'KeyE' || k === 'KeyX') this.open('')
-      return
-    }
-    if (k === 'KeyV') {
-      this.eye = !this.eye
-      this.pitch = clamp(this.pitch, -0.55, 1.05)
-      this.onUi?.()
       return
     }
     const holding = v.items.some((it) => it.owner === this.w.id)
@@ -299,6 +318,8 @@ export class Game {
           spin: 4,
         })
     switch (e.kind) {
+      case 'whiteboard':
+        return this.open('roles')
       case 'board':
         return this.open('board')
       case 'tell':
@@ -380,8 +401,14 @@ export class Game {
   private receive(v: View) {
     const old = this.state
     this.state = v
-    if (v.items.some((it) => it.owner === this.w.id) && !old?.items.some((it) => it.owner === this.w.id))
-      this.eye = true
+    const d = this.duty,
+      prev = old?.crew.find((c) => c.id === this.w.id)?.duty
+    if (d && (!prev || prev.version !== d.version || prev.role !== d.role)) {
+      this.ui.panel = ''
+      this.clinic.reset(d.role)
+      if (v.me) this.yaw = v.me.body.yaw
+      this.onUi?.()
+    }
     const now = performance.now()
     if (v.me) {
       if (!old?.me) this.yaw = v.me.body.yaw
@@ -426,7 +453,7 @@ export class Game {
     const w = this.w,
       r = v.run
     if (!r) {
-      const free = !this.ui.panel && !v.over
+      const free = !this.busy
       const step = tidyStep({
         mx: free ? w.steer : 0,
         mz: free ? w.throttle : 0,
@@ -540,11 +567,12 @@ export class Game {
     this.feel(v, dt)
     this.people(v, me, dt, t)
     this.camera(v, me, dt)
+    this.clinic.frame(v, this.duty, dt, t)
     this.items.update(
       v,
       w.camera,
       w.id,
-      this.eye && !v.run && !v.over && this.k < 0.2,
+      this.eye && !v.run && !v.over && !this.assigned && this.k < 0.2,
       inks[(v.crew.find((c) => c.id === w.id)?.i ?? 0) % 6],
       w.keys.has('KeyR'),
       dt,
@@ -787,10 +815,26 @@ export class Game {
       const theatre = major.includes(kind as Op['kind'])
       a.person.root.position.set(s.x, 0, s.z)
       a.person.root.rotation.y = s.yaw + Math.PI
+      a.person.bone('head').scale.setScalar(c.duty.effect === 1 ? 1.65 : 1)
+      for (const foot of ['footL', 'footR'] as const)
+        a.person.bone(foot).scale.setScalar(c.duty.effect === 3 ? 0.38 : 1)
+      if (c.duty.effect === 4 && !w.props.reducedMotion)
+        a.person.root.position.y += Math.max(0, Math.sin(t * 6)) * 0.18
       a.person.update(dt, t + c.i, {
         act,
         speed: s.speed,
-        mood: v.over ? 'happy' : c.sneeze ? 'pain' : kind ? 'focus' : 'calm',
+        mood:
+          c.duty.effect === 5
+            ? 'laugh'
+            : c.duty.effect === 8
+              ? 'sleep'
+              : v.over
+                ? 'happy'
+                : c.sneeze
+                  ? 'pain'
+                  : kind
+                    ? 'focus'
+                    : 'calm',
         mask: c.mask || theatre,
         cap: theatre,
         sneeze: a.sneeze || undefined,
@@ -903,6 +947,7 @@ export class Game {
       }),
       k = scaleOf({ seed: p.look, age: p.age })
     let s = place(a, p)
+    if (p.chart?.owner) a.at = s = { x: p.x, z: p.z, yaw: p.yaw, speed: 0 }
     // What I push stays right in front of me instead of trailing the network.
     if (me && p.lead === this.w.id && p.ride) {
       const ahead = p.ride === 2 ? 1.45 : 0.95
@@ -945,31 +990,38 @@ export class Game {
       }
     }
     const resting = p.need === 'rest' && site?.kind === 'ward'
-    const mood: Mood = p.arrest
-      ? 'sleep'
-      : p.asleep
-        ? 'sleep'
-        : p.op && major.includes(p.op as Op['kind'])
-          ? 'sleep'
-          : p.well || p.heal >= 1
-            ? 'happy'
-            : p.trouble
-              ? 'pain'
-              : p.mark === 'laugh'
-                ? 'laugh'
-                : resting
-                  ? p.look % 3
-                    ? 'sleep'
-                    : 'calm'
-                  : p.hp < 45
-                    ? 'pain'
-                    : p.mood < 30
-                      ? 'angry'
-                      : p.mood < 60
-                        ? 'sad'
-                        : p.look % 4 === 0
-                          ? 'pain'
-                          : 'calm'
+    const mood: Mood =
+      p.chart && v.t - p.chart.when < 2 && p.chart.action === 'punch'
+        ? 'pain'
+        : p.chart?.effect === 5 && v.t - p.chart.when < 6
+          ? 'laugh'
+          : p.chart?.effect === 8 && v.t - p.chart.when < 6
+            ? 'sleep'
+            : p.arrest
+              ? 'sleep'
+              : p.asleep
+                ? 'sleep'
+                : p.op && major.includes(p.op as Op['kind'])
+                  ? 'sleep'
+                  : p.well || p.heal >= 1
+                    ? 'happy'
+                    : p.trouble
+                      ? 'pain'
+                      : p.mark === 'laugh'
+                        ? 'laugh'
+                        : resting
+                          ? p.look % 3
+                            ? 'sleep'
+                            : 'calm'
+                          : p.hp < 45
+                            ? 'pain'
+                            : p.mood < 30
+                              ? 'angry'
+                              : p.mood < 60
+                                ? 'sad'
+                                : p.look % 4 === 0
+                                  ? 'pain'
+                                  : 'calm'
     if (a.kick > 0) a.kick = Math.max(0, a.kick - dt * 2.4)
     const hic = p.mark === 'hiccup' && Math.sin(t * 1.9 + p.look) > 0.985
     if (hic) root.position.y += 0.05
@@ -986,6 +1038,7 @@ export class Game {
       mask: v.outbreak > 0 && p.look % 3 === 0,
     }
     a.person.update(dt, t, state)
+    this.clinic.decorate(a.person, p, v)
     root.visible = true
     if (p.arrest) root.position.y += Math.sin(t * 2) * 0.002
     // Wheelchair or stretcher
@@ -1009,7 +1062,7 @@ export class Game {
           this.w.sfx('clank', { x: s.x, z: s.z }, { gain: 0.07, range: 9, rate: 1.7 }),
         )
     }
-    const wrap = act === 'lie' && !['cpr', 'xray', 'exam'].includes(p.op) && site?.kind !== 'xray'
+    const wrap = !p.chart && act === 'lie' && !['cpr', 'xray', 'exam'].includes(p.op) && site?.kind !== 'xray'
     if (wrap && !a.cover)
       a.cover = solid(
         this.w.scene,
@@ -1073,29 +1126,10 @@ export class Game {
     }
     const on = !!v.run && !!op
     this.k = clamp(this.k + (on ? dt : -dt) / (slow ? 0.01 : 0.55), 0, 1)
-    // Third person
-    const back = new T.Vector3(
-      Math.sin(this.yaw) * Math.cos(this.pitch),
-      Math.sin(this.pitch),
-      Math.cos(this.yaw) * Math.cos(this.pitch),
-    )
-    const body = me ?? { x: spots.spawn.x, z: spots.spawn.z },
-      eye = new T.Vector3(body.x, 1.52, body.z),
-      side = 0.32
-    const sx = Math.cos(this.yaw) * side,
-      sz = -Math.sin(this.yaw) * side
-    if (clear(eye.x, eye.z, sx / side, sz / side, side + 0.12, 0.1) > side + 0.1)
-      eye.add(new T.Vector3(sx, 0, sz))
-    const flat = Math.hypot(back.x, back.z)
-    let far = this.far
-    far = Math.min(far, clear(eye.x, eye.z, back.x / flat, back.z / flat, far * flat + 0.2) / flat)
-    if (back.y > 0.01) far = Math.min(far, Math.max(1.4, (2.86 - eye.y) / back.y))
-    if (back.y < -0.01) far = Math.min(far, (eye.y - 0.25) / -back.y)
-    this.reach += (far - this.reach) * (far < this.reach ? Math.min(1, dt * 22) : Math.min(1, dt * 5))
-    const at = eye.clone().addScaledVector(back, Math.max(0.25, this.reach)),
+    const body = me ?? spots.spawn,
+      at = new T.Vector3(body.x, 1.6, body.z),
       rotation = new T.Quaternion().setFromEuler(new T.Euler(-this.pitch, this.yaw, 0, 'YXZ'))
-    if (this.eye) at.set(body.x, 1.6, body.z)
-    let fov = this.eye ? 70 : 58
+    let fov = 70
     if (me?.run && !slow) fov += 4
     this.fov += (fov - this.fov) * Math.min(1, dt * 5)
     // First person
@@ -1159,7 +1193,6 @@ export class Game {
       if (mine.cover && !mine.person.root.visible) mine.cover.visible = false
     }
   }
-  private reach = 3
   private fov = 58
   // ---- Building ----
   private room(v: View, dt: number, t: number) {
@@ -1327,7 +1360,7 @@ export class Game {
   private overlay(v: View, me: Body | undefined) {
     const box = this.marks
     if (!box) return
-    box.style.opacity = this.k > 0.3 || this.hideMarks || v.over ? '0' : '1'
+    box.style.opacity = this.busy || this.k > 0.3 || this.hideMarks || v.over ? '0' : '1'
     const cam = this.w.camera,
       at = new T.Vector3(),
       wide = box.clientWidth,
@@ -1379,7 +1412,9 @@ export class Game {
             : p.asleep
               ? 'Sleepwalking'
               : p.well
-                ? 'Going home'
+                ? p.stage === 'leave'
+                  ? 'Going home'
+                  : 'Cured'
                 : p.need === 'rest' && p.site.startsWith('ward')
                   ? p.heal >= 1
                     ? 'Ready to go'

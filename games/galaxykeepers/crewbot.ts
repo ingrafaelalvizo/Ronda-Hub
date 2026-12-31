@@ -281,8 +281,8 @@ export function drive(s: Sim, c: Mate, dt: number): Input {
     )
       return false
     if (q.kind === 'lurker' && q.state !== 'grab' && flat(q, b) > 9) return false
-    // Light is what drives the Gloam off, so bots only face it once it attacks.
-    if (q.kind === 'shade' && q.state !== 'wind' && q.state !== 'rush') return false
+    // Don't target a spectral figure with a weapon or draw a bot into its gaze.
+    if (q.kind === 'shade') return false
     if (
       b.weapon !== 'none' &&
       q.kind === 'listener' &&
@@ -347,13 +347,10 @@ export function drive(s: Sim, c: Mate, dt: number): Input {
     // Unarmed crewmates keep working unless a creature threatens their route.
     // One pursuer shouldn't pin every bot in a room.
     const q = seen?.q
-    c.light = here && q?.kind !== 'widow'
+    c.light = c.battery > 0 && here && q?.kind !== 'widow'
     if (seen && q && !leave) {
       const { p, d } = seen
-      if (
-        q.kind === 'shade' ||
-        (q.kind === 'stalker' && q.target === c.id && d < 7 && q.state !== 'freeze')
-      ) {
+      if (q.kind === 'stalker' && q.target === c.id && d < 7 && q.state !== 'freeze') {
         face(p, 10)
         out.mz = -0.7
         return out
@@ -405,7 +402,6 @@ export function drive(s: Sim, c: Mate, dt: number): Input {
         (b.hero === 'daxer' && (crowd > 1 || (q.target && q.target !== c.id && d < 9))) ||
         (b.hero === 'gamory' && d > 3 && d < 6.5 && off < 0.2) ||
         (b.hero === 'rocky' && d < 6) ||
-        (b.hero === 'quill' && off < 0.06 && (q.max > 150 || crowd > 2)) ||
         (b.hero === 'root' && d < 14)
       )
         out.bits |= bit.skill

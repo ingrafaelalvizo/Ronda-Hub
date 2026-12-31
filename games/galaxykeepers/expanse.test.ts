@@ -100,7 +100,7 @@ function night() {
 }
 
 describe('Outdoor encounters', () => {
-  it('lifts a caught crewmate, swallows them, and leaves a recoverable tag', () => {
+  it('lifts a caught crewmate, swallows them, and leaves a recoverable body', () => {
     const { s, q, b, walker, advance, untilReach } = night()
     untilReach()
     advance(1.2)
@@ -113,9 +113,9 @@ describe('Outdoor encounters', () => {
     expect(b.lock).toBe(Lock.dead)
     expect(s.view(q.id).me?.giantGrab).toBe(false)
     expect(s.fx.some((f) => f.k === 'wound')).toBe(true)
-    const tag = s.items.find((item) => item.from === q.id)!
-    expect(Math.hypot(tag.x - 40, tag.z)).toBeLessThan(1)
-    expect(tag.y).toBeLessThan(2)
+    expect(q.recovery).toBe('field')
+    expect(Math.hypot(b.x - 40, b.z)).toBeLessThan(1)
+    expect(b.y).toBeLessThan(2)
   })
   it('can catch a walker but a sprint during the reach evades the fingers', () => {
     const a = night()

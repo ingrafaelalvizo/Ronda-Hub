@@ -18,12 +18,14 @@ export const goals: GoalReader = ({ state, id }) => {
             : 'Read the report, then close up shop'
           : v.phase === 'end'
             ? 'Shift over'
-            : v.level === 'hard'
-              ? 'Find every fault. E opens the shop manual'
-              : (v.hint?.text ??
-                (me && me.role !== 'all'
-                  ? 'Help the others, or check the finished bolts'
-                  : 'Turn the ignition key'))
+            : v.mods?.spill
+              ? 'Flush the fuel spill in Freestyle before you turn the key'
+              : v.level === 'hard'
+                ? 'Find every fault. E opens the shop manual'
+                : (v.hint?.text ??
+                  (me && me.role !== 'all'
+                    ? 'Help the others, or check the finished bolts'
+                    : 'Turn the ignition key'))
   return {
     win: 'Fix every car before its clock runs out, then turn the key',
     next,
@@ -36,6 +38,8 @@ export const goals: GoalReader = ({ state, id }) => {
       ['Q', 'Put down'],
       ['G', 'Find the computer, brush, cat and props in turn'],
       ['V', 'Next page of a connected scan'],
+      ['L / N', 'Highlight issues or select the next issue'],
+      ['J', 'Open Freestyle for custom parts, fuel experiments and cleanup'],
       ['1 2 3', 'Tool belt'],
       ['E', 'Shop manual'],
       ['C', 'Crouch'],

@@ -724,7 +724,9 @@ export class Cinema {
   private drive(s: State, dt: number, t: number) {
     const { script, verdict, w, rig } = this
     if (!script || !verdict) return
-    const c = this.clock,
+    // Synchronize the tracking cameras and driver with the faster motor.
+    const sport = verdict.fx === 'purr' && !!s.mods.motor && s.mods.motor === mounted(s)
+    const c = sport && this.clock > 2 ? Math.min(15.8, 2 + (this.clock - 2) * 1.65) : this.clock,
       { fx } = verdict,
       { car, body } = rig,
       after = c - script.bang,
@@ -794,6 +796,18 @@ export class Cinema {
     const popHood = (to: number, speed = 7) =>
       (body.hood.rotation.x += (-to - body.hood.rotation.x) * (1 - Math.exp(-dt * speed)))
     if (fx === 'purr') {
+      if (c > 3 && c < 11.8 && (s.mods.exhaust || s.mods.motor) && chance(25)) {
+        for (const x of [-0.48, 0.48])
+          this.burst('fire', this.spot(x, 0.26, -2.26), {
+            n: 3,
+            dir: [0, 0.06, -1],
+            speed: 6,
+            spread: 0.08,
+            size: 0.28,
+            life: 0.24,
+            color: [0x14cfff, 0xf8d945],
+          })
+      }
       if (c > 2 && chance(10))
         this.burst('smoke', this.spot(-0.45, 0.3, -2.25), {
           n: 1,

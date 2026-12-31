@@ -35,6 +35,7 @@ export type Player = {
   hands: Hand[]
   last: number
   net: number
+  totalNet: number
   wins: number
   naturals: number
   doubles: number
@@ -43,13 +44,11 @@ export type Player = {
 export type View = {
   phase: 'bet' | 'deal' | 'play' | 'dealer' | 'result'
   round: number
-  rounds: number
   players: Player[]
   dealer: number[]
   who: string
   hand: number
   until: number
-  over: boolean
   multiplayer: boolean
   turn: number
 }

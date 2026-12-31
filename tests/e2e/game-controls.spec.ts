@@ -100,6 +100,7 @@ test('GalaxyKeepers starts unarmed and sells weapons at the ship bench', async (
 
 test('Code Blue shows a pointer in the ward and an aim marker during mouse look', async ({ page }) => {
   await start(page, 'hospital')
+  await page.getByRole('button', { name: 'Nurse', exact: true }).click({ timeout: 35000 })
   const canvas = page.locator('.cb canvas.arc-scene')
   const marker = page.locator('.cb-focus')
   await expect(canvas).toHaveCSS('cursor', 'default')
@@ -170,7 +171,7 @@ test('a friend joining a fixed-roster round sees their waiting seat', async ({ b
   const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
   try {
     await Promise.all([host.goto('/'), guest.goto('/')])
-    await host.locator('[data-game=blackjack]').getByText('Create room', { exact: true }).click()
+    await host.locator('[data-game=costa]').getByText('Create room', { exact: true }).click()
     await host.getByRole('dialog').getByRole('button', { name: 'Create room', exact: true }).click()
     await button(host, 'Invite friends').click()
     const code = await host.getByTestId('invite-code').innerText()

@@ -126,9 +126,56 @@ class Cable {
 export type Piece = { mesh: T.Mesh; id: string; kind: Kind; pos: T.Vector3; rot: T.Quaternion; home: string }
 // Where held things are, given by the player code.
 export type Hold = { pos: T.Vector3; rot: T.Quaternion; rate: number }
+// Accessories share the chassis transform during repairs and the drive.
+function accessories(car: T.Group) {
+  const wing = new T.Group(),
+    glow = new T.Group(),
+    tips = new T.Group(),
+    motor = new T.Group()
+  car.add(wing, glow, tips, motor)
+  const graphite = new T.MeshStandardMaterial({ color: 0x293142, roughness: 0.34 })
+  const alloy = new T.MeshStandardMaterial({ color: 0xd9dfe3, metalness: 0.48 })
+  const orange = new T.MeshStandardMaterial({ color: 0xf64719 })
+  const bright = new T.MeshBasicMaterial({ color: 0x37ffec })
+  function bar(
+    parent: T.Group,
+    material: T.Material,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+  ) {
+    const mesh = new T.Mesh(new T.BoxGeometry(w, h, d), material)
+    mesh.position.set(x, y, z)
+    parent.add(mesh)
+    return mesh
+  }
+  bar(wing, graphite, 0, 1.22, -1.99, 1.92, 0.075, 0.34).rotation.x = -0.18
+  bar(wing, orange, 0, 1.2, -2.15, 1.93, 0.04, 0.04)
+  bar(motor, orange, 0, 0.324, 0, 0.278, 0.082, 0.56)
+  for (let i = -2; i <= 2; i++) bar(motor, alloy, 0, 0.372, 0.091 * i, 0.16, 0.012, 0.037)
+  for (const k of [-1, 1]) {
+    bar(wing, graphite, k * 0.54, 0.98, -1.95, 0.08, 0.49, 0.15).rotation.x = -0.22
+    bar(wing, orange, k * 0.94, 1.21, -1.97, 0.048, 0.21, 0.47)
+    bar(glow, bright, k * 0.91, 0.195, 0, 0.045, 0.04, 2.45)
+    const light = new T.PointLight(0x1fffe8, 3, 1.7)
+    light.position.set(k * 0.86, 0.16, 0)
+    glow.add(light)
+    for (let i = 0; i < 2; i++) {
+      const pipe = new T.Mesh(new T.CylinderGeometry(0.062, 0.064, 0.46, 12, 1, true), alloy)
+      pipe.position.set(k * (0.435 + i * 0.13), 0.24, -2.14)
+      pipe.rotation.x = Math.PI / 2
+      tips.add(pipe)
+    }
+  }
+  return { wing, glow, tips, motor }
+}
 export class Rig {
   garage: Garage
   car = new T.Group()
+  private extras = accessories(this.car)
   body!: Body
   paintwork?: Paintwork
   brushColor = 0
@@ -307,6 +354,16 @@ export class Rig {
       car.position.y = s.lift
       this.body.hood.rotation.x = -hoodAngle(s.hood)
     }
+    const { wing, glow, tips, motor } = this.extras
+    wing.visible = s.mods.wing
+    glow.visible = s.mods.neon
+    tips.visible = s.mods.exhaust
+    const engine = this.engines[s.mods.motor]
+    motor.visible = !!engine
+    if (engine && motor.parent !== engine.root) engine.root.add(motor)
+    if (!engine) motor.removeFromParent()
+    if (s.phase === 'work' && s.mods.spill && Math.random() < dt * 5)
+      this.w.fx.burst('smoke', 0, s.lift + 1, 1.5, { n: 2, size: 0.42, color: 0x613735, life: 1.6, speed: 1 })
     this.garage.update(s, dt, t, turnsOf)
     this.paintwork?.draw(s.paintwork)
     this.port.visible = s.phase === 'work'

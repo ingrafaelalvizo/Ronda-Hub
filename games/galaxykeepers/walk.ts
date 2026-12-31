@@ -127,6 +127,12 @@ export function slide(b: V, dx: number, dz: number, r: number, h: number, g: Gro
   }
   return blocked
 }
+// Overcharge shares no trigger with aiming or other mouse gestures.
+export const skillKey = (b: Body, key: string, locked: boolean) =>
+  b.hero === 'quill'
+    ? locked && key === 'KeyQ' && b.weapon !== 'none'
+    : key === 'KeyQ' || (locked && key === 'Mouse2')
+
 export function step(b: Body, i: Input, dt: number, g: Ground) {
   const hero = heroes[b.hero],
     pressed = !!(i.bits & bit.jump) && !b.jump
@@ -256,6 +262,7 @@ export const pack = (seq: number, i: Input) =>
 export function unpack(text: string): (Input & { seq: number }) | undefined {
   const v = text.split(',').map(Number)
   if (v.length !== 6 || !v.every(Number.isFinite) || v[0] < 1 || !Number.isInteger(v[0])) return
+  if (!Number.isInteger(v[5]) || v[5] < 0 || v[5] > 63) return
   const clamp = (n: number, m: number) => Math.max(-m, Math.min(m, n))
   return {
     seq: v[0],
@@ -263,6 +270,6 @@ export function unpack(text: string): (Input & { seq: number }) | undefined {
     mz: clamp(v[2], 1),
     yaw: v[3] % 6.2832,
     pitch: clamp(v[4], 1.5),
-    bits: v[5] & 63,
+    bits: v[5],
   }
 }

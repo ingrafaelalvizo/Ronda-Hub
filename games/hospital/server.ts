@@ -19,6 +19,7 @@ export default (ctx: GameContext) =>
       (e, who) => ctx.emit(e, who),
       old.fund,
     )
+    sim.staffShift()
     let saved = false
     return {
       rate: 3,

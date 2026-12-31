@@ -2,7 +2,7 @@
 
 Ronda is a local, English-language hub for 24 desktop browser games. Guests can form a party, vote to change games, save designs and return to the same profile. Two games are featured each day. Both slots change at local midnight. Every game gets both slots over a 24-day cycle.
 
-Choose **Gambling** for [Poker, Roulette, Plinko and Blackjack](docs/play-guide.md#gambling). Each game seats up to six players. Everyone starts with $1,000 in play money. Chips have no cash value and reset every match.
+Choose **Gambling** for [Poker, Roulette, Plinko and Blackjack](docs/play-guide.md#gambling). Each table seats up to six players and stays open until everyone leaves or switches games. Start with $1,000 in play money. Chips have no cash value.
 
 [Play Ronda](http://127.0.0.1:3210/) · [Controls for every game](docs/play-guide.md) · [Engineering workshops](docs/play-guide.md#engineering) · [Current scope and verification](docs/PROGRESS.md)
 

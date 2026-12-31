@@ -9,7 +9,9 @@ export type Scene = {
   level: Level
   ship: Pick<Ship, 'pilot' | 'fuel'>
   loot: Iterable<V & { id: number; kind: string }>
-  people: Iterable<V & { id: string; lock: number; hero: HeroId; name?: string }>
+  people: Iterable<
+    V & { id: string; lock: number; hero: HeroId; name?: string; recovery?: string; dragging?: string }
+  >
   ore: number[]
   helmFree: (id: string) => string // reason the helm is refused, or ''
   searched: ArrayLike<number> // 1 for every emptied cache
@@ -46,13 +48,27 @@ export function choose(s: Scene, id: string, b: Body): Option | undefined {
     score = v
     best = o
   }
-  for (const p of s.people) {
+  const crew = Array.from(s.people)
+  for (const p of crew) {
     if (p.id === id) continue
+    if (p.lock === Lock.dead && p.recovery === 'field' && !b.busy && !crew.some((m) => m.dragging === p.id))
+      offer(
+        {
+          id: 'drag:' + p.id,
+          label: 'Drag ' + (p.name ?? heroes[p.hero].name) + ' to ship',
+          hold: 0.45,
+          x: p.x,
+          y: p.y + 0.35,
+          z: p.z,
+        },
+        2.9,
+        2.6,
+      )
     if (p.lock === Lock.down)
       offer(
         {
           id: 'revive:' + p.id,
-          label: 'Revive ' + (p.name ?? heroes[p.hero].name),
+          label: 'Stabilize ' + (p.name ?? heroes[p.hero].name),
           hold: 2.6,
           x: p.x,
           y: p.y + 0.4,
@@ -94,6 +110,10 @@ export function choose(s: Scene, id: string, b: Body): Option | undefined {
       if (s.phase !== 'space') continue
       const no = s.helmFree(id)
       offer({ ...q, label: no || q.label, id: no ? 'nothing' : 'helm', hold: 0 }, 2.6)
+      continue
+    }
+    if (q.id === 'store' && crew.some((m) => m.lock === Lock.dead)) {
+      offer({ ...q, label: 'Supplies · Revive crew', hold: 0 }, 2.9)
       continue
     }
     if (q.id === 'relay' && !s.raid) continue

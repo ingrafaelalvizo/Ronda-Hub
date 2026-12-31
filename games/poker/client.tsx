@@ -3,7 +3,7 @@ import { Crown, Layers, Spade, X } from 'lucide-react'
 import type { GameProps } from '../../packages/game-sdk'
 import { Avatar } from '../../apps/web/ui'
 import { Card, Chip } from '../blackjack/cards'
-import { money, profit } from '../blackjack/rules'
+import { money, profit, starting } from '../blackjack/rules'
 import { Bank, Timer, useTable } from '../casino/table'
 import { type Table, type Seat, options, best, categories, streets } from './rules'
 import './poker.css'
@@ -100,7 +100,7 @@ export default function Poker(props: GameProps) {
   const s = props.state as Table
   const me = s.players.find((q) => q.id === props.me.id)!
   const index = s.players.indexOf(me)
-  const others = [...s.players.slice(index + 1), ...s.players.slice(0, index)]
+  const others = [...s.players.slice(index + 1), ...s.players.slice(0, index)].filter((p) => p.cards.length)
   const { sound, attrs } = useTable(props)
   const [help, toggle] = useState(false)
   const previous = useRef(s)
@@ -112,8 +112,11 @@ export default function Poker(props: GameProps) {
   const highlight = made && !me.folded && s.board.length ? made.cards : []
   useEffect(() => {
     const old = previous.current
-    if (s.round !== old.round) sound.play('shuffle')
-    else if (result && old.phase !== s.phase) sound.play(net > 0 ? 'cash' : 'snap')
+    if (s.round !== old.round) {
+      sound.play('shuffle')
+      if (old.phase === 'result' && old.players.find((p) => p.id === me.id)?.bank === 0)
+        props.notify('Revived with ' + money(starting) + ' before blinds')
+    } else if (result && old.phase !== s.phase) sound.play(net > 0 ? 'cash' : 'snap')
     else if (s.street !== old.street) sound.play('card')
     else if (s.turn !== old.turn) sound.play('place')
     if (active === me && s.turn !== old.turn) sound.play('notify')
@@ -130,7 +133,7 @@ export default function Poker(props: GameProps) {
       <div className="pk-felt" />
       <div className="pk-top">
         <span className="cs-row">
-          <Spade size={18} fill="currentColor" /> Hand {s.round} / {s.rounds}
+          <Spade size={18} fill="currentColor" /> Hand {s.round}
         </span>
         <span>Blinds $10 / $20</span>
         <button className="cs-row" onClick={() => toggle(!help)}>
@@ -175,7 +178,7 @@ export default function Poker(props: GameProps) {
       <div className="pk-self">
         <div className="pk-name">
           <b>{index === s.dealer && <i title="Dealer">D</i>} You</b>
-          <span>{me.folded ? me.label : made?.title}</span>
+          <span>{!me.cards.length ? 'Joining next hand' : me.folded ? me.label : made?.title}</span>
         </div>
         <Pocket player={me} highlight={highlight} />
         <div>
@@ -189,9 +192,15 @@ export default function Poker(props: GameProps) {
         <Bank bank={me.bank} />
         {result ? (
           <div className="cs-row">
-            <b>{me.award > 0 ? me.label : me.folded ? me.label : 'Showdown'}</b>
+            <b role="status">
+              {!me.bank
+                ? 'Revive with ' + money(starting) + ' next hand'
+                : me.award > 0 || me.folded
+                  ? me.label
+                  : 'Showdown'}
+            </b>
             <button className="cs-btn gold" disabled={me.ready} onClick={() => send('next')}>
-              {me.ready ? 'Waiting' : s.over ? 'Final scores' : 'Next hand'}
+              {me.ready ? 'Waiting' : 'Next hand'}
             </button>
           </div>
         ) : active === me ? (

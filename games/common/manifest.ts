@@ -34,7 +34,7 @@ export function game(
     cover: '/covers/' + id + '.webp',
     settings,
     practice,
-    lateJoin: !['borough', 'spectrum', 'blackjack', 'pacto', 'aleta', 'costa'].includes(id),
+    lateJoin: !['borough', 'spectrum', 'pacto', 'aleta', 'costa'].includes(id),
     spectator: false,
     capabilities: [...tags.split(' '), ...(practice ? ['practice'] : [])],
     defaults: Object.fromEntries(settings.map((s) => [s.key, s.choices[0].value])),

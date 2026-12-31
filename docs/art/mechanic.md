@@ -4,6 +4,10 @@
 
 First-person car repair for 1 to 6 players. Take cars apart with two animated hands, put them back together and turn the key before the clock runs out. It replaces Track Workshop in the catalog.
 
+Use **Highlight issues** or press **L** to mark problems on the car. **N** advances the selected marker. Each mechanic controls their own markers, which update as the crew fixes things.
+
+Press **J** to open **Freestyle**. Swap to a sport motor, rev it, or add underglow, a wing and flame pipes. A clean sport build accelerates faster on delivery. Fuel in the wrong port sets off a blast and leaves a fault. Flush the spill in Freestyle before the final drive to avoid another explosion.
+
 ## How a car works
 
 1. Read the customer's complaint and inspect the parts up close. **F** reveals hidden faults if you have the goggles. For a complete check, use the garage computer.
