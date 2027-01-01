@@ -6,27 +6,33 @@ export const stopRadius = 72
 export const migrationRate = 0.0015 // fraction of adult growth per second
 const circuits = {
   tropics: [
-    { x: -575, z: 284, name: 'North shallows' },
-    { x: -354, z: 378, name: 'Coral strait' },
-    { x: -365, z: 596, name: 'Lagoon mouth' },
-    { x: -595, z: 645, name: 'Seagrass beds' },
-    { x: -800, z: 463, name: 'West reef' },
+    { x: -830, z: 410, name: 'North shallows' },
+    { x: -500, z: 580, name: 'Coral strait' },
+    { x: -527, z: 830, name: 'Lagoon mouth' },
+    { x: -770, z: 1085, name: 'Seagrass beds' },
+    { x: -1150, z: 560, name: 'West reef' },
   ],
   antarctica: [
-    { x: -680, z: -590, name: 'West pack ice' },
-    { x: -315, z: -655, name: 'Seal coast' },
-    { x: 85, z: -608, name: 'Ice channel' },
-    { x: 488, z: -635, name: 'East shelf' },
-    { x: 288, z: -431, name: 'Krill banks' },
-    { x: -231, z: -450, name: 'Polar current' },
+    { x: -980, z: -852, name: 'West pack ice' },
+    { x: -455, z: -865, name: 'Seal coast' },
+    { x: 123, z: -870, name: 'Ice channel' },
+    { x: 760, z: -870, name: 'East shelf' },
+    { x: 416, z: -690, name: 'Krill banks' },
+    { x: -334, z: -690, name: 'Polar current' },
   ],
   open: [
-    { x: -545, z: -165, name: 'Western trench' },
-    { x: -86, z: -346, name: 'Cold current' },
-    { x: 355, z: -214, name: 'Northern drop' },
-    { x: 381, z: 182, name: 'Pelagic shelf' },
-    { x: 41, z: 474, name: 'Reef passage' },
-    { x: -220, z: 101, name: 'Deep basin' },
+    { x: -790, z: -240, name: 'Western trench' },
+    { x: -124, z: -420, name: 'Cold current' },
+    { x: 513, z: -330, name: 'Northern drop' },
+    { x: 520, z: 250, name: 'Pelagic shelf' },
+    { x: -60, z: 685, name: 'Reef passage' },
+    { x: -318, z: 146, name: 'Deep basin' },
+  ],
+  jungle: [
+    { x: 690, z: 745, name: 'Mangrove edge' },
+    { x: 960, z: 530, name: 'River mouth' },
+    { x: 1235, z: 760, name: 'Green coast' },
+    { x: 985, z: 1130, name: 'South delta' },
   ],
 }
 export const migrationZones = Object.values(circuits).flat()
@@ -43,7 +49,7 @@ export function recordStop(m: Migration, stop: NonNullable<ReturnType<typeof mig
 }
 export const circuitComplete = (m: Migration) => m.stops.length === circuits[m.zone].length
 export function beginMigration(hatch: Zone, from: { x: number; z: number }): Migration {
-  const zone = hatch === 'tropics' || hatch === 'antarctica' ? hatch : 'open'
+  const zone = hatch === 'tropics' || hatch === 'antarctica' || hatch === 'jungle' ? hatch : 'open'
   let start = 0,
     closest = Infinity
   circuits[zone].forEach(({ x, z }, i) => {

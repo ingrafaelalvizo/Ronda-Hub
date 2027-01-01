@@ -6,7 +6,7 @@ import { blocksAt, edge, floor } from './world'
 // Research boats start over the shallows west of the eastern reef island. Every
 // investigator has one, and it travels inside their own body state. The server
 // and the browser can then predict driving with the same step as swimming.
-export const yacht = { x: -505, z: 316, beam: 2.25, bow: 5.4, cabin: 1.25, stern: 6.4, deck: 1.12 }
+export const yacht = { x: -728, z: 462, beam: 2.25, bow: 5.4, cabin: 1.25, stern: 6.4, deck: 1.12 }
 export const surveyShoal = { x: yacht.x, y: -4, z: yacht.z - 14 }
 export const eyeHeight = 1.65
 export const helm = { x: -1.1, z: 0.9 } // where the driver stands, in deck coordinates
@@ -167,8 +167,28 @@ export function diveStep(
       under = false
     }
   }
+  // Decks, piers and floes are low enough to climb: swim up against the edge.
+  let ground = floor(b.x, b.z)
   for (const p of blocksAt(b.x, b.z)) {
-    if (b.y < p.low - 0.35 || b.y > p.top + eyeHeight) continue
+    const low = p.top > 0.2 && p.top < 2.2,
+      d = Math.hypot(b.x - p.x, b.z - p.z)
+    if (!low || d > p.r + 0.9) continue
+    if (b.y < p.top + eyeHeight - 0.3) {
+      if (dy <= 0 || b.y < -0.7 || b.land || d < p.r - 0.5) continue
+      b.x = p.x + ((b.x - p.x) * (p.r - 0.5)) / d
+      b.z = p.z + ((b.z - p.z) * (p.r - 0.5)) / d
+    } else if (d > p.r) continue
+    ground = Math.max(ground, p.top)
+    b.y = p.top + eyeHeight
+    // The dome in the middle of the station has walls.
+    const inside = Math.hypot(b.x - p.x, b.z - p.z)
+    if (p.use === 'hub' && inside < 7.1 && inside > 0) {
+      b.x = p.x + ((b.x - p.x) * 7.1) / inside
+      b.z = p.z + ((b.z - p.z) * 7.1) / inside
+    }
+  }
+  for (const p of blocksAt(b.x, b.z)) {
+    if (b.y < p.low - 0.35 || b.y > p.top + eyeHeight - 0.3) continue
     const x = b.x - p.x,
       z = b.z - p.z,
       d = Math.hypot(x, z)
@@ -177,7 +197,7 @@ export function diveStep(
       b.z = p.z + (z * (p.r + 0.3)) / d
     }
   }
-  const bottom = floor(b.x, b.z)
+  const bottom = ground
   if (bottom > -1) {
     b.land = true
     b.vy = 0

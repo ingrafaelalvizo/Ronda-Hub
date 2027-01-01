@@ -55,6 +55,7 @@ export const goals: GoalReader = ({ state, id }) => {
       ['Q', 'Toggle scents and migration'],
       ['V', 'Toggle free look'],
       ['F', 'Pin when 20% longer'],
+      ['X', 'Move silently for an ambush'],
       ['E', 'Release or hide'],
       ['R', 'Rest and heal'],
       ['M', 'Toggle map'],

@@ -6,6 +6,7 @@ import { foods, type Food } from './data'
 import { netSize } from './fleet'
 import { blend, fin, Forge, loft, sea, skin, tube, type Vec } from './forge'
 import { chunk } from './sea'
+import { built, deck, isleAt, leafy, plants } from './land'
 import {
   alive,
   beds,
@@ -19,6 +20,7 @@ import {
   zoneAt,
   whaleFallSite,
   type Den,
+  type Isle,
   type School,
 } from './world'
 
@@ -339,6 +341,7 @@ function whaleFall() {
   return f.build()
 }
 const models: Record<string, () => T.BufferGeometry> = {
+  ...plants,
   terrace,
   whaleFall,
   kelp: () => kelp(4),
@@ -745,7 +748,7 @@ const models: Record<string, () => T.BufferGeometry> = {
   },
 }
 type Prop = keyof typeof models
-const soft = ['kelp', 'grass', 'tuft', 'anemone', 'fan', 'palm', 'bush']
+const soft = ['kelp', 'grass', 'tuft', 'anemone', 'fan', 'palm', 'bush', ...leafy]
 export class Flora {
   private stock = new Map<Prop, T.BufferGeometry>()
   private solid = skin({ rough: 0.7 })
@@ -759,7 +762,8 @@ export class Flora {
     for (const b of blocks) {
       const f = new Forge(),
         r = rng(b.id * 77 + 5)
-      if (b.kind === 'pier') {
+      if (b.kind === 'deck') f.shape(deck(b))
+      else if (b.kind === 'pier') {
         for (let i = -3; i <= 3; i++)
           f.add('box', i % 2 ? 0xa98a62 : 0x957650, [i * 1.36, 1.38, 0], [1.28, 0.2, 7])
         for (const z of [-2.8, 2.8])
@@ -828,7 +832,11 @@ export class Flora {
       const m = w.mesh(
         w.scene,
         f.build(),
-        b.kind === 'pier' || b.kind === 'rock' ? this.solid : skin({ rough: 0.32 }),
+        b.kind === 'deck'
+          ? skin({ rough: 0.55, side: T.DoubleSide })
+          : b.kind === 'pier' || b.kind === 'rock'
+            ? this.solid
+            : skin({ rough: 0.32 }),
       )
       m.position.set(b.x, 0, b.z)
       if (b.kind === 'rock') m.castShadow = false
@@ -878,7 +886,17 @@ export class Flora {
       if (reef && b.x >= x0 && b.x < x0 + chunk && b.z >= z0 && b.z < z0 + chunk)
         put('terrace', b.x, b.z, Math.min(b.r * 0.19, (-floor(b.x, b.z) - 0.65) / 2), 1, 0.08)
       const n = Math.round(
-        b.r * b.r * (b.kind === 'grass' ? 0.62 : b.kind === 'kelp' ? 0.13 : reef ? 0.15 : 0.2),
+        b.r *
+          b.r *
+          (b.kind === 'grass'
+            ? 0.62
+            : b.kind === 'kelp'
+              ? 0.13
+              : b.kind === 'mangrove'
+                ? 0.16
+                : reef
+                  ? 0.15
+                  : 0.2),
       )
       const seeded = rng(Math.round(b.x * 13 + b.z * 7) >>> 0)
       for (let i = 0; i < n; i++) {
@@ -890,6 +908,19 @@ export class Flora {
           size = seeded()
         if (x < x0 || x >= x0 + chunk || z < z0 || z >= z0 + chunk) continue
         const y = floor(x, z)
+        if (b.kind === 'mangrove') {
+          if (y > -3.4 && y < 0.9)
+            put(
+              t < 0.62 ? 'mangrove' : 'reed',
+              x,
+              z,
+              0.75 + size * 0.6,
+              0.8 + t * 0.35,
+              0.08,
+              Math.max(y, -2.4),
+            )
+          continue
+        }
         if (y > -1.1) continue
         if (b.kind === 'grass') put('grass', x, z, 0.8 + size * 0.7, 0.8 + t * 0.35)
         else if (b.kind === 'kelp')
@@ -946,18 +977,40 @@ export class Flora {
         put('slab', bx + 13 * Math.cos(a), bz + 13 * Math.sin(a), 4 + r() * 8, 0.25, 0.6)
       }
     }
-    for (let i = 0; i < 46; i++) {
+    const wild = isleAt(x0 + chunk / 2, z0 + chunk / 2)?.look === 'jungle'
+    for (let i = 0; i < (wild ? 190 : 62); i++) {
       const x = x0 + r() * chunk,
         z = z0 + r() * chunk,
         y = floor(x, z),
         zone = zoneAt(x, z),
         t = r()
       if (y > 1.4) {
-        if (zone !== 'antarctica' && z > -500)
+        if (built(x, z)) continue
+        const look = isleAt(x, z)?.look
+        if (look === 'volcano') {
+          if (y > 9 || t < 0.3) put('rock', x, z, 0.5 + r() ** 2 * 3, 0.42 + r() * 0.15, 0.5)
+          else put(t < 0.5 ? 'palm' : t < 0.75 ? 'fern' : 'bush', x, z, 0.7 + r() * 0.5, 0.8 + r() * 0.3, 0.1)
+        } else if (zone === 'jungle') {
+          if (t < 0.24 && y > 1.9) put('kapok', x, z, 0.75 + r() * 0.65, 0.8 + r() * 0.35, 0.06)
+          else if (t < 0.34) put('palm', x, z, 0.8 + r() * 0.6, 0.8 + r() * 0.3, 0.1)
+          else if (t < 0.46) put('banana', x, z, 0.8 + r() * 0.6, 0.85 + r() * 0.3, 0.1)
+          else if (t < 0.76) put('fern', x, z, 0.8 + r() * 1.1, 0.8 + r() * 0.35, 0.15)
+          else if (t < 0.8) put('log', x, z, 0.8 + r() * 0.7, 0.9, 0.1)
+          else if (t < 0.86) put('blossom', x, z, 0.9 + r() * 0.8, 1, 0.1)
+          else put('bush', x, z, 0.8 + r(), 0.7 + r() * 0.3)
+        } else if (zone !== 'antarctica')
           t < 0.3 && y > 1.7
             ? put('palm', x, z, 0.8 + r() * 0.5, 0.85 + r() * 0.3, 0.1)
-            : put('bush', x, z, 0.7 + r() * 0.8, 0.8 + r() * 0.3)
+            : t < 0.38
+              ? put('blossom', x, z, 0.8 + r() * 0.7, 1, 0.1)
+              : t < 0.5
+                ? put('fern', x, z, 0.6 + r() * 0.5, 0.95, 0.12)
+                : t < 0.56
+                  ? put('rock', x, z, 0.4 + r() ** 2 * 2, 1.1, 0.4)
+                  : put('bush', x, z, 0.7 + r() * 0.8, 0.8 + r() * 0.3)
         else if (t < 0.12) put('slab', x, z, 1 + r() * 2.4, 2.1, 0.5)
+      } else if (y > -0.5 && zone === 'jungle') {
+        if (t < 0.4 && !built(x, z)) put('reed', x, z, 0.7 + r() * 0.6, 0.85 + r() * 0.3, 0.1)
       } else if (y < -0.8) {
         if (t < 0.34) put('rock', x, z, 0.4 + r() ** 3 * (zone === 'open' ? 9 : 4.5), 0.75 + r() * 0.4, 0.6)
         else if (t < 0.5) put('slab', x, z, 0.5 + r() ** 2 * 3.4, 0.75 + r() * 0.4, 0.5)
@@ -1012,30 +1065,38 @@ export class Flora {
 }
 // Palms on every island stay visible from far away, before their chunk loads.
 export function skyline(w: World) {
-  const g = models.palm(),
-    spots: Vec[] = []
   const r = rng(12)
-  for (const i of isles)
-    for (let k = 0; k < i.r / 5; k++) {
-      const a = r() * 6.28,
-        d = Math.sqrt(r()) * i.r * 0.72,
-        x = i.x + Math.cos(a) * d,
-        z = i.z + Math.sin(a) * d,
-        y = floor(x, z)
-      if (y > 1.2) spots.push([x, y, z])
-    }
-  const m = new T.InstancedMesh(g, skin({ sway: true, rough: 0.7, side: T.DoubleSide }), spots.length),
-    o = new T.Object3D()
-  spots.forEach(([x, y, z], i) => {
-    o.position.set(x, y - 0.1, z)
-    o.rotation.y = r() * 6.28
-    o.scale.setScalar(1 + r() * 0.6)
-    o.updateMatrix()
-    m.setMatrixAt(i, o.matrix)
-  })
-  m.frustumCulled = false
-  m.castShadow = true
-  w.scene.add(m)
+  const grow = (kind: 'palm' | 'kapok', looks: Isle['look'][], each: number) => {
+    const spots: Vec[] = []
+    for (const i of isles)
+      if (looks.includes(i.look))
+        for (let k = 0; k < i.r / each; k++) {
+          const a = r() * 6.28,
+            d = Math.sqrt(r()) * i.r * 0.72,
+            x = i.x + Math.cos(a) * d,
+            z = i.z + Math.sin(a) * d,
+            y = floor(x, z)
+          if (y > 1.2 && (i.look !== 'volcano' || y < 8) && !built(x, z)) spots.push([x, y, z])
+        }
+    const m = new T.InstancedMesh(
+      models[kind](),
+      skin({ sway: true, rough: 0.7, side: T.DoubleSide }),
+      spots.length,
+    )
+    spots.forEach(([x, y, z], i) => {
+      o.position.set(x, y - 0.1, z)
+      o.rotation.y = r() * 6.28
+      o.scale.setScalar(1 + r() * 0.6)
+      o.updateMatrix()
+      m.setMatrixAt(i, o.matrix)
+    })
+    m.frustumCulled = false
+    m.castShadow = true
+    w.scene.add(m)
+  }
+  const o = new T.Object3D()
+  grow('palm', ['reef', 'cay', 'harbour', 'village', 'volcano'], 5)
+  grow('kapok', ['jungle'], 1.6)
   // Buoys mark the border of the sanctuary.
   const f = new Forge()
   f.add('ball', 0xffcf3f, [0, 0.15, 0], [1.3, 1, 1.3])
@@ -1241,8 +1302,8 @@ const bites: Record<Food, () => T.BufferGeometry> = {
           [0.19, 0.003, 0.009, 0.009],
         ],
         (s) => (s > 0.3 ? 0x2d6d94 : s > -0.2 ? 0xbfe2ee : 0xffffff),
-        10,
         8,
+        7,
       ),
     )
     f.shape(
@@ -1320,7 +1381,13 @@ const bites: Record<Food, () => T.BufferGeometry> = {
     return f.build()
   },
 }
-const copies = { krill: 4 } as Partial<Record<Food, number>>
+// Every member that can be eaten leads a clump of smaller companions, so a shoal looks as dense as it should.
+const copies = { krill: 4, sardine: 13, squid: 2 } as Partial<Record<Food, number>>
+const clump = Array.from({ length: 14 }, (_, j) => [
+  Math.sin(j * 2.4) * 0.62,
+  Math.cos(j * 1.9) * 0.5,
+  Math.sin(j * 4.1 + 1) * 0.62,
+])
 const shoalTints = [0xffffff, 0x99ffda, 0xffdf92, 0x99d8ff].map((hex) => new T.Color(hex))
 export type Bite = [number, number, number, number, number]
 export type Shoal = [number, number, number, number, number, number, number, number, number]
@@ -1344,10 +1411,10 @@ export class Pantry {
             side: f === 'grass' ? T.DoubleSide : T.FrontSide,
             sway: true,
           }),
-          f === 'krill' ? 1100 : f === 'sardine' ? 420 : 150,
+          f === 'krill' ? 1800 : f === 'sardine' ? 9000 : 260,
         )
         m.frustumCulled = false
-        m.castShadow = f !== 'krill'
+        m.castShadow = f !== 'krill' && f !== 'sardine'
         m.count = 0
         w.scene.add(m)
         return [f, m]
@@ -1399,6 +1466,21 @@ export class Pantry {
         member(s, i, t + 0.12, this.to)
         const yaw = Math.atan2(-(this.to.x - this.at.x), -(this.to.z - this.at.z))
         for (let j = 0; j < (copies[f] ?? 1); j++) {
+          if (f === 'sardine' && j) {
+            // Companions ride along without the cost of their own path.
+            const [cx, cy, cz] = clump[j],
+              b = 1 + s.panic * 0.7,
+              w = t * 1.1 + i * 1.3 + j
+            o.position.set(
+              this.at.x + (cx + Math.sin(w) * 0.13) * b,
+              Math.min(-0.3, this.at.y + (cy + Math.cos(w * 0.8) * 0.12) * b),
+              this.at.z + (cz + Math.cos(w) * 0.13) * b,
+            )
+            o.rotation.set(0, yaw + Math.sin(t * (9 + s.panic * 9) + i * 2 + j) * 0.16, 0)
+            o.scale.setScalar(0.78 + ((i + j) % 4) * 0.1)
+            put(f, s.id)
+            continue
+          }
           o.position.set(
             this.at.x + (j ? Math.sin(i * 5 + j * 2.1 + t * 0.6) * 0.9 : 0),
             this.at.y + (j ? Math.cos(i * 3 + j * 1.7 + t * 0.5) * 0.7 : 0),
@@ -1406,7 +1488,11 @@ export class Pantry {
           )
           o.rotation.set(Math.sin(t * 6 + i) * 0.08, yaw + Math.sin(t * (9 + s.panic * 9) + i * 2) * 0.16, 0)
           o.scale.setScalar(
-            f === 'krill' ? 1.25 + ((i + j) % 4) * 0.16 : f === 'squid' ? 1.3 : 1.05 + (i % 5) * 0.09,
+            f === 'krill'
+              ? 1.25 + ((i + j) % 4) * 0.16
+              : f === 'squid'
+                ? 1.3 - j * 0.3
+                : 1.05 + (i % 5) * 0.09,
           )
           put(f, s.id)
         }

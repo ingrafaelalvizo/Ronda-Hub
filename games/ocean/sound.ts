@@ -33,11 +33,9 @@ type Voice = { clip: Clip; gain: number; range: number; rate: [number, number]; 
 const calls: Partial<Record<Kind, { wet?: Voice; dry?: Voice }>> = {
   whale: {
     wet: { clip: 'whale', gain: 0.75, range: 95, rate: [0.8, 1], every: [10, 22] },
-    dry: { clip: 'blow', gain: 0.6, range: 80, rate: [0.85, 1], every: [7, 14] },
   },
   orca: {
     wet: { clip: 'orca', gain: 0.55, range: 85, rate: [0.9, 1.1], every: [7, 16] },
-    dry: { clip: 'blow', gain: 0.4, range: 55, rate: [1.1, 1.3], every: [8, 16] },
   },
   dolphin: { wet: { clip: 'dolphin', gain: 0.42, range: 70, rate: [0.95, 1.12], every: [5, 12] } },
   seal: {
@@ -50,6 +48,13 @@ const calls: Partial<Record<Kind, { wet?: Voice; dry?: Voice }>> = {
   },
   penguin: { dry: { clip: 'penguin', gain: 0.42, range: 60, rate: [0.94, 1.12], every: [3, 8] } },
   gull: { dry: { clip: 'gull', gain: 0.36, range: 85, rate: [0.95, 1.1], every: [5, 13] } },
+  pelican: { dry: { clip: 'gull', gain: 0.34, range: 60, rate: [0.48, 0.56], every: [9, 22] } },
+  bear: { dry: { clip: 'roar', gain: 0.7, range: 85, rate: [0.55, 0.7], every: [9, 24] } },
+  crocodile: {
+    wet: { clip: 'roar', gain: 0.5, range: 45, rate: [0.42, 0.5], every: [14, 30] },
+    dry: { clip: 'roar', gain: 0.55, range: 60, rate: [0.4, 0.5], every: [12, 28] },
+  },
+  grouper: { wet: { clip: 'bone', gain: 0.3, range: 28, rate: [0.4, 0.5], every: [8, 20] } },
 }
 const between = ([a, b]: readonly [number, number]) => a + Math.random() * (b - a)
 // Decoded files outlive one round. They are only bytes, so every audio context can play them.
@@ -189,8 +194,7 @@ export class OceanSound {
       const kind = kinds[q.k],
         voice = calls[kind]?.[deep ? 'wet' : 'dry']
       if (!voice) continue
-      // Whales at the surface can be heard breathing from above.
-      if (voice.clip === 'blow' ? q.y < -lengthOf(kind, q.g) * 0.25 : deep !== q.y < 0) continue
+      if (deep !== q.y < 0) continue
       const d = Math.hypot(q.x - eye.x, q.y - eye.y, q.z - eye.z)
       if (d > voice.range) continue
       seen.add(q.n)
@@ -200,14 +204,12 @@ export class OceanSound {
       this.spoke.set(q.n, this.time + between(voice.every))
       const small = 1 + Math.max(0, 0.6 - q.g) * 0.5
       if (this.play(voice.clip, q, { gain: voice.gain, range: voice.range, rate: between(voice.rate) * small, gap: 1.2 })) {
-        if (voice.clip === 'blow') this.spout(q)
         this.hush = 1.2
         break
       }
     }
     if (this.spoke.size > 80) for (const n of this.spoke.keys()) if (!seen.has(n)) this.spoke.delete(n)
   }
-  spout = (_at: { x: number; z: number }) => {}
   close() {
     for (const l of this.live.values()) l.source.stop()
     this.live.clear()

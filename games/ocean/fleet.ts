@@ -33,7 +33,7 @@ type Boat = {
   bait: number
 }
 type Spear = V & { id: number; vx: number; vy: number; vz: number; t: number; boat: number }
-const home = { x: 560, z: -40 }
+const home = { x: 812, z: -58 }
 export const netSize = { len: 28, deep: 13 }
 export class Fleet {
   boats: Boat[] = []

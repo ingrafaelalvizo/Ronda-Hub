@@ -19,6 +19,7 @@ export type Mouth = {
   gum?: number
   teeth?: { n: number; size: Vec; lower?: number; color?: number; plate?: boolean }
   tongue?: boolean
+  cheek?: number // size of the skin fold in the corners, less for thin jaws
 }
 type Row = { z: number; lip: number; q: number[] }
 const mixed = (a: number, b: number, f: number) => a + (b - a) * f
@@ -201,7 +202,7 @@ export class Form {
             .filter((r) => r.z > m.from + long * 0.42)
             .map((r) => {
               const { e, t } = arch(r),
-                drop = Math.min((1 - t) * 0.72, (t - 0.42) * 0.9) * long
+                drop = Math.min((1 - t) * 0.72, (t - 0.42) * 0.9) * long * (m.cheek ?? 1)
               // Stay inside the lower jaw while the mouth is shut.
               return [0, 0.5, 1].map((k) => {
                 const y = e[1] - Math.max(0, drop) * k,

@@ -10,6 +10,7 @@ import {
   biteWait,
   foodInfo,
   filterFeeder,
+  isMega,
   kinds,
   lengthOf,
   radiusOf,
@@ -20,6 +21,8 @@ import {
   type Kind,
   type Zone,
 } from './data'
+import { Settlements, shoreOf } from './land'
+import { Remains, type Corpse } from './remains'
 import { Flora, Pantry, ship, skyline, spear, web, type Bite, type Ship, type Shoal, type Web } from './flora'
 import { aboard } from './dive'
 import { Expedition } from './expedition'
@@ -28,7 +31,7 @@ import { bits, Lock, look, pack, step, type Body, type Input } from './move'
 import { Climate, Ground, Surface, swell } from './sea'
 import { OceanSound, type Clip } from './sound'
 import type { View } from './sim'
-import { blocks, blocksAt, dens, floor, half, zoneAt } from './world'
+import { blocks, blocksAt, dens, floor, half, isles, snowLine, zoneAt } from './world'
 
 export type Full = Extract<View, { board: unknown }>
 type Row = Full['a'][number]
@@ -70,6 +73,15 @@ const chomp = (left: number) => {
   return Math.max(0, 1 - ((a - 0.46) / 0.13) ** 2)
 }
 const lunge = (left: number) => (left > 0 ? Math.sin(Math.min(1, (1 - left) / 0.7) * Math.PI) : 0)
+// Where the species screen looks in every zone: place, depth and direction.
+const showcase: Record<Zone, [number, number, number, number]> = {
+  tropics: [-506, -5.8, 384, 0.6],
+  open: [40, -9, 120, 0.4],
+  antarctica: [-130, -6, -850, 0.3],
+  fishing: [560, -6, 60, 0.2],
+  jungle: [690, -5, 745, -1.9],
+  sanctuary: [430, -5, 748, -2.47],
+}
 export class Game {
   readonly expedition: Expedition
   yaw = 0
@@ -113,6 +125,8 @@ export class Game {
   private warm: Kind[] = [...kinds]
   private surface: Surface
   private flora: Flora
+  private land: Settlements
+  private remains: Remains
   private pantry: Pantry
   readonly climate: Climate
   private ships = new Map<number, Ship>()
@@ -163,13 +177,13 @@ export class Game {
     this.expedition = new Expedition(w)
     this.boats = new Boats(w)
     this.sound = new OceanSound(w)
-    this.sound.spout = (at) =>
-      w.fx.burst('splash', at.x, 0.4, at.z, { n: 46, speed: 6.5, area: 0.3, size: 0.07, dir: [0, 1, 0], spread: 0.25 })
     this.zoo = new Zoo(w)
     this.surface = new Surface(w)
     this.climate = new Climate(w, this.surface)
     this.ground = new Ground(w)
     this.flora = new Flora(w)
+    this.land = new Settlements(w)
+    this.remains = new Remains(w, this.zoo)
     skyline(w)
     this.ground.onChunk = (k, x, z) => this.flora.grow(k, x, z)
     this.ground.onDrop = (k) => this.flora.drop(k)
@@ -217,6 +231,7 @@ export class Game {
         this.nextSense = 0
         this.onUi()
       }
+      if (k === 'KeyX') this.press |= bits.hush
       if (k === 'KeyV') this.toggleLook()
     }
     w.onPointer = (_, __, phase) => {
@@ -236,7 +251,7 @@ export class Game {
       'ShiftLeft',
       'KeyF',
       'KeyV',
-      '',
+      'KeyX',
       '',
       '',
     ]
@@ -301,6 +316,7 @@ export class Game {
     if (kinds[this.me!.k] !== 'human') {
       if (w.key('Mouse2')) b |= bits.power
       if (w.key('KeyF')) b |= bits.pin
+      if (w.key('KeyX')) b |= bits.hush
     }
     if (w.key('KeyE')) b |= bits.use
     if (w.key('KeyR')) b |= bits.rest
@@ -388,6 +404,27 @@ export class Game {
           this.blood(at, 14 + e.size * 2, 1 + e.size * 0.3)
           this.hear('bubbles', 'splash', at, { gain: mine ? 0.8 : 0.5, rate: 0.7 })
         }
+        break
+      case 'picked':
+        if (!at) break
+        this.puff(at, 0xfff3df, 8)
+        this.hear('bone', 'wood', at, { gain: 0.5, rate: 0.6, range: 45 })
+        break
+      case 'blow':
+        if (at) this.spout(at, e.size, mine)
+        break
+      case 'ambush':
+        this.arrival = { t: this.clock, text: 'Ambush · they never saw you' }
+        w.shake(0.2)
+        w.audio.play('thud', { gain: 0.45, rate: 0.7 })
+        this.onUi()
+        break
+      case 'awake':
+        this.arrival = { t: this.clock, text: 'Something ancient wakes up in you' }
+        w.shake(0.8)
+        this.hear('roar', 'crash', undefined, { gain: 1, rate: 0.45 })
+        if (this.me) w.fx.burst('magic', this.me.x, this.me.y, this.me.z, { n: 90, speed: 9 })
+        this.onUi()
         break
       case 'grab':
         w.sfx('bump', at, { gain: 0.45 })
@@ -514,6 +551,38 @@ export class Game {
       gravity: p.y > 0 ? 5 : 0,
     })
   }
+  // The breath of a whale: a tall column for the giants, a quick puff for a dolphin.
+  private spout(p: { x: number; z: number }, size: number, mine: boolean) {
+    const { fx } = this.w,
+      high = clamp(size * 0.34, 1.1, 9),
+      big = size > 6
+    for (const [n, speed, wide] of [
+      [big ? 110 : 18, high * 1.4, 0.07],
+      [big ? 80 : 12, high * 0.95, 0.2],
+    ])
+      fx.burst('splash', p.x, 0.5 + size * 0.03, p.z, {
+        n,
+        speed,
+        area: 0.12 + size * 0.008,
+        size: 0.07 + size * 0.0105,
+        dir: [0, 1, 0],
+        spread: wide,
+      })
+    fx.emit(p.x, high * 0.35, p.z, {
+      sprite: 'smoke',
+      n: big ? 20 : 5,
+      color: 0xf4fdff,
+      size: 0.25 + size * 0.028,
+      grow: 2.8,
+      life: 1.9,
+      speed: high * 0.62,
+      dir: [0.12, 1, 0],
+      spread: 0.16,
+      alpha: 0.38,
+      area: 0.2 + size * 0.02,
+    })
+    this.sound.play('blow', mine ? undefined : { ...p, y: 0.3 }, { gain: big ? 0.8 : 0.4, rate: clamp(1.5 - size * 0.022, 0.75, 1.45), range: big ? 110 : 55, gap: 0.3 })
+  }
   private pop(p: { x: number; y: number; z: number }, text: string) {
     this.floats.push({ ...p, text, t: 0 })
     if (this.floats.length > 14) this.floats.shift()
@@ -558,6 +627,8 @@ export class Game {
     this.expedition.update(v, this.time, this.climate)
     this.boats.update(v, live ? this.pred.state : undefined, this.time, dt)
     this.flora.update(eye, this.climate.below, far)
+    this.land.update(eye, this.climate.below, dt)
+    this.remains.update((v.dead ?? []) as unknown as Corpse[], this.time, dt, this.climate.below ? (w.scene.fog as T.Fog).far : 170)
     this.crowd(v, dt)
     this.pantry.update(
       v.food as Bite[],
@@ -850,11 +921,11 @@ export class Game {
       o.root.position.addScaledVector(new T.Vector3(d.x, d.y, d.z), p.lunge * l * 0.1)
     }
     if (p.land && kind !== 'human')
-      o.root.position.y -= radiusOf(kind, g) * (kind === 'crab' ? 0.35 : kind === 'gull' ? 0.2 : 0.3)
+      o.root.position.y -= radiusOf(kind, g) * (kind === 'crab' ? 0.35 : species[kind].flies ? 0.2 : kind === 'bear' || kind === 'crocodile' ? 0.02 : 0.3)
     o.root.scale.setScalar(l)
     // Lie along the slope when walking.
     let pitch = b.pitch,
-      roll = kind === 'gull' || kind === 'ray' ? -s.turn * 0.75 : -s.turn * 0.4
+      roll = species[kind].flies || kind === 'ray' ? -s.turn * 0.75 : -s.turn * 0.4
     if (p.land) {
       const e = Math.max(0.4, l * 0.5),
         d = look(b.yaw, 0),
@@ -868,7 +939,9 @@ export class Game {
       else pitch = 0
       roll = 0
     } else if (kind === 'crab') pitch = 0
-    else if (kind === 'gull' && !p.air) pitch = 0
+    // These two hang upright and lean by themselves.
+    else if (kind === 'seahorse' || kind === 'jellyfish') pitch = 0
+    else if (species[kind].flies && !p.air) pitch = 0
     if (kind === 'human' && p.land) pitch = 0
     o.tilt.rotation.x += (pitch - o.tilt.rotation.x) * Math.min(1, dt * 12)
     o.tilt.rotation.y = b.yaw
@@ -943,69 +1016,81 @@ export class Game {
   private browse(v: Full, dt: number, t: number) {
     const { w } = this
     w.pointer = false
-    const spots: Record<Zone, [number, number, number, number]> = {
-      tropics: [-506, -5.8, 384, 0.6],
-      open: [40, -9, 120, 0.4],
-      antarctica: [-90, -7, -560, 0.3],
-      fishing: [520, -6, 60, 0.2],
-      sanctuary: [360, -4, 480, 0.8],
-    }
-    const [x, depth, z, a] = spots[this.zone],
-      s = species[this.pick],
-      dry = this.pick === 'gull' || this.pick === 'penguin',
-      deep = Math.min(-2.6, floor(x, z) + 3.4),
-      y = dry && this.pick === 'gull' ? 5 : Math.max(deep, depth)
+    const s = species[this.pick],
+      // Walkers pose on the shore, birds above it, everybody else in the water.
+      where = s.flies ? 'sky' : ['bear', 'crocodile', 'penguin', 'crab'].includes(this.pick) ? 'shore' : 'sea',
+      [x, depth, z, a] = where === 'sea' ? showcase[this.zone] : shoreOf(this.zone),
+      bed = floor(x, z),
+      full = { gull: 1.45, pelican: 1.7, crab: 1.1, seahorse: 1.5, jellyfish: 1.6, bear: 2, crocodile: 2.5, eel: 2.2, whale: 2.3, whaleShark: 2.3, swordfish: 2.4 }[this.pick as string] ?? 1.95,
+      wide = w.camera.aspect > 1.25,
+      // Long animals shrink to fit between the two panels.
+      view = 3.17 * w.camera.aspect,
+      room = view * (wide ? 1 - (clamp(innerWidth * 0.31, 300, 430) + clamp(innerWidth * 0.27, 280, 370) + 50) / innerWidth : 0.9),
+      size = Math.min(full, room / 1.08),
+      stand = where === 'shore' ? size * species[this.pick].girth : 0,
+      y = where === 'shore' ? bed + stand : where === 'sky' ? Math.max(0, bed) + 3.2 : Math.max(Math.min(-2.6, bed + 3.4), depth)
     if (!this.model || this.model.kind !== this.pick) {
       if (this.model) this.zoo.give(this.model.kind, this.model.beast)
       this.model = { kind: this.pick, beast: this.zoo.take(this.pick) }
+      this.entrance = 0
     }
-    if (this.spot !== this.zone + dry) {
-      this.spot = this.zone + dry
+    if (this.spot !== this.zone + where) {
+      this.spot = this.zone + where
       this.ready = false
       w.look.fade = w.props.reducedMotion ? 0 : 0.7
     }
-    const drift = Math.sin(t * 0.13) * 0.1,
+    this.entrance = Math.min(1, this.entrance + dt * 1.7)
+    const arrive = (1 - this.entrance) ** 3 * (w.props.reducedMotion ? 0 : 1),
+      drift = Math.sin(t * 0.13) * 0.1,
       d = look(a + drift, -0.05)
-    w.camera.position.set(x - d.x * 3.3, y + 0.35, z - d.z * 3.3)
-    const wide = w.camera.aspect > 1.25
-    // Leave the left side to the text.
+    w.camera.position.set(x - d.x * 3.4, y + 0.35 + (where === 'shore' ? 0.5 : 0), z - d.z * 3.4)
+    // The animal stands between the catalogue on the left and its details on the right.
     const right = { x: Math.cos(a + drift), z: -Math.sin(a + drift) },
-      side = wide ? -0.62 : 0
-    w.camera.lookAt(x + right.x * side, y, z + right.z * side)
+      side = wide ? 0.1 : 0,
+      low = wide ? 0.05 : 0.75
+    w.camera.lookAt(x + right.x * side, y - low, z + right.z * side)
     w.camera.fov += (50 - w.camera.fov) * Math.min(1, dt * 5)
     w.camera.updateProjectionMatrix()
     w.look.rush = 0
     w.focus = new T.Vector3(x, y, z)
     w.shadowRadius = 26
-    const o = this.model.beast,
-      size = this.pick === 'gull' ? 1.45 : this.pick === 'crab' ? 1.5 : 1.95
+    const o = this.model.beast
     o.root.visible = true
     o.paint(this.coats[this.pick] ?? 0)
-    o.root.scale.setScalar(size)
-    o.root.position.set(x, y + (this.pick === 'penguin' ? -0.1 : 0) + Math.sin(t * 0.9) * 0.05, z)
+    o.root.scale.setScalar(size * (1 - arrive * 0.25))
+    o.root.position.set(
+      x + right.x * arrive * 2.6,
+      y + (where === 'shore' ? 0 : Math.sin(t * 0.9) * 0.05),
+      z + right.z * arrive * 2.6,
+    )
+    // Turned a little to the viewer, and by hand with a drag.
+    const turn = a + 2.15 + Math.sin(t * 0.24) * 0.42 + this.spin
     if (this.pick === 'human') {
       // Keep the camera and mask in three-quarter view, with room for the fins.
       o.root.scale.setScalar(1.64)
       o.root.position.y += 0.22
-      o.tilt.rotation.set(0.025, a + 2.26 + Math.sin(t * 0.57) * 0.2, 0)
-    } else o.tilt.rotation.set(Math.sin(t * 0.6) * 0.06, a + 2.2 + t * 0.32, 0)
+      o.tilt.rotation.set(0.025, a + 2.26 + Math.sin(t * 0.57) * 0.2 + this.spin, 0)
+    } else o.tilt.rotation.set(where === 'shore' ? 0 : Math.sin(t * 0.6) * 0.06, turn, 0)
     o.act({
       t: this.clock,
       dt,
-      speed: 0.9,
+      speed: where === 'shore' ? 0 : 0.9,
       run: false,
       turn: 0,
-      land: false,
+      land: where === 'shore',
       air: !!s.flies,
       rest: false,
       tuck: false,
-      bite: filterFeeder(this.pick) ? Math.max(0, Math.sin(t * 0.5)) ** 6 : chomp(1 - ((t * 0.32) % 1) * 3.2),
+      bite: filterFeeder(this.pick) ? Math.max(0, Math.sin(t * 0.5)) ** 6 : chomp(1 - ((t * 0.2) % 1) * 4),
       dash: false,
       flash: 0,
       ghost: 0,
       climb: 0,
     })
   }
+  // Extra turn of the animal on the species screen.
+  spin = 0
+  private entrance = 1
   private spot = ''
   private crowd(v: Full, dt: number) {
     for (const [, a] of this.actors) {
@@ -1047,7 +1132,7 @@ export class Game {
         flash: a.flash,
       })
       // Leaping animals splash on the way out and back in.
-      if (a.y < 0 !== r.y < 0 && a.y && near < 90 && a.kind !== 'gull' && !flag(r.f, 8))
+      if (a.y < 0 !== r.y < 0 && a.y && near < 90 && !flag(r.f, 8) && (!species[a.kind].flies || r.y < 0))
         this.splash(r, Math.min(9, 3 + l), l)
       if (a.kind === 'human' && r.y < -0.5 && (a.breath -= dt) < 0) {
         a.breath = 2.6 + Math.random() * 2
@@ -1233,7 +1318,7 @@ export class Game {
       list: Mark[] = [],
       b = this.pred.state
     for (const [n, a] of this.actors) {
-      if (!a.last.name || !a.beast.root.visible || flag(a.last.f, 1)) continue
+      if (!a.last.name || !a.beast.root.visible || flag(a.last.f, 1) || flag(a.last.f, 16384)) continue
       if (v.me?.dive && this.climate.below && a.beast.root.position.distanceTo(w.camera.position) > 6)
         continue
       const p = a.beast.root.position,
@@ -1244,6 +1329,7 @@ export class Game {
         y: p.y + l * 0.3 + 0.35,
         z: p.z,
         text: a.last.name,
+        sub: isMega(a.kind, a.last.g) ? 'Megalodon' : undefined,
         tone: w.props.friendIds?.includes(a.last.id) ? 'friend' : 'name',
         hp: a.last.hp,
       })
@@ -1392,6 +1478,7 @@ export class Game {
       img = x.createImageData(size, size),
       tint: Record<Zone, number[]> = {
         antarctica: [116, 178, 214],
+        jungle: [66, 132, 92],
         tropics: [40, 178, 168],
         open: [22, 74, 128],
         fishing: [56, 104, 122],
@@ -1407,7 +1494,11 @@ export class Game {
             y > 0
               ? zoneAt(wx, wz) === 'antarctica'
                 ? [240, 248, 255]
-                : y > 3
+                : zoneAt(wx, wz) === 'jungle' && y > 0.8
+                  ? [58, 118, 58]
+                  : y > 14 && isles.some((i) => i.look === 'volcano' && Math.hypot(i.x - wx, i.z - wz) < i.r)
+                    ? [112, 74, 62]
+                    : y > 3
                   ? [104, 150, 82]
                   : [238, 214, 158]
               : tint[zoneAt(wx, wz)].map((v) => v * k),
@@ -1419,7 +1510,7 @@ export class Game {
       }
     x.putImageData(img, 0, 0)
     for (const b of blocks) {
-      x.fillStyle = b.kind === 'floe' || b.kind === 'berg' ? '#f4fbff' : '#6d6a63'
+      x.fillStyle = b.kind === 'floe' || b.kind === 'berg' ? '#f4fbff' : b.kind === 'deck' ? '#ffb23e' : '#6d6a63'
       x.beginPath()
       x.arc(
         (b.x / half / 2 + 0.5) * size,

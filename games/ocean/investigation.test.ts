@@ -4,7 +4,7 @@ import { hpOf, species, type Kind } from './data'
 import { aboard, afloat, canBoard, canDrive, launch, tank, toDeck, yacht } from './dive'
 import { bits, Lock, pack } from './move'
 import { Sim } from './sim'
-import { floor, zoneAt } from './world'
+import { blocks, floor, zoneAt } from './world'
 
 function survey(pvp = 'on') {
   const events: Record<string, unknown>[] = []
@@ -54,6 +54,22 @@ describe('Ocean field investigator', () => {
     swim(bits.use)
     expect(aboard(a.b)).toBe(true)
     expect(s.view(a.id).me?.mouth).toBeNull()
+  })
+  it('climbs onto the floating station, walks the deck and steps off again', () => {
+    const { a, swim } = survey()
+    const hub = blocks.find((q) => q.use === 'hub')!
+    Object.assign(a.b, { x: hub.x, y: -0.2, z: hub.z + hub.r + 0.4, vx: 0, vy: 0, vz: 0, land: false })
+    swim(bits.fwd, 30)
+    expect(a.b.land).toBe(false)
+    swim(bits.fwd | bits.up, 30)
+    expect(a.b.land).toBe(true)
+    expect(a.b.y).toBeGreaterThan(hub.top + 1)
+    swim(bits.fwd, 120)
+    expect(a.b.land).toBe(true)
+    expect(a.b.z).toBeLessThan(hub.z + hub.r - 3)
+    swim(bits.back, 900)
+    expect(a.b.land).toBe(false)
+    expect(a.b.y).toBeLessThan(0.4)
   })
   it('records visible wildlife only once and resolves harpoons independently of bites', () => {
     const { s, a, swim, add, events } = survey()

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { coatCount, paleSpots } from './coat'
-import { kinds, rules, species } from './data'
+import { kinds, rules } from './data'
 import { route } from './migration'
 import type { Animal } from './sim'
 
@@ -12,8 +12,8 @@ export const creatureSchema = z
     growth: z
       .int()
       .min(rules.baby * 10000)
-      .max(rules.prime * 10000),
-    zone: z.enum(['tropics', 'open', 'antarctica']),
+      .max(rules.mega * 10000),
+    zone: z.enum(['tropics', 'open', 'antarctica', 'jungle']),
     start: z.int().min(0).max(5),
     visited: z.int().min(0).max(255),
     stops: z.int().min(0).max(63),
@@ -24,11 +24,11 @@ export const creatureSchema = z
   .refine((s) => {
     const size = route({ ...s, stops: [] }).length
     return (
-      species[s.kind].spawns.includes(s.zone) &&
       s.start < size &&
       s.stops < 1 << size &&
       s.offDiet <= s.meals &&
       (s.growth <= 10000 || s.prime) &&
+      (s.growth <= rules.prime * 10000 || s.kind === 'shark') &&
       // Diet changes after adulthood cannot revoke an earned Prime qualification.
       (!s.prime || (s.growth >= 10000 && s.meals > 0 && s.stops === (1 << size) - 1))
     )

@@ -109,288 +109,6 @@
   font-weight: 800;
 }
 
-/* Choosing an animal */
-.oc-pick {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(90deg, #04202fb8, #04202f00 58%);
-}
-.oc-pick button {
-  pointer-events: auto;
-}
-.oc-coat {
-  position: absolute;
-  top: 24px;
-  right: 28px;
-  width: 214px;
-  padding: 12px 16px 14px;
-  border: 1px solid #aedcdd55;
-  border-radius: 14px;
-  background: #05293ada;
-  box-shadow: 0 3px 20px #0021301f;
-}
-.oc-coat > span {
-  display: flex;
-  justify-content: space-between;
-  font-size: 14px;
-  color: #b9dce0;
-}
-.oc-resume {
-  position: absolute;
-  top: 202px;
-  right: 28px;
-  width: 214px;
-  display: grid;
-  gap: 7px;
-  background: #05293aeb;
-  color: #d4edef;
-  border: 1px solid #82dfcc88;
-  border-radius: 14px;
-  padding: 12px;
-  font-size: 14px;
-}
-.oc-resume button {
-  cursor: pointer;
-  color: #06293c;
-  border: 0;
-  border-radius: 8px;
-  background: #8df0d9;
-  padding: 10px 6px;
-  font: inherit;
-  font-weight: 800;
-}
-.oc-resume button:hover,
-.oc-resume button:focus-visible {
-  background: #caffef;
-}
-@media (max-height: 650px), (max-width: 900px) {
-  .oc-resume {
-    top: 166px;
-    right: 16px;
-    gap: 4px;
-    padding: 8px;
-  }
-}
-.oc-coat b {
-  color: #fff;
-}
-.oc-coat div {
-  display: flex;
-  gap: 8px;
-  margin: 7px 0 12px;
-}
-.oc-coat button {
-  height: 24px;
-  flex: 1;
-  border: 1px solid #ffffff47;
-  border-radius: 50%;
-  cursor: pointer;
-}
-.oc-coat button:first-child {
-  background-image: linear-gradient(125deg, #f8faf1 0 32%, transparent 33% 65%, #213e4f 66%);
-}
-.oc-coat button:hover,
-.oc-coat button:focus-visible {
-  outline: 2px solid white;
-  outline-offset: 2px;
-}
-.oc-coat button[aria-pressed='true'] {
-  outline: 2px solid #ffcf5a;
-  outline-offset: 2px;
-}
-.oc-coat div:last-child {
-  margin-bottom: 0;
-}
-.oc-coat div:last-child button {
-  border-radius: 6px;
-  background: #87a5af;
-}
-.oc-coat div:last-child button:nth-child(2) {
-  background: repeating-linear-gradient(115deg, #405a67 0 4px, #91aab1 4px 10px);
-}
-.oc-coat div:last-child button:nth-child(3) {
-  background: radial-gradient(#324e5a 2px, transparent 2.5px) 0 0 / 8px 8px #91aab1;
-}
-.oc-coat div:last-child button:nth-child(4) {
-  background: repeating-radial-gradient(ellipse at 0 50%, #405a67 0 3px, #91aab1 4px 8px);
-}
-@media (max-height: 650px), (max-width: 900px) {
-  .oc-coat {
-    top: 10px;
-    right: 16px;
-    padding-block: 8px;
-  }
-  .oc-coat div {
-    margin: 5px 0 8px;
-  }
-}
-.oc-pick header {
-  position: absolute;
-  left: 36px;
-  top: 22px;
-  max-width: min(620px, 60vw);
-  text-shadow: 0 2px 14px #00202f;
-}
-.oc-pick h1,
-.oc-end h1 {
-  margin: 0;
-  font: 800 clamp(26px, 3vw, 42px)/1.05 var(--ui-display);
-  letter-spacing: -0.02em;
-  text-wrap: balance;
-}
-.oc-pick header p {
-  margin: 6px 0 0;
-  font-size: 16px;
-}
-.oc-about {
-  position: absolute;
-  left: 36px;
-  top: 118px;
-  bottom: 152px;
-  width: 400px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-}
-.oc-about > small {
-  font-size: 14px;
-  color: #ffdc8a;
-}
-.oc-about h2 {
-  margin: 0;
-  font: 800 clamp(38px, 4.6vw, 62px)/0.98 var(--ui-display);
-  letter-spacing: -0.03em;
-}
-.oc-about > p {
-  margin: 8px 0 12px;
-  font-size: 16px;
-  line-height: 1.4;
-  max-width: 38ch;
-}
-.oc-about dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 6px 16px;
-  margin: 0 0 16px;
-  font-size: 15px;
-  line-height: 1.3;
-}
-.oc-about dt {
-  color: #a9d3e2;
-}
-.oc-about dd {
-  margin: 0;
-  font-weight: 600;
-}
-.oc-about dd i {
-  display: inline-block;
-  width: 16px;
-  height: 7px;
-  margin: 0 4px 2px 0;
-  border-radius: 4px;
-  background: #ffffff30;
-}
-.oc-about dd i.is-on {
-  background: #ffcf5a;
-}
-.oc-zones {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-.oc-zones button {
-  padding: 8px 13px;
-  text-align: left;
-  color: inherit;
-  background: #06293cb8;
-  border: 2px solid #ffffff24;
-  border-radius: 10px;
-  font: inherit;
-  cursor: pointer;
-}
-.oc-zones button.is-on {
-  border-color: var(--c);
-  background: #06293cf0;
-}
-.oc-zones b {
-  display: block;
-  font-size: 14px;
-}
-.oc-zones span {
-  font-size: 13px;
-  color: var(--c);
-}
-.oc-pick footer {
-  position: absolute;
-  left: 24px;
-  right: 24px;
-  bottom: 18px;
-  display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 7px;
-}
-.oc-pick footer button {
-  position: relative;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 11px 4px;
-  color: #d7eef6;
-  background: #06293cc4;
-  border: 2px solid #ffffff1c;
-  border-radius: 12px;
-  font: 600 14px/1.1 var(--ui-font);
-  cursor: pointer;
-  transition:
-    translate 0.15s,
-    background 0.15s;
-}
-.oc-pick footer button:hover {
-  background: #0d4560e0;
-  translate: 0 -3px;
-}
-.oc-pick footer button.is-on {
-  color: #06293c;
-  background: #ffcf5a;
-  border-color: #ffcf5a;
-  translate: 0 -6px;
-}
-.oc-pick footer svg {
-  width: min(44px, 32%);
-  max-height: 28px;
-  fill: currentColor;
-  stroke: currentColor;
-  stroke-width: 0.6;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-.oc-pick footer button:nth-child(3) svg {
-  stroke-width: 2.4;
-}
-.oc-pick footer b {
-  font-weight: 600;
-  white-space: nowrap;
-}
-.oc-pick footer em {
-  position: absolute;
-  top: -10px;
-  left: 50%;
-  translate: -50% 0;
-  max-width: 100%;
-  padding: 1px 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 600 12px/1.5 var(--ui-font);
-  color: #04202f;
-  background: #9ff0d8;
-  border-radius: 9px;
-}
-
 /* Playing */
 .oc-coach {
   position: absolute;
@@ -784,6 +502,12 @@
   text-align: center;
   background: #04202fa8;
 }
+.oc-end h1 {
+  margin: 0;
+  font: 800 clamp(26px, 3vw, 42px)/1.05 var(--ui-display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
 .oc-end p {
   margin: 0;
   font-size: 17px;
@@ -793,75 +517,8 @@
   text-align: left;
 }
 @media (max-width: 1100px), (max-height: 660px) {
-  .oc-about {
-    left: 24px;
-    top: 92px;
-    bottom: 112px;
-    width: 350px;
-  }
-  .oc-pick header {
-    left: 24px;
-    top: 14px;
-  }
-  .oc-pick header p,
-  .oc-about > p,
-  .oc-about dl {
-    font-size: 14px;
-  }
-  .oc-about h2 {
-    font-size: 38px;
-  }
-  .oc-about dl {
-    margin-bottom: 10px;
-    gap: 4px 12px;
-  }
-  .oc-pick footer {
-    left: 12px;
-    right: 12px;
-    bottom: 10px;
-    gap: 4px;
-  }
-  .oc-pick footer button {
-    padding: 7px 2px 6px;
-    font-size: 12px;
-  }
   .oc-states {
     bottom: 130px;
-  }
-}
-@media (max-width: 1100px) {
-  .oc-pick footer button {
-    flex-direction: column;
-    gap: 2px;
-    padding-block: 4px;
-  }
-  .oc-pick footer svg {
-    width: 38px;
-    height: 19px;
-  }
-}
-@media (max-width: 800px) {
-  .oc-pick footer {
-    overflow-x: auto;
-    grid-template-columns: repeat(9, minmax(94px, 1fr));
-    padding: 8px 0;
-  }
-}
-@media (max-height: 630px) {
-  .oc-pick header p,
-  .oc-about > small {
-    display: none;
-  }
-  .oc-about {
-    top: 54px;
-    bottom: 115px;
-  }
-  .oc-about > p,
-  .oc-zones {
-    margin: 4px 0 7px;
-  }
-  .oc-zones button {
-    padding: 4px 8px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -992,6 +649,13 @@
   background: linear-gradient(to right, #42b5be, #96f5d8);
   border-radius: 2px;
   box-shadow: 0 0 14px #50ffe450;
+}
+.oc-length.is-mega > div {
+  background: linear-gradient(to right, #ffffff20 60%, #d2493f66 60%);
+}
+.oc-length.is-mega > div::after,
+.oc-length.is-mega span:nth-child(3) {
+  left: 60%;
 }
 .oc-length span:nth-child(3) {
   position: absolute;

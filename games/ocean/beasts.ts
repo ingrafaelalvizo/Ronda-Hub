@@ -2,12 +2,13 @@
 import * as T from 'three'
 import { clamp } from '../common/net'
 import type { Root, World } from '../common/stage'
-import type { Kind } from './data'
+import { species, type Kind } from './data'
 import { paleSpots, pigments } from './coat'
 import { diver } from './diver'
 import { blend, fin, flex, Forge, loft, skin, tube, type Vec, type Wave } from './forge'
 import { Form } from './anatomy'
 import { mouthed, speck, swim, type Maker, type Pose, type Rig } from './rig'
+import { arrivals } from './arrivals'
 import { swimmers } from './swimmers'
 
 export type { Pose, Rig } from './rig'
@@ -21,6 +22,7 @@ export type Beast = {
 }
 const makers: Record<Kind, Maker> = {
   ...swimmers,
+  ...arrivals,
   human: diver,
   turtle(r) {
     const shell = new T.SphereGeometry(0.5, 110, 64),
@@ -875,7 +877,7 @@ export function beast(w: World, parent: Root, kind: Kind): Beast {
           ...o,
           coat: kind === 'human' ? undefined : coat,
           flex: shape,
-          ghost: kind === 'octopus' ? ghost : undefined,
+          ghost: species[kind].ability === 'camo' ? ghost : undefined,
         })
         cache.set(key, m)
         owned.push(m)
@@ -936,6 +938,7 @@ export class Zoo {
   constructor(readonly w: World) {}
   take(kind: Kind) {
     const b = this.idle.get(kind)?.pop() ?? beast(this.w, this.w.scene, kind)
+    b.tilt.scale.set(1, 1, 1)
     b.root.visible = true
     return b
   }

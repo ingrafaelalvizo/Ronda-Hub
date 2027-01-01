@@ -18,15 +18,25 @@ export const kinds = [
   'whaleShark',
   'monkSeal',
   'human',
+  // The position in this list is sent over the network, so new animals go at the end.
+  'swordfish',
+  'bluefin',
+  'grouper',
+  'seahorse',
+  'eel',
+  'jellyfish',
+  'bear',
+  'crocodile',
+  'pelican',
 ] as const
 export type Kind = (typeof kinds)[number]
-export const zones = ['antarctica', 'tropics', 'open', 'fishing', 'sanctuary'] as const
+export const zones = ['antarctica', 'tropics', 'open', 'fishing', 'sanctuary', 'jungle'] as const
 export type Zone = (typeof zones)[number]
 export const zoneInfo: Record<Zone, { name: string; risk: string; note: string; color: string }> = {
   antarctica: {
     name: 'Antarctica',
     risk: 'High risk',
-    note: 'Ice, krill, seals and orcas',
+    note: 'Ice, penguins, polar bears and orcas',
     color: '#bfe6ff',
   },
   tropics: {
@@ -39,10 +49,21 @@ export const zoneInfo: Record<Zone, { name: string; risk: string; note: string; 
   fishing: {
     name: 'Fishing zone',
     risk: 'Very high risk',
-    note: 'Lots of food, nets and harpoons',
+    note: 'Swordfish, big shoals, nets and harpoons',
     color: '#ff9a5a',
   },
-  sanctuary: { name: 'Sanctuary', risk: 'Safe', note: 'No attacks. Closed at 50% growth', color: '#ffe27a' },
+  jungle: {
+    name: 'Jungle coast',
+    risk: 'High risk',
+    note: 'Mangroves, a river, crocodiles and pelicans',
+    color: '#9fd44f',
+  },
+  sanctuary: {
+    name: 'Sanctuary',
+    risk: 'Nursery',
+    note: 'Nobody can hurt you below 50% growth',
+    color: '#ffe27a',
+  },
 }
 export const foods = [
   'algae',
@@ -97,6 +118,7 @@ export type Species = {
   gape: number // swallows prey shorter than this share of its own length
   eats: Food[] // growth diet. Other food still satisfies hunger.
   hunts: Kind[]
+  loves?: Kind[] // wild ones pick these over anything else alive
   spawns: Zone[]
   land?: number // walking speed out of the water
   crawls?: boolean // lives on the sea floor
@@ -110,8 +132,20 @@ export type Species = {
   hard: number // 1 to 5 shown on the card
 }
 const reefFish: Kind[] = ['fish', 'tang', 'lionfish']
-const prey: Kind[] = [...reefFish, 'tuna', 'crab', 'octopus', 'turtle', 'penguin', 'gull', 'ray']
-export const isSchoolFish = (k: Kind) => reefFish.includes(k) || k === 'tuna'
+const bigFish: Kind[] = ['tuna', 'bluefin', 'grouper', 'swordfish']
+const birds: Kind[] = ['penguin', 'gull', 'pelican']
+const prey: Kind[] = [
+  ...reefFish,
+  ...bigFish,
+  ...birds,
+  'crab',
+  'octopus',
+  'turtle',
+  'ray',
+  'eel',
+  'seahorse',
+]
+export const isSchoolFish = (k: Kind) => reefFish.includes(k) || k === 'tuna' || k === 'bluefin'
 export const filterFeeder = (k: Kind) => k === 'whale' || k === 'whaleShark'
 export const species: Record<Kind, Species> = {
   fish: {
@@ -129,7 +163,7 @@ export const species: Record<Kind, Species> = {
     gape: 0,
     eats: ['algae', 'shrimp', 'krill', 'polyp', 'meat'],
     hunts: [],
-    spawns: ['tropics', 'open', 'antarctica'],
+    spawns: ['tropics', 'sanctuary'],
     ability: 'dart',
     power: 'Dart',
     note: 'Sudden burst. Swim inside a school and hunters lose you',
@@ -151,7 +185,7 @@ export const species: Record<Kind, Species> = {
     gape: 0,
     eats: ['algae', 'grass', 'polyp'],
     hunts: [],
-    spawns: ['tropics'],
+    spawns: ['tropics', 'sanctuary'],
     ability: 'dart',
     power: 'Reef dash',
     note: 'Make a short, sharp burst to reach cover',
@@ -253,7 +287,7 @@ export const species: Record<Kind, Species> = {
   octopus: {
     name: 'Octopus',
     title: 'Master of disguise',
-    line: 'Invisible for as long as it likes. Sprinting leaves a cloud of ink.',
+    line: 'Lives among the rocks and corals of the reef floor. Sprinting leaves a cloud of ink.',
     size: 1.6,
     girth: 0.2,
     hp: 95,
@@ -265,7 +299,7 @@ export const species: Record<Kind, Species> = {
     gape: 0.42,
     eats: ['shrimp', 'urchin', 'meat', 'sardine'],
     hunts: ['crab', ...reefFish],
-    spawns: ['tropics'],
+    spawns: ['tropics', 'jungle'],
     hides: true,
     ability: 'camo',
     power: 'Camouflage',
@@ -321,7 +355,7 @@ export const species: Record<Kind, Species> = {
   seal: {
     name: 'Leopard seal',
     title: 'Ambush under the ice',
-    line: 'Fast, tireless and territorial. Wild seals hunt even other seals.',
+    line: 'A loner that owns its stretch of ice. Penguins are its favourite meal.',
     size: 3.3,
     girth: 0.16,
     hp: 250,
@@ -332,7 +366,8 @@ export const species: Record<Kind, Species> = {
     turn: 3.6,
     gape: 0.4,
     eats: ['sardine', 'krill', 'squid', 'meat'],
-    hunts: ['penguin', ...reefFish, 'tuna', 'gull', 'octopus'],
+    hunts: ['penguin', ...reefFish, 'tuna', 'bluefin', 'gull', 'octopus'],
+    loves: ['penguin'],
     spawns: ['antarctica'],
     land: 2.2,
     hunter: true,
@@ -345,18 +380,18 @@ export const species: Record<Kind, Species> = {
   monkSeal: {
     name: 'Monk seal',
     title: 'Reef and shore',
-    line: 'Rest on tropical sand, then slip back into the reef to chase fish. Watch for sharks.',
+    line: 'Quicker than a shark but soon out of breath. Reach the sand before it catches up.',
     size: 2.35,
     girth: 0.17,
     hp: 182,
     bite: 18,
-    pace: 6.9,
-    sprint: 1.75,
-    stamina: 9.5,
+    pace: 7.7,
+    sprint: 1.85,
+    stamina: 5.6,
     turn: 4.3,
     gape: 0.29,
     eats: ['sardine', 'squid', 'shrimp'],
-    hunts: [...reefFish],
+    hunts: [...reefFish, 'seahorse'],
     spawns: ['tropics'],
     land: 2.6,
     ability: 'dart',
@@ -368,7 +403,7 @@ export const species: Record<Kind, Species> = {
   dolphin: {
     name: 'Dolphin',
     title: 'Too quick to catch',
-    line: 'Leaps, rolls and laughs at sharks. React in time and nothing hits you.',
+    line: 'Travels in pods of three to five. React in time and nothing hits you.',
     size: 2.7,
     girth: 0.14,
     hp: 175,
@@ -380,7 +415,7 @@ export const species: Record<Kind, Species> = {
     gape: 0.34,
     eats: ['sardine', 'squid'],
     hunts: [...reefFish, 'tuna'],
-    spawns: ['open'],
+    spawns: ['open', 'tropics', 'fishing'],
     ability: 'evade',
     power: 'Barrel roll',
     note: 'Roll sideways. Nothing can hit you while you spin',
@@ -401,8 +436,8 @@ export const species: Record<Kind, Species> = {
     turn: 2.6,
     gape: 0.42,
     eats: ['sardine', 'squid', 'meat'],
-    hunts: [...prey, 'seal', 'monkSeal', 'dolphin', 'human'],
-    spawns: ['open'],
+    hunts: [...prey, 'seal', 'monkSeal', 'dolphin', 'human', 'whale', 'orca'],
+    spawns: ['open', 'tropics', 'fishing', 'jungle', 'antarctica'],
     hunter: true,
     ability: 'frenzy',
     power: 'Ram',
@@ -424,8 +459,20 @@ export const species: Record<Kind, Species> = {
     turn: 2.2,
     gape: 0.42,
     eats: ['sardine', 'squid', 'meat'],
-    hunts: [...prey, 'seal', 'dolphin', 'shark', 'whale', 'whaleShark', 'human'],
-    spawns: ['antarctica'],
+    hunts: [
+      ...prey,
+      'seal',
+      'monkSeal',
+      'dolphin',
+      'shark',
+      'whale',
+      'whaleShark',
+      'human',
+      'bear',
+      'crocodile',
+    ],
+    loves: ['seal', 'penguin'],
+    spawns: ['antarctica', 'open'],
     hunter: true,
     ability: 'grab',
     power: 'Grab',
@@ -436,7 +483,7 @@ export const species: Record<Kind, Species> = {
   whale: {
     name: 'Whale',
     title: 'Gentle, until it is not',
-    line: 'Grows on krill. One tail slam ends almost any argument.',
+    line: 'Travels in family pods and grows on krill. One tail slam ends almost any argument.',
     size: 32,
     girth: 0.13,
     hp: 1700,
@@ -448,7 +495,7 @@ export const species: Record<Kind, Species> = {
     gape: 0,
     eats: ['krill'],
     hunts: [],
-    spawns: ['open'],
+    spawns: ['open', 'antarctica'],
     ability: 'slam',
     power: 'Tail slam',
     note: 'Crush everything near you. Orcas and sharks survive it',
@@ -492,7 +539,7 @@ export const species: Record<Kind, Species> = {
     gape: 0,
     eats: ['sardine', 'meat', 'shrimp', 'urchin'],
     hunts: ['turtle', 'crab', ...reefFish],
-    spawns: ['tropics'],
+    spawns: ['tropics', 'fishing'],
     land: 2.4,
     flies: true,
     hunter: true,
@@ -501,6 +548,216 @@ export const species: Record<Kind, Species> = {
     note: 'Dive at a small animal and carry it off',
     cool: 4,
     hard: 3,
+  },
+  swordfish: {
+    name: 'Swordfish',
+    title: 'Blade at full speed',
+    line: 'The fastest hunter of the fishing grounds. Slash through a shoal, then pick up the pieces.',
+    size: 4.2,
+    girth: 0.085,
+    hp: 250,
+    bite: 36,
+    pace: 9.5,
+    sprint: 1.85,
+    stamina: 8,
+    turn: 2.9,
+    gape: 0.24,
+    eats: ['sardine', 'squid', 'meat'],
+    hunts: [...reefFish, 'tuna'],
+    spawns: ['fishing'],
+    hunter: true,
+    ability: 'lunge',
+    power: 'Bill slash',
+    note: 'Charge and cut everything in a straight line',
+    cool: 5,
+    hard: 3,
+  },
+  bluefin: {
+    name: 'Bluefin tuna',
+    title: 'Warm-blooded torpedo',
+    line: 'A heavyweight that crosses oceans. Cruise in a loose line and burst into bait balls.',
+    size: 3.5,
+    girth: 0.14,
+    hp: 260,
+    bite: 21,
+    pace: 9.2,
+    sprint: 1.75,
+    stamina: 12,
+    turn: 3,
+    gape: 0.24,
+    eats: ['sardine', 'squid', 'krill'],
+    hunts: [],
+    spawns: ['open', 'fishing'],
+    ability: 'dart',
+    power: 'Surge',
+    note: 'Accelerate in a straight line to break away',
+    cool: 4.4,
+    hard: 2,
+  },
+  grouper: {
+    name: 'Giant grouper',
+    title: 'The big mouth',
+    line: 'Hangs under ledges and inhales whatever swims past. Slow to turn, hard to hurt.',
+    size: 2.7,
+    girth: 0.2,
+    hp: 300,
+    bite: 25,
+    pace: 5.7,
+    sprint: 1.75,
+    stamina: 6,
+    turn: 3.4,
+    gape: 0.44,
+    eats: ['sardine', 'shrimp', 'squid'],
+    hunts: [...reefFish, 'crab', 'octopus'],
+    spawns: ['tropics', 'jungle'],
+    ability: 'lunge',
+    power: 'Inhale',
+    note: 'Snap forward and swallow small prey whole',
+    cool: 5,
+    hard: 2,
+  },
+  seahorse: {
+    name: 'Seahorse',
+    title: 'Small, still, unseen',
+    line: 'The slowest swimmer in the sea. Cling to the seagrass and nobody knows you are there.',
+    size: 0.62,
+    girth: 0.2,
+    hp: 42,
+    bite: 4,
+    pace: 4.3,
+    sprint: 1.5,
+    stamina: 7,
+    turn: 7,
+    gape: 0,
+    eats: ['shrimp', 'krill', 'algae'],
+    hunts: [],
+    spawns: ['tropics', 'sanctuary'],
+    hides: true,
+    ability: 'camo',
+    power: 'Blend in',
+    note: 'Match the plants around you. Sprinting and eating reveal you',
+    cool: 1,
+    hard: 5,
+  },
+  eel: {
+    name: 'Moray eel',
+    title: 'Teeth in the reef',
+    line: 'Waits in a hole with its mouth open, strikes, and is gone again.',
+    size: 2.5,
+    girth: 0.06,
+    hp: 140,
+    bite: 24,
+    pace: 5.9,
+    sprint: 1.9,
+    stamina: 6,
+    turn: 5.4,
+    gape: 0.3,
+    eats: ['shrimp', 'sardine', 'meat'],
+    hunts: [...reefFish, 'crab', 'octopus'],
+    loves: ['octopus', 'crab'],
+    spawns: ['tropics', 'jungle'],
+    hides: true,
+    ability: 'lunge',
+    power: 'Strike',
+    note: 'Shoot forward from cover with a bleeding bite',
+    cool: 4.5,
+    hard: 2,
+  },
+  jellyfish: {
+    name: 'Jellyfish',
+    title: 'Drifting lantern',
+    line: 'No brain, no bones, no hurry. Everything that touches your tentacles regrets it.',
+    size: 1.3,
+    girth: 0.26,
+    hp: 58,
+    bite: 7,
+    pace: 3.4,
+    sprint: 1.45,
+    stamina: 9,
+    turn: 4,
+    gape: 0,
+    eats: ['krill', 'shrimp', 'algae'],
+    hunts: [],
+    spawns: ['open', 'tropics', 'jungle'],
+    ability: 'sting',
+    power: 'Tentacles',
+    note: 'Sting the nearest animal. Poisons and partly blinds',
+    cool: 5,
+    hard: 4,
+  },
+  bear: {
+    name: 'Polar bear',
+    title: 'Ruler of the ice',
+    line: 'Walks the coast for days and swims between floes. Seals never hear it coming.',
+    size: 3,
+    girth: 0.2,
+    hp: 460,
+    bite: 56,
+    pace: 5.2,
+    sprint: 1.5,
+    stamina: 12,
+    turn: 3.4,
+    gape: 0.38,
+    eats: ['meat', 'sardine'],
+    hunts: ['seal', 'monkSeal', 'penguin', 'gull', 'pelican', 'human'],
+    loves: ['seal'],
+    spawns: ['antarctica'],
+    land: 5.2,
+    hunter: true,
+    ability: 'lunge',
+    power: 'Pounce',
+    note: 'Throw your weight at prey, on ice or in the water',
+    cool: 5.5,
+    hard: 2,
+  },
+  crocodile: {
+    name: 'Crocodile',
+    title: 'The river is closed',
+    line: 'Floats like driftwood until something drinks. Strong jaws, short breath.',
+    size: 5.4,
+    girth: 0.1,
+    hp: 520,
+    bite: 66,
+    pace: 6.6,
+    sprint: 1.8,
+    stamina: 5.5,
+    turn: 2.9,
+    gape: 0.36,
+    eats: ['meat', 'sardine'],
+    hunts: [...reefFish, ...birds, 'tuna', 'grouper', 'turtle', 'crab', 'monkSeal', 'ray', 'human'],
+    spawns: ['jungle'],
+    land: 2.7,
+    hunter: true,
+    ability: 'grab',
+    power: 'Death roll',
+    note: 'Lunge and grab prey when you are at least 20% longer',
+    cool: 7,
+    hard: 3,
+  },
+  pelican: {
+    name: 'Pelican',
+    title: 'The flying bucket',
+    line: 'Glides along the coast, folds its wings and drops on a shoal.',
+    size: 1.8,
+    girth: 0.14,
+    hp: 105,
+    bite: 13,
+    pace: 11,
+    sprint: 1.5,
+    stamina: 90,
+    turn: 3,
+    gape: 0.5,
+    eats: ['sardine', 'squid', 'shrimp'],
+    hunts: [...reefFish],
+    spawns: ['jungle', 'tropics', 'fishing'],
+    land: 1.9,
+    flies: true,
+    hunter: true,
+    ability: 'snatch',
+    power: 'Plunge dive',
+    note: 'Fold your wings and dive at a small animal',
+    cool: 4,
+    hard: 2,
   },
   human: {
     name: 'Human',
@@ -533,6 +790,12 @@ export const isZone = (v: unknown): v is Zone =>
 
 export const rules = {
   prime: 1.5,
+  mega: 2.5, // a Prime shark that kills a whale or an orca keeps growing up to this
+  megaTime: 150, // seconds of that growth
+  hungry: 50, // wild animals look for food below this
+  sated: 72, // and leave a meal above this
+  rot: 300, // seconds until an untouched body falls apart into meat
+  bones: 9, // seconds a skeleton lasts
   primeTime: 120, // automatic growth from adult to Prime, in seconds
   baby: 0.1, // growth at birth
   closed: 0.5, // the sanctuary pushes out anything grown past this
@@ -556,22 +819,36 @@ export const biteWait = (k: Kind, g: number) => rules.biteWait + Math.min(12, le
 const span = (a: number, b: number, f: number) => a + (b - a) * f
 const old = (g: number) => Math.max(0, Math.min(1, (g - rules.baby) / (1 - rules.baby)))
 // Prime length and strength track growth. Speed and endurance rise more gently.
-const scale = (g: number, gain = 1) => 1 + gain * Math.max(0, Math.min(g, rules.prime) - 1)
+const scale = (g: number, gain = 1, most = rules.prime) => 1 + gain * Math.max(0, Math.min(g, most) - 1)
+// Only sharks can outgrow Prime.
+export const limitOf = (k: Kind) => (k === 'shark' ? rules.mega : rules.prime)
+export const isMega = (k: Kind, g: number) => k === 'shark' && g > rules.prime + 1e-4
 export const lengthOf = (k: Kind, g: number) =>
-  species[k].size * span(species[k].size > 4 ? 0.08 : 0.14, 1, old(g)) * scale(g)
-export const hpOf = (k: Kind, g: number) => Math.round(species[k].hp * span(0.18, 1, old(g)) * scale(g))
-export const biteOf = (k: Kind, g: number) => species[k].bite * span(0.12, 1, old(g)) * scale(g)
+  species[k].size * span(species[k].size > 4 ? 0.08 : 0.14, 1, old(g)) * scale(g, 1, limitOf(k))
+export const hpOf = (k: Kind, g: number) =>
+  Math.round(species[k].hp * span(0.18, 1, old(g)) * scale(g, 1, limitOf(k)))
+export const biteOf = (k: Kind, g: number) =>
+  species[k].bite * span(0.12, 1, old(g)) * scale(g, 1, limitOf(k))
 export const attackOf = (k: Kind, g: number) =>
   filterFeeder(k) ? 730 * span(0.08, 1, old(g) ** 1.4) * scale(g) : biteOf(k, g)
 export const paceOf = (k: Kind, g: number) => species[k].pace * span(0.74, 1, old(g) ** 0.6) * scale(g, 0.2)
 export const staminaOf = (k: Kind, g: number) =>
-  species[k].stamina * span(0.68, 1, old(g)) * scale(g, 0.5) * (k === 'human' ? 1 : k === 'gull' ? 1.75 : 3.5)
+  species[k].stamina *
+  span(0.68, 1, old(g)) *
+  scale(g, 0.5) *
+  (k === 'human' ? 1 : species[k].flies ? 1.75 : 3.5)
 // Same morsel, less of a full stomach. The length term keeps giant filter feeders dependent on shoals.
 export const foodCapacity = (k: Kind, g: number) =>
   k === 'human' ? 1 : 0.68 + g * 0.43 + Math.sqrt(lengthOf(k, g)) * 0.24
 export const radiusOf = (k: Kind, g: number) => lengthOf(k, g) * species[k].girth
 // Water an animal needs under it. This keeps grown hunters away from the beach.
 export const draftOf = (k: Kind, g: number) =>
-  species[k].land ? 0.02 : 0.16 + lengthOf(k, g) * (species[k].hunter ? 0.62 : 0.3)
-export const boats = 5
+  species[k].land
+    ? 0.02
+    : k === 'eel' || k === 'jellyfish'
+      ? 0.5
+      : 0.16 + lengthOf(k, g) * (species[k].hunter ? 0.62 : 0.3)
+export const boats = 6
+// Mouthfuls on a body. Large animals take many visits to finish.
+export const fleshOf = (k: Kind, g: number) => Math.round(Math.min(70, 2 + lengthOf(k, g) * 2.4))
 export const day = 480 // seconds for a full day

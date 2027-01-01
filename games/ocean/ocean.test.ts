@@ -13,6 +13,7 @@ import {
   staminaOf,
   type Kind,
   type Zone,
+  zones,
 } from './data'
 import {
   beginMigration,
@@ -27,7 +28,7 @@ import { bits, body, Lock, pack, step, unpack, type Input } from './move'
 import { coatCount, paleSpots } from './coat'
 import { Sim, type Animal } from './sim'
 import { colony } from './wild'
-import { beds, blocksAt, dens, edge, floor, isles, member, safe, zoneAt } from './world'
+import { beds, blocksAt, dens, edge, floor, isles, jungle, member, safe, station, zoneAt } from './world'
 
 const animalKinds = kinds.filter((k) => k !== 'human')
 const packet = (p: Partial<Packet>) => ({ type: '', key: '', id: '', n: 0, x: 0, z: 0, ...p }) as Packet
@@ -67,11 +68,13 @@ const settle = (s: Sim, seconds: number) => {
 }
 
 describe('OceanSurvival world', () => {
-  it('has the five zones and hatches every animal in its own', () => {
+  it('has the six zones and hatches every animal in its own', () => {
     expect(zoneAt(0, -700)).toBe('antarctica')
     expect(zoneAt(-560, 460)).toBe('tropics')
     expect(zoneAt(640, -40)).toBe('fishing')
     expect(zoneAt(safe.x, safe.z)).toBe('sanctuary')
+    expect(zoneAt(jungle.x, jungle.z)).toBe('jungle')
+    expect(zoneAt(station.x, station.z)).toBe('sanctuary')
     expect(zoneAt(deep.x, deep.z)).toBe('open')
     const s = world()
     for (const kind of animalKinds)
@@ -82,20 +85,33 @@ describe('OceanSurvival world', () => {
           expect(at.y, kind).toBeGreaterThan(floor(at.x, at.z) - 0.01)
         }
     expect(species.turtle.spawns).toEqual(['tropics'])
-    expect([species.orca, species.seal, species.penguin].every((k) => k.spawns.join() === 'antarctica')).toBe(
+    expect([species.bear, species.seal, species.penguin].every((k) => k.spawns.join() === 'antarctica')).toBe(
       true,
     )
   })
   it('starts everybody at ten percent and rejects bad spawns', () => {
     const s = world()
     s.join('a', 'A')
-    s.action('a', packet({ type: 'spawn', key: 'orca', id: 'tropics' }))
+    s.action('a', packet({ type: 'spawn', key: 'orca', id: 'atlantis' }))
+    s.action('a', packet({ type: 'spawn', key: 'human', id: 'open' }))
     s.action('a', packet({ type: 'spawn', key: 'kraken', id: 'open' }))
     expect(s.view('a').me).toBeNull()
     s.action('a', packet({ type: 'spawn', key: 'orca', id: 'antarctica' }))
     expect(s.byId.get('a')!.b.g).toBe(rules.baby)
     s.leave('a')
     expect(s.animals).toHaveLength(0)
+  })
+  it('lets a player hatch any animal in any zone', () => {
+    const s = world()
+    s.join('a', 'A')
+    for (const kind of animalKinds)
+      for (const zone of zones) {
+        const at = s.cradle(kind, zone)
+        expect(zoneAt(at.x, at.z), kind + ' in ' + zone).toBe(zone)
+        expect(at.y).toBeGreaterThan(floor(at.x, at.z) - 0.01)
+      }
+    s.action('a', packet({ type: 'spawn', key: 'orca', id: 'tropics' }))
+    expect(s.view('a').me).not.toBeNull()
   })
   it('keeps turtles on sand and grown hunters off the beach', () => {
     const s = world(),
@@ -472,7 +488,7 @@ describe('Individual animals', () => {
     const s = world(),
       a = add(s, 'a', 'crab', 0.5),
       t = add(s, 't', 'crab', 0.5)
-    s.kill(t, undefined, 'bitten')
+    s.drop('meat', t.b, 45, 'crab')
     const meat = s.food.find((q) => q.origin === 'crab')!
     expect(a.coat).toBe(0)
     s.eat(a, meat)
@@ -537,11 +553,13 @@ describe('Steering and wildlife', () => {
   })
   it('gives reef and deep residents distinct homes and solitary octopuses', () => {
     const s = new Sim(5, { time: '10', life: 'normal', pvp: 'on' } as GameOptions)
-    for (const k of ['octopus', 'ray', 'shark', 'crab']) {
-      expect(s.animals.filter((a) => a.kind === k && a.b.y < -50).length, k).toBeGreaterThan(8)
-    }
+    for (const k of ['shark', 'ray', 'crab'])
+      expect(s.animals.filter((a) => a.kind === k && floor(a.b.x, a.b.z) < -50).length, k).toBeGreaterThan(8)
     const octopuses = s.animals.filter((a) => a.kind === 'octopus')
     for (const a of octopuses) {
+      // Never out in open water: on the reef, or right above the sea floor.
+      expect(a.mind?.zone).not.toBe('open')
+      expect(a.b.y - floor(a.b.x, a.b.z)).toBeLessThan(4)
       expect(a.mind?.leader).toBeUndefined()
       expect(octopuses.every((t) => a === t || Math.hypot(a.b.x - t.b.x, a.b.z - t.b.z) >= 18)).toBe(true)
     }
@@ -623,7 +641,7 @@ describe('Steering and wildlife', () => {
       expect(Math.abs(b.vz)).toBeLessThan(0.4)
     }
   })
-  it('keeps fish peaceful on Fierce and full leopard seals territorial even among seals', () => {
+  it('keeps fish peaceful on Fierce and leopard seals calm until they are hungry', () => {
     const s = world({ life: 'wild' }),
       player = add(s, 'a', 'seal', 0.6),
       fish = s.wild('fish', 'open', 1, 1)
@@ -636,10 +654,10 @@ describe('Steering and wildlife', () => {
     Object.assign(seal.b, { ...deep, z: deep.z + 2, yaw: 0 })
     seal.food = 100
     settle(s, 0.4)
-    expect(seal.mind?.prey).toBe(player.id)
-    expect(player.hp).toBeLessThan(hpOf('seal', 0.6))
+    expect(seal.mind?.prey).toBe('')
+    expect(player.hp).toBe(hpOf('seal', 0.6))
   })
-  it('groups orcas by water in pods of at most three while penguins trade fishing shifts', () => {
+  it('groups orcas by water in pods of at most five while penguins trade fishing shifts', () => {
     const s = new Sim(7, { time: '20', life: 'wild', pvp: 'on' } as GameOptions)
     const swimming = () => s.animals.filter((a) => a.kind === 'penguin' && a.b.y < 0).map((a) => a.mind!.slot)
     expect(colony.length).toBeGreaterThan(40)
@@ -654,7 +672,7 @@ describe('Steering and wildlife', () => {
     for (const orca of s.animals.filter((a) => a.kind === 'orca')) {
       const pod = s.pod(orca.mind!.zone, orca.mind!.slot)
       expect(pod.length).toBeGreaterThanOrEqual(2)
-      expect(pod.length).toBeLessThanOrEqual(3)
+      expect(pod.length).toBeLessThanOrEqual(5)
       expect(Math.hypot(orca.b.x - pod[0].b.x, orca.b.z - pod[0].b.z)).toBeLessThan(40)
     }
   })
@@ -710,24 +728,28 @@ describe('Hiding and healing', () => {
 })
 
 describe('Places', () => {
-  it('the sanctuary forbids attacks and pushes grown animals out', () => {
+  it('the sanctuary protects the young, and only wild hunters have to leave', () => {
     const s = world(),
       at = { x: safe.x + 130, y: -5, z: safe.z },
       small = add(s, 'a', 'fish', 0.2, at),
       big = add(s, 'b', 'shark', 0.7, { ...at, z: at.z + 4 })
     expect(s.fair(big, small)).toBe(false)
+    const wild = s.wild('shark', 'open', 1, 1)
+    Object.assign(wild.b, at, { z: at.z + 30 })
     settle(s, 60)
-    expect(Math.hypot(big.b.x - safe.x, big.b.z - safe.z)).toBeGreaterThan(safe.r - 6)
+    // Players go wherever they like.
+    expect(Math.hypot(big.b.x - safe.x, big.b.z - safe.z)).toBeLessThan(safe.r)
+    expect(Math.hypot(wild.b.x - safe.x, wild.b.z - safe.z)).toBeGreaterThan(safe.r - 6)
     expect(Math.hypot(small.b.x - safe.x, small.b.z - safe.z)).toBeLessThan(safe.r)
   })
-  it('penguins overheat in the tropics and gulls freeze over Antarctica', () => {
+  it('penguins and gulls can live in any climate', () => {
     const s = world(),
       p = add(s, 'p', 'penguin', 1, { x: -520, y: -4, z: 420 }),
       g = add(s, 'g', 'gull', 1, { x: 0, y: 14, z: -700 })
     const start = [p.hp, g.hp]
     settle(s, 4)
-    expect(p.hp).toBeLessThan(start[0])
-    expect(g.hp).toBeLessThan(start[1])
+    expect(p.hp).toBeGreaterThanOrEqual(start[0])
+    expect(g.hp).toBeGreaterThanOrEqual(start[1])
   })
   it('nets catch animals but not whales, and can be torn', () => {
     const s = new Sim(7, { time: '20', life: 'normal', pvp: 'on' } as GameOptions)
@@ -756,7 +778,7 @@ describe('Network', () => {
       '1|2|3',
       'a|0|0|0',
       '1|NaN|0|0',
-      '1|0|0|4096',
+      '1|0|0|8192',
       '0|0|0|0',
       '1|Infinity|0|1',
       '1.5|0|0|0',

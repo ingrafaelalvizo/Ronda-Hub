@@ -26,6 +26,7 @@ export type Body = {
   land: boolean // feet on something
   air: boolean
   camo: boolean
+  hush: boolean // silent swimming, for an ambush
   tuck: boolean
   rest: boolean
   lock: number
@@ -52,6 +53,7 @@ export const bits = {
   use: 512,
   rest: 1024,
   pin: 2048,
+  hush: 4096,
 }
 export type Input = { yaw: number; pitch: number; bits: number }
 export const pack = (seq: number, i: Input) =>
@@ -61,7 +63,7 @@ export function unpack(text: string): (Input & { seq: number }) | undefined {
   if (v.length !== 4 || v.some((q) => q === '')) return
   const [seq, yaw, pitch, b] = v.map(Number)
   if (![seq, yaw, pitch, b].every(Number.isFinite) || !Number.isInteger(seq) || !Number.isInteger(b)) return
-  if (seq < 1 || Math.abs(yaw) > 1e4 || b < 0 || b > 4095) return
+  if (seq < 1 || Math.abs(yaw) > 1e4 || b < 0 || b > 8191) return
   return { seq, yaw, pitch: clamp(pitch, -1.5, 1.5), bits: b }
 }
 export const kindOf = (b: Body): Kind => kinds[b.k]
@@ -87,6 +89,7 @@ export function body(kind: Kind, g: number, x: number, y: number, z: number, yaw
     land: false,
     air: y > 0,
     camo: false,
+    hush: false,
     tuck: false,
     rest: false,
     lock: Lock.free,
@@ -120,6 +123,14 @@ const burst: Partial<Record<Kind, [number, number]>> = {
   ray: [0.3, 1.5],
   whale: [0.9, 0.7],
   whaleShark: [0.9, 0.7],
+  swordfish: [0.6, 3],
+  bluefin: [0.7, 2.5],
+  grouper: [0.34, 3.6],
+  eel: [0.4, 3.5],
+  jellyfish: [0.3, 1.6],
+  bear: [0.5, 2.7],
+  crocodile: [0.6, 3],
+  pelican: [0.9, 2.2],
 }
 const gravity = 15
 export function step(b: Body, i: Input, dt: number) {
@@ -134,7 +145,7 @@ export function step(b: Body, i: Input, dt: number) {
   if (b.lock !== Lock.free) {
     b.held = i.bits
     b.dash = 0
-    b.tuck = b.rest = false
+    b.tuck = b.rest = b.hush = false
     if (b.lock === Lock.net || b.lock === Lock.held) {
       b.yaw = toward(b.yaw, i.yaw, dt * 1.5)
       b.vx = b.vy = b.vz = 0
@@ -183,7 +194,7 @@ export function step(b: Body, i: Input, dt: number) {
   if (k === 'turtle') {
     b.tuck = on(bits.power)
   } else if (fresh(bits.power) && b.cool <= 0) {
-    if (k === 'octopus') {
+    if (s.ability === 'camo') {
       b.camo = !b.camo
       b.cool = s.cool
       b.casts++
@@ -196,6 +207,9 @@ export function step(b: Body, i: Input, dt: number) {
     }
   }
   if (run) b.camo = false
+  // Silent swimming lasts until the animal sprints, strikes or uses its power.
+  if (fresh(bits.hush)) b.hush = !b.hush
+  if (run || on(bits.bite) || on(bits.power) || fresh(bits.pin)) b.hush = false
 
   // A swimmer banks toward the requested camera-relative heading. S is a U-turn.
   // Keep flight, the dolphin roll, walking and crab sidesteps independent.
@@ -217,7 +231,7 @@ export function step(b: Body, i: Input, dt: number) {
     if (b.y - r > q.top - 0.55) stand = Math.max(stand, q.top)
     else if (b.y < q.low) roof = Math.min(roof, q.low)
   }
-  const pace = paceOf(k, b.g) * b.slow * (b.tired ? 0.72 : 1)
+  const pace = paceOf(k, b.g) * b.slow * (b.tired ? 0.72 : 1) * (b.hush ? 0.55 : 1)
   const walker = s.land !== undefined && (stand > -r * 0.8 || (s.crawls && b.y - r < stand + 0.25))
   const footing = walker && b.y - r < stand + 0.12 && b.vy <= 0.5
   const wet = b.y < 0 && !(footing && stand > -r * 0.8)
@@ -234,7 +248,7 @@ export function step(b: Body, i: Input, dt: number) {
     const v =
       b.tuck || b.rest
         ? 0
-        : (s.crawls ? pace * (dry ? 0.72 : 0.9) : (s.land ?? 2) * (0.65 + b.g * 0.35) * b.slow) *
+        : (s.crawls ? pace * (dry ? 0.72 : 0.9) : (s.land ?? 2) * (0.65 + Math.min(1, b.g) * 0.35) * b.slow * (b.hush ? 0.55 : 1)) *
           (slide ? 2.7 : run ? 1.5 : 1)
     const n = Math.hypot(fwd, side) || 1
     ax = ((-sy * fwd + cy * side) / n) * (moving ? v : 0)
@@ -286,7 +300,7 @@ export function step(b: Body, i: Input, dt: number) {
     // Gliding trades height for speed. An empty tank means a slow fall to the water.
     const d = look(b.yaw, b.pitch),
       power = b.tired ? 0.55 : 1,
-      speed = pace * (run ? s.sprint : 1) * power * (b.dash > 0 ? burst.gull![1] : 1)
+      speed = pace * (run ? s.sprint : 1) * power * (b.dash > 0 ? burst[k]![1] : 1)
     ax = (d.x * Math.max(0, fwd) + cy * side * 0.35) * speed
     ay = d.y * fwd * speed + lift * 5 * power - (b.tired ? 3.2 : fwd > 0 ? 0 : 1.1)
     az = (d.z * Math.max(0, fwd) - sy * side * 0.35) * speed
@@ -324,6 +338,8 @@ export function step(b: Body, i: Input, dt: number) {
       b.leaps++
       // A charging shark clears the water by about half its length, not by a tower block.
       if (k === 'shark') b.vy = Math.min(b.vy, 7 + lengthOf(k, b.g) * 0.62)
+      // Tonnes of momentum carry a whale until most of its body is in the air.
+      if (k === 'whale' || k === 'orca') b.vy = Math.min(b.vy * 1.4, 15)
     }
   }
   // Large bodies cannot enter thin water.

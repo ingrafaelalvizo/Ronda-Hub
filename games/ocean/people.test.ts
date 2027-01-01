@@ -132,6 +132,7 @@ describe('Breaching', () => {
     const s = empty(),
       t = put(s.wild('shark', 'open', 1, 1), 1, { ...deep, y: -14 })
     t.mind!.home = undefined
+    t.mind!.jump = 0.01
     let out = false
     for (let i = 0; i < 60 * 55 && !out; i++) {
       s.tick(1 / 60)
@@ -176,7 +177,7 @@ describe('Visiting people', () => {
   it('puts divers and boats in every zone and brings them to a player', () => {
     const snaps: Record<string, unknown>[] = []
     const s = new Sim(11, { time: 0, life: 'normal', pvp: 'on' }, (e) => e.type === 'snap' && snaps.push(e))
-    expect(new Set(s.people.tours.map((t) => t.zone)).size).toBe(5)
+    expect(new Set(s.people.tours.map((t) => t.zone)).size).toBe(6)
     expect(people(s).length).toBeGreaterThan(30)
     const t = player(s, 'dolphin', 1, { x: 41, y: -6, z: 300 })
     let close = 0

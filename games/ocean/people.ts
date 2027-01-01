@@ -30,7 +30,7 @@ type Post = {
   shot: number // next photo
   subject: string
 }
-const routes: Zone[] = ['tropics', 'open', 'antarctica', 'tropics', 'fishing', 'open', 'sanctuary']
+const routes: Zone[] = ['tropics', 'open', 'antarctica', 'tropics', 'jungle', 'fishing', 'open', 'sanctuary']
 const team = 4
 const turn = (from: number, to: number, most: number) =>
   from + clamp(Math.atan2(Math.sin(to - from), Math.cos(to - from)), -most, most)
