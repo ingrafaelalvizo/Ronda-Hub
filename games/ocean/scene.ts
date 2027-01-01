@@ -22,6 +22,7 @@ import {
   type Zone,
 } from './data'
 import { Settlements, shoreOf } from './land'
+import { Meadow } from './meadow'
 import { Remains, type Corpse } from './remains'
 import { Flora, Pantry, ship, skyline, spear, web, type Bite, type Ship, type Shoal, type Web } from './flora'
 import { aboard } from './dive'
@@ -125,6 +126,7 @@ export class Game {
   private warm: Kind[] = [...kinds]
   private surface: Surface
   private flora: Flora
+  private meadow: Meadow
   private land: Settlements
   private remains: Remains
   private pantry: Pantry
@@ -182,6 +184,7 @@ export class Game {
     this.climate = new Climate(w, this.surface)
     this.ground = new Ground(w)
     this.flora = new Flora(w)
+    this.meadow = new Meadow(w)
     this.land = new Settlements(w)
     this.remains = new Remains(w, this.zoo)
     skyline(w)
@@ -621,12 +624,14 @@ export class Game {
     }
     if (!this.ready) {
       this.ground.update(eye.x, eye.z, 9)
+      this.meadow.update(eye, this.climate.below, true)
       this.ready = true
     } else this.ground.update(eye.x, eye.z, 1)
     this.surface.mesh.position.set(Math.round(eye.x / 8) * 8, 0, Math.round(eye.z / 8) * 8)
     this.expedition.update(v, this.time, this.climate)
     this.boats.update(v, live ? this.pred.state : undefined, this.time, dt)
     this.flora.update(eye, this.climate.below, far)
+    this.meadow.update(eye, this.climate.below)
     this.land.update(eye, this.climate.below, dt)
     this.remains.update((v.dead ?? []) as unknown as Corpse[], this.time, dt, this.climate.below ? (w.scene.fog as T.Fog).far : 170)
     this.crowd(v, dt)
@@ -867,6 +872,7 @@ export class Game {
     // Never leave the lens half in and half out of the water.
     if (Math.abs(y - s) < 0.22) y = s + (y > s ? 0.22 : -0.22)
     w.camera.position.set(x, y, z)
+    sea.chase.value = Math.hypot(b.x - x, b.y - y, b.z - z)
     const air = this.rise
     w.camera.lookAt(
       c.x + d.x * size * (1 - air),
@@ -1021,7 +1027,7 @@ export class Game {
       where = s.flies ? 'sky' : ['bear', 'crocodile', 'penguin', 'crab'].includes(this.pick) ? 'shore' : 'sea',
       [x, depth, z, a] = where === 'sea' ? showcase[this.zone] : shoreOf(this.zone),
       bed = floor(x, z),
-      full = { gull: 1.45, pelican: 1.7, crab: 1.1, seahorse: 1.5, jellyfish: 1.6, bear: 2, crocodile: 2.5, eel: 2.2, whale: 2.3, whaleShark: 2.3, swordfish: 2.4 }[this.pick as string] ?? 1.95,
+      full = { gull: 1.45, pelican: 1.7, crab: 1.1, seahorse: 1.5, jellyfish: 1.6, bear: 1.75, crocodile: 1.75, eel: 2.2, whale: 2.3, whaleShark: 2.3, swordfish: 2.4 }[this.pick as string] ?? 1.95,
       wide = w.camera.aspect > 1.25,
       // Long animals shrink to fit between the two panels.
       view = 3.17 * w.camera.aspect,
@@ -1043,6 +1049,7 @@ export class Game {
     const arrive = (1 - this.entrance) ** 3 * (w.props.reducedMotion ? 0 : 1),
       drift = Math.sin(t * 0.13) * 0.1,
       d = look(a + drift, -0.05)
+    sea.chase.value = 3.4
     w.camera.position.set(x - d.x * 3.4, y + 0.35 + (where === 'shore' ? 0.5 : 0), z - d.z * 3.4)
     // The animal stands between the catalogue on the left and its details on the right.
     const right = { x: Math.cos(a + drift), z: -Math.sin(a + drift) },

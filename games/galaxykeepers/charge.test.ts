@@ -24,6 +24,14 @@ describe('weapon power packs', () => {
       expect(b).toMatchObject({ shots: spec.cells + 1, cells: spec.cells - 1, recharge: 0 })
     },
   )
+  it('reloads only what the reserve still holds', () => {
+    const b = body('quill')
+    equip(b, 'pistol')
+    Object.assign(b, { cells: 1, reserve: 4 })
+    tick(b, bit.fire)
+    for (let n = 0; n < 120; n++) tick(b)
+    expect(b).toMatchObject({ cells: 4, reserve: 0, recharge: 0 })
+  })
   it('topping up early cannot be skipped by drawing or reselecting the same gun', () => {
     const b = body('quill')
     equip(b, 'blasters')

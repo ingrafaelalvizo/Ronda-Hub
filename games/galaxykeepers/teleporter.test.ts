@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { place, places, rules } from './data'
-import { inShip, isInside, pad } from './ground'
+import { inShip, isInside } from './ground'
+import { layoutOf } from './layout'
 import { Sim, type Mate } from './sim'
 import { gapTo } from './space'
 import { weatherOf } from './biomes'
 import { advance, load, medals } from './medals'
 
+const { pad } = layoutOf(0)
 const dt = 1 / 60
 const run = (s: Sim, t: number) => {
   for (let i = 0; i < t * 60; i++) s.tick(dt)

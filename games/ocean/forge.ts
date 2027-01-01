@@ -241,6 +241,7 @@ export const sea = {
   clear: { value: 0.03 }, // absorption per metre of depth
   gulf: { value: new T.Color(0x0b3a58) },
   eye: { value: new T.Vector3() },
+  chase: { value: 0 }, // distance to the animal the camera follows, 0 for none
   gloom: { value: 0.45 }, // how dark the haze gets when looking down
 }
 // A swimming stroke travels from the nose to the tail. Its height along the body is a + b v + c v²
@@ -262,7 +263,9 @@ export type Look = {
   sway?: boolean
   wave?: Wave
   flex?: Flex
-  detail?: 'scales' | 'hide' // relief in the skin, seen up close
+  detail?: 'scales' | 'hide' | 'armor' | 'fur' // relief in the skin, seen up close
+  skinned?: boolean // bones move the vertices before the swimming wave bends them
+  shells?: boolean // extra layers of the surface, cut into strands of fur
   coat?: { value: T.Vector4 } // linear tint and pattern index shared by one body
   ghost?: { value: number } // camouflage, 0 to 1
   rough?: number
@@ -271,6 +274,21 @@ export type Look = {
   coarse?: boolean // distant terrain that ducks under the detailed one
   side?: T.Side
 }
+// Strength of the relief: shading of the hollows, height, and the pixel size where it fades out.
+const grain = {
+  scales: ['.11', '.0019', '.0015', '.0065'],
+  hide: ['.2', '.0016', '.0015', '.0065'],
+  armor: ['.5', '.0038', '.003', '.012'],
+  fur: ['.16', '.0034', '.002', '.009'],
+}
+// Mud dries on the flanks and algae grow on the back. Pits stay dark, and worn plate edges catch the light.
+const grime = `
+  float patchy = mottle(vSkin * 21.) * .6 + mottle(vSkin * 57.) * .4, low = smoothstep(.01, -.075, vSkin.y), inner = smoothstep(.2, .3, vColor.r - vColor.g);
+  float mud = smoothstep(.46, .66, patchy + low * .2 - .1) * (1. - inner);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.15, .112, .07), mud * .55);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.055, .078, .024), smoothstep(.55, .78, mottle(vSkin * 15. + 7.)) * smoothstep(.0, .05, vSkin.y) * .55 * (1. - inner));
+  diffuseColor.rgb *= .78 + .44 * patchy;
+`
 // Use rest coordinates so marks flex with the skin and never slide while swimming.
 const markings = `
   if (coat.w > .5 || coat.r > .0) {
@@ -298,6 +316,11 @@ const markings = `
   }
 `
 
+// Smooth value noise.
+const mottle = `float pick(vec3 p){ p = fract(p * vec3(.1031, .103, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+  float mottle(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+    return mix(mix(mix(pick(i), pick(i + vec3(1,0,0)), f.x), mix(pick(i + vec3(0,1,0)), pick(i + vec3(1,1,0)), f.x), f.y),
+      mix(mix(pick(i + vec3(0,0,1)), pick(i + vec3(1,0,1)), f.x), mix(pick(i + vec3(0,1,1)), pick(i + vec3(1,1,1)), f.x), f.y), f.z); }`
 // Height of the skin in body-length units: overlapping scales, or folds and scratches in a smooth hide.
 const relief = {
   scales: `float relief(vec3 p){
@@ -311,6 +334,41 @@ const relief = {
     float scratch = smoothstep(.985, 1., sin(p.z * 23. + p.y * 61. + sin(p.z * 9.) * 3.));
     return .5 + .22 * a + .14 * b - .35 * scratch;
   }`,
+  // Crocodile skin: keeled plates in rows on the back, wide tiles on belly and tail, pebbles elsewhere.
+  armor: `${mottle}
+  float tiles(vec2 q, float soft){
+    q.y += .5 * mod(floor(q.x), 2.);
+    vec2 f = abs(fract(q) - .5) * 2.;
+    f = f * f * f;
+    float e = clamp(1. - (f.x + f.y - f.x * f.y * .6), 0., 1.);
+    return smoothstep(0., soft, e) * (.86 + .14 * e);
+  }
+  float pebbles(vec3 p){
+    vec3 c = floor(p), f = p - c; float a = 9., b = 9.;
+    for (int i = 0; i < 27; i++) {
+      vec3 o = vec3(i % 3, (i / 3) % 3, i / 9) - 1.;
+      vec3 h = fract(sin(vec3(dot(c + o, vec3(127.1, 311.7, 74.7)), dot(c + o, vec3(269.5, 183.3, 246.1)), dot(c + o, vec3(113.5, 271.9, 124.6)))) * 43758.5);
+      float d = length(o + .15 + h * .7 - f);
+      if (d < a) { b = a; a = d; } else b = min(b, d);
+    }
+    return smoothstep(0., .5, b - a) * (.7 + .3 * (1. - a));
+  }
+  float relief(vec3 p){
+    float a = atan(abs(p.x), p.y + .012), limb = smoothstep(.118, .135, abs(p.x)) * step(-.3, p.z), tail = smoothstep(.1, .17, p.z);
+    float back = (1. - smoothstep(.95, 1.25, a)) * smoothstep(-.262, -.235, p.z), belly = smoothstep(2.05, 2.3, a);
+    float fine = mix(pebbles(p * vec3(132., 132., 104.)), .58, smoothstep(.15, .55, length(fwidth(p)) * 118.));
+    float keel = exp(-pow((fract(a * 3.1) - .5) * 5., 2.));
+    float plate = tiles(vec2(p.z * 43., a * 3.1), .7) * (.72 + .28 * keel) * (.9 + .1 * fine);
+    float wide = tiles(vec2(p.z * 52., a * 4.4), .6) * .92;
+    float h = mix(fine, plate, back * (1. - tail));
+    h = mix(h, wide, max(belly * smoothstep(-.3, -.27, p.z), tail));
+    return mix(h, fine, limb);
+  }`,
+  fur: `${mottle}
+  float relief(vec3 p){
+    vec3 q = vec3(p.x * 70., p.y * 70. + p.z * 22., p.z * 17.);
+    return .25 + .5 * mottle(q) + .35 * mottle(q * vec3(2.6, 2.6, 1.7));
+  }`,
 }
 
 export function skin(o: Look = {}) {
@@ -321,9 +379,23 @@ export function skin(o: Look = {}) {
     side: o.side ?? T.FrontSide,
   })
   if (o.ghost) m.transparent = true
-  const wave = o.wave && o.flex ? o.wave : undefined
+  const wave = o.wave && o.flex ? o.wave : undefined,
+    grit = o.detail && grain[o.detail]
+  // The stroke is a uniform, so that all species share a few programs. Each program takes 0.3 s to compile.
   m.customProgramCacheKey = () =>
-    ['ocean', o.sway, wave && Object.values(wave).join(), !!o.coat, !!o.ghost, !!o.glow, !!o.flex, o.detail, o.coarse].join('/')
+    [
+      'ocean',
+      o.sway,
+      wave && (wave.up ? 'up' : 'side'),
+      !!o.coat,
+      !!o.ghost,
+      !!o.glow,
+      !!o.flex,
+      o.detail,
+      o.coarse,
+      o.skinned,
+      o.shells,
+    ].join('/')
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
       tide: sea.tide,
@@ -337,6 +409,7 @@ export function skin(o: Look = {}) {
       s.uniforms.bend = { value: o.flex.bend }
       s.uniforms.head = { value: o.flex.head }
     }
+    if (wave) s.uniforms.stride = { value: new T.Vector4(wave.k, wave.a, wave.b, wave.c) }
     if (o.coat) s.uniforms.coat = o.coat
     if (o.ghost) s.uniforms.ghost = o.ghost
     if (o.glow) s.uniforms.glow = o.glow
@@ -347,11 +420,12 @@ export function skin(o: Look = {}) {
         varying vec3 vSea; varying vec3 vUp; uniform float tide; uniform vec3 eye;
         ${o.coat || o.detail ? 'varying vec3 vSkin;' : ''}
         ${o.sway ? 'attribute float sway;' : ''}
+        ${o.shells ? 'attribute float fur, shell; varying float vShell, vFur;' : ''}
         ${
           wave
-            ? `uniform vec4 bend; uniform vec2 head;
+            ? `uniform vec4 bend, stride; uniform vec2 head;
         vec2 flex(float z){
-          float v = clamp(z + .5, 0., 1.15), stroke = (${wave.a.toFixed(4)} + ${wave.b.toFixed(4)} * v + ${wave.c.toFixed(4)} * v * v) * bend.y * sin(bend.x - v * ${wave.k.toFixed(3)});
+          float v = clamp(z + .5, 0., 1.15), stroke = (stride.y + stride.z * v + stride.w * v * v) * bend.y * sin(bend.x - v * stride.x);
           float c = v - .34, n = max(0., .27 - v);
           return vec2(${wave.up ? '0.' : 'stroke'} + bend.z * c * c, ${wave.up ? 'stroke' : '0.'} + head.x * n * n / (n + .08));
         }`
@@ -362,7 +436,7 @@ export function skin(o: Look = {}) {
         '#include <beginnormal_vertex>',
         `#include <beginnormal_vertex>
         ${
-          wave
+          wave && !o.skinned
             ? `{ vec2 slope = (flex(position.z + .01) - flex(position.z - .01)) * 50.; objectNormal.z -= dot(objectNormal.xy, slope); }`
             : ''
         }`,
@@ -382,11 +456,25 @@ export function skin(o: Look = {}) {
           transformed.z += sway * cos(tide + r.z * .4 + r.y * .55) * .24; }`
             : ''
         }
+        ${wave && !o.skinned ? 'transformed.xy += flex(position.z);' : ''}
         ${
-          wave
-            ? `transformed.xy += flex(position.z);`
+          o.shells
+            ? `vShell = shell; vFur = fur;
+          // Strands lean back and down, and stir in the wind.
+          vec3 comb = vec3(sin(tide * 1.7 + position.z * 14.) * .16, -.42, .78 + .14 * sin(tide * 2.3 + position.y * 20.));
+          transformed += (normal * shell + (comb - normal * dot(comb, normal)) * shell * shell * .8) * fur;`
             : ''
         }`,
+      )
+      .replace(
+        '#include <skinnormal_vertex>',
+        `#include <skinnormal_vertex>
+        ${wave && o.skinned ? '{ vec2 slope = (flex(position.z + .01) - flex(position.z - .01)) * 50.; objectNormal.z -= dot(objectNormal.xy, slope); }' : ''}`,
+      )
+      .replace(
+        '#include <skinning_vertex>',
+        `#include <skinning_vertex>
+        ${wave && o.skinned ? 'transformed.xy += flex(transformed.z);' : ''}`,
       )
       .replace(
         '#include <project_vertex>',
@@ -407,6 +495,7 @@ export function skin(o: Look = {}) {
         ${o.flex ? 'uniform vec4 bend;' : ''} ${o.ghost ? 'uniform float ghost;' : ''} ${o.glow ? 'uniform float glow;' : ''}
         ${o.coat || o.detail ? 'varying vec3 vSkin;' : ''} ${o.coat ? 'uniform vec4 coat;' : ''}
         ${o.detail ? relief[o.detail] : ''}
+        ${o.shells ? 'varying float vShell, vFur;' : ''}
         float web(vec2 p){
           p += .4 * vec2(sin(p.y * 1.2 + tide * .7), cos(p.x * 1.05 - tide * .6));
           float a = abs(sin(p.x * 1.1 + tide * .5) + sin(p.y * 1.27 - tide * .44) + sin((p.x + p.y) * .8 + tide * .37));
@@ -426,7 +515,23 @@ export function skin(o: Look = {}) {
         '#include <color_fragment>',
         `#include <color_fragment>
         ${o.coat ? markings : ''}
-        ${o.detail ? `float sheen = relief(vSkin), crisp = 1. - smoothstep(.0015, .0065, length(fwidth(vSkin))); diffuseColor.rgb *= 1. + (sheen - .6) * ${o.detail === 'scales' ? '.11' : '.2'} * crisp;` : ''}
+        ${
+          o.shells
+            ? `if (vShell > .01) {
+          if (vFur < .002) discard;
+          vec3 cell = vSkin * 205.; float id = pick(floor(cell) + 3.);
+          if (id < vShell * .82 || length(fract(cell) - .5) > .78 * (1.06 - vShell)) discard;
+          diffuseColor.rgb *= (.8 + .34 * vShell) * (.9 + .2 * id);
+        } else diffuseColor.rgb *= mix(1., .74, smoothstep(.0, .012, vFur));`
+            : ''
+        }
+        ${
+          grit
+            ? `float crisp = 1. - smoothstep(${grit[2]}, ${grit[3]}, length(fwidth(vSkin))), sheen = crisp > .01 ? relief(vSkin) : .6;
+        ${o.detail === 'armor' ? grime : ''}
+        diffuseColor.rgb *= 1. + (sheen - .6) * ${grit[0]} * crisp;`
+            : ''
+        }
         float sunk = max(0., -vSea.y);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * gulf * 2.6 + gulf * .1, 1. - exp(-sunk * clear));
         // Broad, slowly drifting pools of shadow in the trench. Keep the same
@@ -442,15 +547,20 @@ export function skin(o: Look = {}) {
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         ${
-          o.detail
+          grit
             ? `if (crisp > .01) {
           vec3 sx = dFdx(vViewPosition), sy = dFdy(vViewPosition);
-          float size = length(sx) / max(length(dFdx(vSkin)), 1e-6), h = sheen * size * ${o.detail === 'scales' ? '.0019' : '.0016'} * crisp;
+          float size = length(sx) / max(length(dFdx(vSkin)), 1e-6), h = sheen * size * ${grit[1]} * crisp;
           vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
           normal = normalize(abs(det) * normal - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
         }`
             : ''
         }`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        ${o.detail === 'armor' ? 'roughnessFactor = clamp(mix(.72, .34, sheen * (1. - mud * .7)) + mud * .2, .2, 1.);' : ''}`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -461,6 +571,8 @@ export function skin(o: Look = {}) {
         }
         ${o.flex ? 'totalEmissiveRadiance += vec3(1.,.25,.15) * bend.w;' : ''}
         ${o.glow ? 'totalEmissiveRadiance += diffuseColor.rgb * glow;' : ''}
+        // Colours above 1 shine by themselves, such as the eyes of a hunter at night.
+        ${o.skinned ? 'totalEmissiveRadiance += max(vec3(0.), vColor.rgb - .9) * .9;' : ''}
         ${
           o.ghost
             ? `{ float rim = pow(1. - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.5);

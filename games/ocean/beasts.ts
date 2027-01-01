@@ -9,6 +9,7 @@ import { blend, fin, flex, Forge, loft, skin, tube, type Vec, type Wave } from '
 import { Form } from './anatomy'
 import { mouthed, speck, swim, type Maker, type Pose, type Rig } from './rig'
 import { arrivals } from './arrivals'
+import { brutes } from './brutes'
 import { swimmers } from './swimmers'
 
 export type { Pose, Rig } from './rig'
@@ -23,6 +24,7 @@ export type Beast = {
 const makers: Record<Kind, Maker> = {
   ...swimmers,
   ...arrivals,
+  ...brutes,
   human: diver,
   turtle(r) {
     const shell = new T.SphereGeometry(0.5, 110, 64),
@@ -856,7 +858,9 @@ export function beast(w: World, parent: Root, kind: Kind): Beast {
     ghost = { value: 0 },
     owned: { dispose: () => void }[] = [],
     list: T.MeshStandardMaterial[] = []
-  let current = 0
+  const bones: T.Bone[] = []
+  let current = 0,
+    skeleton: T.Skeleton | undefined
   tilt.rotation.order = 'YXZ'
   const cache = new Map<string, T.MeshStandardMaterial>()
   const r: Rig = {
@@ -896,6 +900,28 @@ export function beast(w: World, parent: Root, kind: Kind): Beast {
       return o
     },
     joint: (p, at) => w.group(p, ...at),
+    bone(p, rest) {
+      const b = new T.Bone(),
+        from = (p.userData.rest as Vec) ?? [0, 0, 0]
+      b.position.set(rest[0] - from[0], rest[1] - from[1], rest[2] - from[2])
+      b.userData.rest = rest
+      p.add(b)
+      bones.push(b)
+      return b
+    },
+    // The geometry is shared by every animal of a species, so it outlives this one.
+    skinned(g, m) {
+      const o = new T.SkinnedMesh(g, m)
+      skeleton ??= new T.Skeleton(
+        bones,
+        bones.map((b) => new T.Matrix4().makeTranslation(...(b.userData.rest as Vec)).invert()),
+      )
+      o.bind(skeleton, new T.Matrix4())
+      o.boundingSphere = new T.Sphere(new T.Vector3(), 0.95)
+      o.castShadow = o.receiveShadow = true
+      tilt.add(o)
+      return o
+    },
   }
   const act = makers[kind](r)
   // Jaws and fins follow the bend of the body at their own root.
@@ -928,6 +954,7 @@ export function beast(w: World, parent: Root, kind: Kind): Beast {
     },
     dispose() {
       owned.forEach((o) => o.dispose())
+      skeleton?.dispose()
       root.removeFromParent()
     },
   }

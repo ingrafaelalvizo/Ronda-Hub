@@ -1,7 +1,7 @@
 // The night shift: the Gloam that watches, the Skinwalker that wears a friend, the Lampmoth, the giants,
 // and the dread that decides when a scare is due. All of it reads real game state.
 import { giant, heroIds, heroes, mobIds, mobs, place } from './data'
-import { frontOf, inShip, isInside, roomAt, roomPoint, type V } from './ground'
+import { frontOf, isInside, roomAt, roomPoint, type V } from './ground'
 import { eyeOf, heightOf, Lock, look } from './walk'
 import type { Beast } from './mobs'
 import type { Mate, Sim } from './sim'
@@ -293,10 +293,16 @@ export function moth(s: Sim, m: Beast, dt: number) {
     c.light &&
     c.body.lock < Lock.down &&
     !isInside(c.body.x) &&
-    !inShip(c.body) &&
+    !s.aboard(c.body) &&
     Math.hypot(c.body.x, c.body.z - 6) > 9
   if (q && good(q)) m.seen = s.time
-  else if (s.time - m.seen > 1.4 || !q || q.body.lock >= Lock.down || inShip(q.body) || isInside(q.body.x)) {
+  else if (
+    s.time - m.seen > 1.4 ||
+    !q ||
+    q.body.lock >= Lock.down ||
+    s.aboard(q.body) ||
+    isInside(q.body.x)
+  ) {
     q = s.crew
       .filter((c) => good(c) && flat(c.body, m) < mobs.moth.sight)
       .sort((a, b) => flat(a.body, m) - flat(b.body, m))[0]
@@ -323,7 +329,7 @@ export function moth(s: Sim, m: Beast, dt: number) {
     const hit = s.crew.find(
       (c) =>
         c.body.lock < Lock.down &&
-        !inShip(c.body) &&
+        !s.aboard(c.body) &&
         flat(c.body, m) < 1.7 &&
         m.y - c.body.y < heightOf(c.body) + 0.7,
     )
@@ -418,10 +424,10 @@ export function newGiant(s: Sim, id: number, a: number): Giant {
     t: a * 3,
   }
 }
-const sheltered = (q: Mate) =>
-  q.body.lock >= Lock.down || isInside(q.body.x) || inShip(q.body) || Math.hypot(q.body.x, q.body.z - 2) < 8
+const sheltered = (s: Sim, q: Mate) =>
+  q.body.lock >= Lock.down || isInside(q.body.x) || s.aboard(q.body) || Math.hypot(q.body.x, q.body.z - 2) < 8
 const hidden = (s: Sim, m: Giant, q: Mate) =>
-  sheltered(q) ||
+  sheltered(s, q) ||
   !s.level.ground.sees(
     { x: m.x, y: s.level.ground.height(m.x, m.z) + giant.height * 0.86, z: m.z },
     { x: q.body.x, y: q.body.y + heightOf(q.body) * 0.7, z: q.body.z },
@@ -473,7 +479,7 @@ function stalk(s: Sim, m: Giant, dt: number) {
   if (m.mood === 'roam') {
     if (m.u || s.giants.some((o) => s.time - o.watchAt < 43)) return false
     const q = s.humans
-      .filter((c) => !sheltered(c) && Math.hypot(c.body.x, c.body.z - 3) > 16)
+      .filter((c) => !sheltered(s, c) && Math.hypot(c.body.x, c.body.z - 3) > 16)
       .sort((a, b) => b.dread - a.dread)[0]
     if (!q) return false
     m.target = q.id
@@ -483,7 +489,7 @@ function stalk(s: Sim, m: Giant, dt: number) {
   }
   const q = s.mate(m.target)
   m.elapsed += dt
-  if (!q || sheltered(q) || ((m.mood === 'stare' || m.mood === 'return') && hidden(s, m, q))) {
+  if (!q || sheltered(s, q) || ((m.mood === 'stare' || m.mood === 'return') && hidden(s, m, q))) {
     m.target = ''
     m.opacity = Math.min(1, m.opacity + dt)
     if (m.opacity === 1) {
@@ -704,7 +710,7 @@ export function stepGiant(s: Sim, m: Giant, dt: number) {
   for (const c of s.crew)
     if (
       !isInside(c.body.x) &&
-      !inShip(c.body) &&
+      !s.aboard(c.body) &&
       c.id !== m.target &&
       c.held >= 0 &&
       c.body.lock < Lock.dead &&
@@ -725,7 +731,7 @@ export class Watcher {
   private fading = false
   at?: V & { yaw: number; opacity: number }
   tick(s: Sim, dt: number) {
-    const players = s.humans.filter((q) => !sheltered(q))
+    const players = s.humans.filter((q) => !sheltered(s, q))
     if (!this.at) {
       if (!players.length) return
       if (this.wait < 0) this.wait = 5 + s.random() * 23
@@ -781,7 +787,7 @@ export function dread(s: Sim, c: Mate, dt: number) {
   const b = c.body,
     ground = s.phase === 'ground' && place(s.at)?.kind === 'danger'
   let want = 0
-  if (ground && !inShip(b) && b.lock < Lock.dead) {
+  if (ground && !s.aboard(b) && b.lock < Lock.dead) {
     const inside = isInside(b.x),
       near = s.crew.some(
         (o) => o !== c && o.body.lock < Lock.down && isInside(o.body.x) === inside && flat(o.body, b) < 6,

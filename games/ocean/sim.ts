@@ -548,7 +548,11 @@ export class Sim {
     )
     a.prime = prime
     if (!prime && rare < 0.007 && species[kind].hunts.length) a.coat = paleSpots
-    else if (this.random() < 0.27) a.coat = Math.floor(this.random() * coatCount)
+    // Wild bears and crocodiles keep their natural look. Players can still choose any coat.
+    else if (this.random() < 0.27) {
+      const coat = Math.floor(this.random() * coatCount)
+      if (kind !== 'bear' && kind !== 'crocodile') a.coat = coat
+    }
     a.food = this.range(35, 90)
     a.grace = 0
     a.mind = {

@@ -136,12 +136,12 @@ export function BrandTitle({ game }: { game: Manifest }) {
 }
 const genres = [
   { name: 'All', ids: [] },
-  { name: 'Openworld', ids: ['ocean', 'galaxykeepers', 'vuelo'] },
+  { name: 'Openworld', ids: ['ocean', 'beyonders', 'galaxykeepers', 'vuelo'] },
   { name: 'Horror', ids: ['galaxykeepers', 'aleta'] },
   { name: 'Art', ids: ['studio16', 'tinta', 'cabina'] },
   { name: 'Gambling', ids: ['poker', 'roulette', 'plinko', 'blackjack'] },
-  { name: 'Roleplay', ids: ['mechanic', 'hospital', 'vuelo', 'hackathon', 'ocean', 'galaxykeepers'] },
-  { name: 'War', ids: ['distrito', 'fifth-line', 'cielo', 'pacto'] },
+  { name: 'Roleplay', ids: ['mechanic', 'hospital', 'vuelo', 'hackathon', 'ocean', 'galaxykeepers', 'beyonders'] },
+  { name: 'War', ids: ['beyonders', 'distrito', 'fifth-line', 'cielo', 'pacto'] },
   { name: 'Engineering', ids: ['mechanic', 'pulso', 'paradox'] },
   { name: 'Sports', ids: ['costa', 'mareas'] },
   { name: 'Strategy', ids: ['hackathon', 'pacto', 'borough', 'spectrum', 'poker'] },
@@ -157,6 +157,7 @@ const glyphs: Record<string, typeof Gamepad2> = {
   ocean: Fish,
   hospital: HeartPulse,
   galaxykeepers: Rocket,
+  beyonders: Orbit,
   pulso: CircuitBoard,
   tinta: Brush,
   aleta: Waves,

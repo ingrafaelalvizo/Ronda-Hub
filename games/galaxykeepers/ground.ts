@@ -1,6 +1,9 @@
 // Static collision for the ship, planet surfaces and generated interiors. Used by both sides of the connection.
 import { rng } from '../common/net'
 import { place as findPlace, type Biome, type CacheKind, type Place } from './data'
+import { deck, falconFrame, falconSolids, layoutOf } from './layout'
+
+export { deck }
 
 export type V = { x: number; y: number; z: number }
 export type Box = V & { w: number; h: number; d: number; door?: number; look?: string }
@@ -38,18 +41,17 @@ export type Door = V & { box: number; along: 'x' | 'z'; room: number }
 export type Spot = V & { id: string; label: string; hold?: number }
 
 export type Cache = V & { kind: CacheKind; yaw: number; room: number; deep: number } // front faces +z turned by yaw
-export const deck = 1.2 // ship floor height above the landing pad
 export const inside = 400 // interiors sit far to the side of the surface
 export const cell = 12
 export const chasmHalf = 1 // metres either side of the centre, across the entire room
 export const wide = 11 // columns of a facility
 export const span = 5 // rows per floor, the last one holds the stairs
 export const indoorReach = { x: 68, z: 156 }
-export const pad = { x: -2.55, y: deck, z: -4.75 } // the teleporter plate
 const step = 0.55
 export const isInside = (x: number) => x > 220
-export const inShip = (p: V) =>
-  Math.abs(p.x) < 3.6 && p.z > -9.4 && p.z < 7.6 && p.y > deck - 0.35 && p.y < deck + 4
+// Crew rows carry the hull they fly in, so a reader without the ship state still gets the right cabin.
+export const inShip = (p: V & { hull?: number }, frame = p.hull ?? 0) =>
+  p.y > deck - 0.35 && p.y < deck + 4 && layoutOf(frame).holds(p.x, p.z)
 
 export class Ground {
   boxes: Box[] = []
@@ -212,22 +214,15 @@ export class Ground {
   }
 }
 
-export const shipSpots: Spot[] = [
-  { id: 'helm', x: 0, y: deck + 0.9, z: -7, label: 'Take the helm' },
-  { id: 'map', x: 0, y: deck + 0.9, z: -3.4, label: 'Star map' },
-  { id: 'bench', x: -2.9, y: deck + 0.9, z: 1.2, label: 'Weapon bench · Buy equipment' },
-  { id: 'comms', x: 2.9, y: deck + 1, z: -1.2, label: 'Comms map' },
-  { id: 'cargo', x: 2.7, y: deck + 0.6, z: 3.8, label: 'Stow your loot' },
-  { id: 'tele', x: pad.x - 0.55, y: deck + 1.15, z: pad.z, label: 'Teleporter' },
-  { id: 'deck', x: 3, y: deck + 1.1, z: -4.8, label: 'Play the mixtape' },
-  { id: 'lever', x: -1.95, y: deck + 1.2, z: 6.7, label: 'Close the ship door' },
-  { id: 'release', x: -1.95, y: 1.55, z: 7.95, label: 'Open the ship door' },
-  { id: 'gun1', x: -2.95, y: deck + 0.9, z: -1.2, label: 'Man the dorsal turret' },
-  { id: 'gun2', x: 2.95, y: deck + 0.9, z: 0.95, label: 'Man the belly turret' },
-  { id: 'relay', x: 2.35, y: deck + 1.35, z: 7.05, label: 'Reroute power to the shields', hold: 1.6 },
-]
-function ship(g: Ground, closed: boolean) {
+function ship(g: Ground, closed: boolean, frame: number) {
   const f = deck
+  g.rampOpen = !closed
+  if (!closed) g.slopes.push({ x0: -1.7, x1: 1.7, z0: 7.45, z1: 11.4, y0: f, y1: 0 })
+  if (frame === falconFrame) {
+    for (const b of falconSolids()) g.add({ ...b })
+    g.add({ x: 0, y: f + 1.4, z: 7.45, w: 3.2, h: 2.8, d: 0.3, look: 'ramp' })
+    return
+  }
   const add = (x: number, y: number, z: number, w: number, h: number, d: number) =>
     g.add({ x, y, z, w, h, d, look: 'ship' })
   add(0, f / 2 - 0.2, -1, 7.8, f + 0.4, 17)
@@ -238,7 +233,6 @@ function ship(g: Ground, closed: boolean) {
   add(0, f + 3.6, -1, 7.8, 0.4, 17)
   add(0, f + 1.7, -9.3, 7.8, 3.4, 0.4)
   add(0, f + 3.2, 7.35, 3.4, 0.5, 0.4)
-  g.rampOpen = !closed
   g.add({ x: 0, y: f + 1.6, z: 7.45, w: 3.2, h: 3.2, d: 0.3, look: 'ramp' })
   add(0, f + 0.45, -8.5, 4.6, 0.9, 1.1) // console
   add(0, f + 0.42, -3.4, 1.7, 0.84, 1.7) // star map
@@ -246,10 +240,9 @@ function ship(g: Ground, closed: boolean) {
   add(3.15, f + 0.6, -1.2, 0.8, 1.2, 1.9) // comms
   add(-3, f + 1.2, 4.4, 1.1, 2.4, 1.5) // clone pod
   add(3.25, f + 0.5, -4.8, 0.6, 1, 0.9) // tape deck
-  add(-3.45, f + 1.1, pad.z, 0.24, 2.2, 1.5) // teleporter coil
+  add(-3.45, f + 1.1, -4.75, 0.24, 2.2, 1.5) // teleporter coil
   add(-3.25, f + 0.55, -1.2, 0.6, 1.1, 0.9) // gunner stations
   add(3.25, f + 0.55, 0.95, 0.6, 1.1, 0.9)
-  if (!closed) g.slopes.push({ x0: -1.7, x1: 1.7, z0: 7.45, z1: 11.4, y0: f, y1: 0 })
 }
 const smooth = (a: number, b: number, v: number) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)))
@@ -259,6 +252,7 @@ export type Level = {
   place?: Place
   biome: Biome
   seed: number
+  frame: number // hull that stands on the landing site
   ground: Ground
   rooms: Room[]
   doors: Door[]
@@ -272,42 +266,47 @@ export type Level = {
   breaker?: V & { yaw: number; room: number }
   links: Map<number, number[]>
 }
-const blank = (seed: number, biome: Biome, g: Ground): Level => ({
+const blank = (seed: number, biome: Biome, g: Ground, frame: number): Level => ({
   biome,
   seed,
+  frame,
   ground: g,
   rooms: [],
   doors: [],
   gates: [],
   props: [],
-  spots: [...shipSpots],
+  spots: [...layoutOf(frame).spots],
   loot: [],
   nodes: [],
   vault: { x: 0, y: 0, z: 0 },
   caches: [],
   links: new Map(),
 })
-export function space(): Level {
+export function space(frame = 0): Level {
   const g = new Ground()
-  ship(g, true)
-  return blank(0, 'market', g)
+  ship(g, true, frame)
+  return blank(0, 'market', g, frame)
 }
-export function generate(id: string, seed: number, crew = 4): Level {
+export function generate(id: string, seed: number, crew = 4, frame = 0): Level {
   const p = findPlace(id)
-  if (!p || p.kind === 'fuel') return space()
+  if (!p || p.kind === 'fuel') return space(frame)
   const r = rng((seed * 7919 + 13) >>> 0)
   for (let i = 0; i < 5; i++) r()
   const lv =
-    p.kind === 'market' ? market(p, seed) : p.kind === 'mine' ? mine(p, seed, r) : danger(p, seed, r, crew)
+    p.kind === 'market'
+      ? market(p, seed, frame)
+      : p.kind === 'mine'
+        ? mine(p, seed, r, frame)
+        : danger(p, seed, r, crew, frame)
   lv.place = p
   return lv
 }
-function market(p: Place, seed: number) {
+function market(p: Place, seed: number, frame: number) {
   // A floating platform. The walkable strip leads from the ramp to three counters.
   const g = new Ground((x, z) => (Math.abs(x) < 17 && z > -13 && z < 41 ? 0 : -40))
   g.limit = 60
-  ship(g, false)
-  const lv = blank(seed, p.biome, g)
+  ship(g, false, frame)
+  const lv = blank(seed, p.biome, g, frame)
   const wall = (x: number, z: number, w: number, d: number, h = 3) =>
     g.add({ x, y: h / 2, z, w, h, d, look: 'none' })
   wall(-17, 14, 0.5, 56)
@@ -333,7 +332,7 @@ function market(p: Place, seed: number) {
     lv.props.push({ kind: 'alien', x, y: 0, z, yaw: Math.atan2(-x, -(18 - z)), s: 0.9 + n * 0.06, n })
   return lv
 }
-function mine(p: Place, seed: number, r: () => number) {
+function mine(p: Place, seed: number, r: () => number, frame: number) {
   const bump = (x: number, z: number) => Math.sin(x * 0.21 + seed) * Math.cos(z * 0.19) * 0.5
   const R = 34,
     cx = 0,
@@ -343,8 +342,8 @@ function mine(p: Place, seed: number, r: () => number) {
     return bump(x, z) * smooth(13, 20, Math.hypot(x, z - 1)) + smooth(R - 2, R + 12, d) * 13
   })
   g.limit = R + 2
-  ship(g, false)
-  const lv = blank(seed, p.biome, g)
+  ship(g, false, frame)
+  const lv = blank(seed, p.biome, g, frame)
   for (let tries = 0; lv.nodes.length < 14 && tries < 400; tries++) {
     const a = r() * 6.283,
       q = Math.sqrt(r()) * (R - 5),
@@ -372,7 +371,7 @@ function scatter(
       q = Math.sqrt(r()) * R,
       x = cx + Math.cos(a) * q,
       z = cz + Math.sin(a) * q
-    if (Math.abs(x) < 9 && z > -16 && z < (lv.gates.length ? 27 : 19)) continue
+    if (Math.abs(x) < layoutOf(lv.frame).wide && z > -16 && z < (lv.gates.length ? 27 : 19)) continue
     if (lv.gates.some((t) => Math.hypot(t.out.x - x, t.out.z - z) < 10)) continue
     if (lv.nodes.some((t) => Math.hypot(t.x - x, t.z - z) < 3)) continue
     if (g.pool(x, z) || lv.props.some((t) => Math.hypot(t.x - x, t.z - z) < clear)) continue
@@ -387,7 +386,7 @@ function scatter(
     g.add({ x, y: y + h / 2 - 0.3, z, w, h, d: w, look: 'none' })
   }
 }
-function danger(p: Place, seed: number, r: () => number, crew: number) {
+function danger(p: Place, seed: number, r: () => number, crew: number, frame: number) {
   // Keep the orbital reach and fuel costs unchanged. A landing zone is its own scale.
   const R = 114 + Math.round((p.size - 74) * 1.25),
     a0 = r() * 6.283
@@ -435,8 +434,8 @@ function danger(p: Place, seed: number, r: () => number, crew: number) {
   })
   g.pools = pools
   g.limit = R + 1
-  ship(g, false)
-  const lv = blank(seed, p.biome, g)
+  ship(g, false, frame)
+  const lv = blank(seed, p.biome, g, frame)
   interior(lv, p, r, crew)
   // Bunkers around both doors. Each faces the ship.
   doors.forEach((d, i) => {

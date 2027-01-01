@@ -12,7 +12,7 @@ import {
   small,
   type FoeKind,
 } from './data'
-import { inShip, type V } from './ground'
+import { type V } from './ground'
 import { forward, gapTo, reach, rocks, type Ship, type Stick } from './space'
 import { bit, Lock, look } from './walk'
 import type { Held, Mate, Sim } from './sim'
@@ -100,11 +100,6 @@ export function inward(s: Turn, v: V): V {
     z = b * cp - v.y * sp
   return { x: x * cr + a * sr, y: a * cr - x * sr, z }
 }
-export const mounts: V[] = [
-  { x: 0, y: 1.6, z: -11 },
-  { x: 0, y: 6.1, z: -4.6 },
-  { x: 0, y: -0.7, z: 1.2 },
-]
 export const pitchOf = (post: number, pitch: number) =>
   post === 1
     ? Math.max(-0.32, Math.min(1.35, pitch))
@@ -113,18 +108,19 @@ export const pitchOf = (post: number, pitch: number) =>
       : pitch
 export const eyeBack = (speed: number) => 27 + speed * 0.03
 // The pilot looks from behind the ship, so nose guns converge on the point under the crosshair.
-export function helmAim(yaw: number, pitch: number, speed: number): V {
+export function helmAim(yaw: number, pitch: number, speed: number, m: V): V {
   const back = look(yaw * 0.9, pitch * 0.9),
     d = look(yaw, pitch),
     far = 230,
-    k = eyeBack(speed),
-    m = mounts[0]
+    k = eyeBack(speed)
   return unit({
     x: -back.x * k + d.x * far - m.x,
     y: 9.7 - back.y * k + d.y * far - m.y,
     z: -back.z * k + d.z * far - m.z,
   })
 }
+// Chance that pirates wait along a flight. A loaded hold draws them in.
+export const ambushOdds = (cargo: boolean) => (cargo ? 0.145 : 0.072)
 export const newRaid = (): Raid => ({
   t: 0,
   warn: raids.warn,
@@ -156,7 +152,7 @@ export class Pirates {
     this.bolts = []
     this.shield = 100
     this.heat = [0, 0, 0]
-    const ambush = this.s.random() < (cargo ? 0.12 : 0.06)
+    const ambush = this.s.random() < ambushOdds(!!cargo)
     this.due = ambush ? (first ? 7 : 3) + this.s.random() * 8 : Infinity
   }
   get jam() {
@@ -441,9 +437,10 @@ export class Pirates {
             Math.max(-0.85, Math.min(0.85, wrap(yaw))),
             Math.max(-0.8, Math.min(0.8, pitch)),
             s.ship.speed,
+            s.plan.mounts[0],
           ),
       side = this.shots++ % 2 ? -1 : 1,
-      m = mounts[post],
+      m = s.plan.mounts[post],
       o = post
         ? {
             x: m.x + Math.cos(yaw) * side * 0.5 + aim.x * 2,
@@ -628,7 +625,7 @@ export class Pirates {
     if (c.strain >= raids.shake) return this.free('You shook the looter off!')
     if ((c.next -= dt) > 0) return
     c.next = raids.pull
-    const goods = s.items.filter((o) => inShip(o) && o.value > 0).sort((a, b) => b.value - a.value),
+    const goods = s.items.filter((o) => s.aboard(o) && o.value > 0).sort((a, b) => b.value - a.value),
       got = goods[Math.min(goods.length - 1, Math.floor(s.random() * 3))]
     if (got) {
       s.items.splice(s.items.indexOf(got), 1)

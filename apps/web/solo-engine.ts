@@ -3,6 +3,7 @@ import type { SoloGame, SoloStart, SoloReply } from './solo-protocol'
 
 export const factories = {
   galaxykeepers: () => import('../../games/galaxykeepers/server'),
+  beyonders: () => import('../../games/beyonders/server'),
   hospital: () => import('../../games/hospital/server'),
   mechanic: () => import('../../games/mechanic/server'),
   vuelo: () => import('../../games/vuelo/server'),

@@ -19,6 +19,7 @@ The owner asked for every game to be upgraded to a commercial level: "AAA, pixel
 | Circuit Works | `games/pulso` | Rebuilt |
 | Paradox Lab | `games/paradox` | Rebuilt |
 | GalaxyKeepers | `games/galaxykeepers` | New, then upgraded with pirates, dark rooms, horrors, giants and new heroes. Latest upgrade: Tech, Exploration and Soldier roles, teleporter, guns with lights, five more worlds, deeper levels, weather, ragdolls, suits, achievements and a new helmet display. Replaces Rocket Workshop. See [its page](art/galaxykeepers.md) |
+| Beyonders | `games/beyonders` | New. See [its page](art/beyonders.md) |
 | Car Mechanic | `games/mechanic` | New. See [its page](art/mechanic.md) |
 | Code Blue Hospital | `games/hospital` | New. See [its page](art/hospital.md) |
 | OceanSurvival | `games/ocean` | New. See [its page](art/ocean.md) |

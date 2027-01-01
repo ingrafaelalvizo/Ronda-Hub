@@ -49,7 +49,7 @@ export function on(rings: Ring[], a: number, y: number, off = 0) {
   return spot({ ...between(rings, i, t), y }, a, off)
 }
 const col = new T.Color()
-class Skin {
+export class Skin {
   p: number[] = []
   c: number[] = []
   s: number[] = []

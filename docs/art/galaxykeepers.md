@@ -14,7 +14,11 @@ A co-op salvage horror game for 1 to 8 players. Fly a rusty ship through an open
 
 Everyone starts unarmed. Face the weapon bench on the port side of the ship and press **E**. Spend crew credits on twin knives, a service pistol, a sword, twin blasters, an SMG, a pump shotgun or a marksman rifle, for yourself or an AI crewmate. Purchases stay with that crewmate through the expedition. Rocky can craft tools and upgrade weapons with alloy and crystal. When no human plays Rocky, anyone can do this.
 
-Use **R** to holster or draw. Guns recharge when empty. Holster to top up early. Guns carry their own light, which never runs out. Hold the **right mouse button** to look through the rifle scope or steady the other guns. Nobody has a special power. In space press **B** to take a turret, choose paint or change gun mounts. Change hulls at the Halo Bazaar shipyard.
+Guns use real ammunition. The count beside the weapon name shows the magazine and the spare rounds. It turns red when low, and an empty gun only clicks. Press **R** to reload and **Q** to holster or draw. Every gun comes with four spare magazines, except the rifle, which has three. Buy more at the weapon bench with the ammo button, for yourself or a crewmate. Every departure prints free rounds until each gun holds two magazines, so a crew without credits can still fight. AI crewmates restock there too, and switch to a blade or keep away when they run dry. Blades never run out.
+
+**Friendly fire** is on by default. Bullets, blades and mines hurt crewmates at 60% strength, and both players see who hit whom. AI crewmates hold their fire when somebody stands in the way. Turn it off in the room options.
+
+Guns carry their own light, which never runs out. Hold the **right mouse button** to look through the rifle scope or steady the other guns. Nobody has a special power. In space press **B** to take a turret, choose paint or change gun mounts. Change hulls at the Halo Bazaar shipyard.
 
 Night falls while you are on a danger world. Creatures get more active, the Maw starts digging under open ground, and the ship leaves on its own when time is up.
 
@@ -22,30 +26,42 @@ Night falls while you are on a danger world. Creatures get more active, the Maw 
 
 AI crewmates move between jobs, stretch and talk to each other during downtime. Switch on the mixtape in the cabin to get them dancing.
 
-| Hero | Good at | Watch out |
-| --- | --- | --- |
-| **Tech** | Opens locked doors in 1.5 seconds instead of 6. Uses the ship computer from anywhere, with extra commands | Average health |
-| **Exploration** | Almost twice the stamina. Sees further in fog and darkness | Average health |
-| **Soldier** | Half again as much health, steadier aim, less knockback | Average stamina |
-| **CaptainQuiller** | Hold **Space** and move for a directional boost, jump again for lift, two blasters suit it | Light armor |
-| **Gamory** | Fastest runner, very high jump | Has to get close |
-| **Daxer** | Most health | Slowest |
-| **Rocky** | Builds tools and upgrades weapons, opens locks fast, fits in vents, runs comms from anywhere | Least health, three bag slots |
-| **Root** | Sees creatures through walls, six bag slots | Tall silhouette |
+| Hero               | Good at                                                                                                   | Watch out                     |
+| ------------------ | --------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| **Tech**           | Opens locked doors in 1.5 seconds instead of 6. Uses the ship computer from anywhere, with extra commands | Average health                |
+| **Exploration**    | Almost twice the stamina. Sees further in fog and darkness                                                | Average health                |
+| **Soldier**        | Half again as much health, steadier aim, less knockback                                                   | Average stamina               |
+| **CaptainQuiller** | Hold **Space** and move for a directional boost, jump again for lift, two blasters suit it                | Light armor                   |
+| **Gamory**         | Fastest runner, very high jump                                                                            | Has to get close              |
+| **Daxer**          | Most health                                                                                               | Slowest                       |
+| **Rocky**          | Builds tools and upgrades weapons, opens locks fast, fits in vents, runs comms from anywhere              | Least health, three bag slots |
+| **Root**           | Sees creatures through walls, six bag slots                                                               | Tall silhouette               |
+
+## Million Falcon
+
+The sixth hull at the Halo Bazaar shipyard is free, like the others. It is a round smuggler ship with two prongs at the front, a cockpit tube on the starboard side and a blue engine strip across the back. It is the only hull with its own cabin:
+
+- **Hold** at the ramp, with the teleporter and clone pod to port and the engine bay with the shield relay to starboard.
+- **Ring corridor** around the ladder well, where both turret stations are.
+- **Lounge** to port, with a curved bench, a hologram game table and the mixtape player.
+- **Front room** with the weapon bench, star map and comms.
+- **Bunks** and the corridor to the two-seat **cockpit** to starboard.
+
+Crew and cargo aboard move into the new cabin when you change hulls.
 
 ## Places
 
-| Place | What it is for |
-| --- | --- |
-| Halo Bazaar | Sell cargo, switch hulls, upgrade the ship, buy supplies |
-| Quarry Moon | Mine alloy and crystal for Rocky's bench |
-| Pit Stop Kilo and Zulu | Fuel in open space |
-| Mossgrave | Jungle temple. The easiest danger world |
-| Hollow Frost, Cinder Nine | Ice lab and foundry. Harder |
-| Ashwood | A grey forest in permanent fog. Tier 1 |
-| Rustfall, Black Tide | A scrapyard in a dust storm and a flooded pumping station in the rain. Tier 2 |
-| Violet Deep, The Ossuary, Red Vesper | Crystal caves, a dead titan and ground with a pulse. Tier 3 |
-| Eventide | Permanent eclipse, five levels, the worst creatures and the best pay. Tier 4 |
+| Place                                | What it is for                                                                |
+| ------------------------------------ | ----------------------------------------------------------------------------- |
+| Halo Bazaar                          | Sell cargo, switch hulls, upgrade the ship, buy supplies                      |
+| Quarry Moon                          | Mine alloy and crystal for Rocky's bench                                      |
+| Pit Stop Kilo and Zulu               | Fuel in open space                                                            |
+| Mossgrave                            | Jungle temple. The easiest danger world                                       |
+| Hollow Frost, Cinder Nine            | Ice lab and foundry. Harder                                                   |
+| Ashwood                              | A grey forest in permanent fog. Tier 1                                        |
+| Rustfall, Black Tide                 | A scrapyard in a dust storm and a flooded pumping station in the rain. Tier 2 |
+| Violet Deep, The Ossuary, Red Vesper | Crystal caves, a dead titan and ground with a pulse. Tier 3                   |
+| Eventide                             | Permanent eclipse, five levels, the worst creatures and the best pay. Tier 4  |
 
 Each visit has its own weather: clear, dense fog or a storm with lightning. The landing report names it.
 
@@ -109,7 +125,7 @@ After dark, a giant may stand still, wander away or vanish and reappear nearby. 
 
 ## Pirates
 
-Pirate encounters are rare and occur during **Hardcore** flights. Each departure has a 6% chance of an ambush with an empty hold or 12% with valuable cargo. A raid can happen only once per flight. Raiders shoot while a looter clamps onto your hold and pulls cargo out. Use **B** to choose an available turret or press **E** beside it. Fire with the **left mouse** and press **E** to leave. The pilot has nose guns. Each gun mount cools independently. If it overheats, wait for the countdown to finish. Shoot the clamp, shake it off, or chase the thief to get the loot back. AI crewmates also man the turrets.
+Pirate encounters are rare and occur during **Hardcore** flights. Each departure has a 7.2% chance of an ambush with an empty hold or 14.5% with valuable cargo. A raid can happen only once per flight. Raiders shoot while a looter clamps onto your hold and pulls cargo out. Use **B** to choose an available turret or press **E** beside it. Fire with the **left mouse** and press **E** to leave. The pilot has nose guns. Each gun mount cools independently. If it overheats, wait for the countdown to finish. Shoot the clamp, shake it off, or chase the thief to get the loot back. AI crewmates also man the turrets.
 
 ## Achievements
 
@@ -121,4 +137,4 @@ Worn industrial sci-fi: stained concrete, hazard stripes and a helmet display in
 
 ## Code
 
-[data.ts](../../games/galaxykeepers/data.ts) holds every number. [sim.ts](../../games/galaxykeepers/sim.ts) is the server simulation, [haunt.ts](../../games/galaxykeepers/haunt.ts) holds the horrors and giants and [raid.ts](../../games/galaxykeepers/raid.ts) the pirates, with [mobs.ts](../../games/galaxykeepers/mobs.ts), [crewbot.ts](../../games/galaxykeepers/crewbot.ts), [nav.ts](../../games/galaxykeepers/nav.ts) and [ground.ts](../../games/galaxykeepers/ground.ts), which generates levels from a seed. [scene.ts](../../games/galaxykeepers/scene.ts) draws the game, [ragdoll.ts](../../games/galaxykeepers/ragdoll.ts) makes bodies fall, [hud.tsx](../../games/galaxykeepers/hud.tsx) draws the helmet display and [medals.ts](../../games/galaxykeepers/medals.ts) lists the achievements, and the browser rebuilds the same level from the same seed.
+[data.ts](../../games/galaxykeepers/data.ts) holds every number. [sim.ts](../../games/galaxykeepers/sim.ts) is the server simulation, [haunt.ts](../../games/galaxykeepers/haunt.ts) holds the horrors and giants and [raid.ts](../../games/galaxykeepers/raid.ts) the pirates, with [mobs.ts](../../games/galaxykeepers/mobs.ts), [crewbot.ts](../../games/galaxykeepers/crewbot.ts), [nav.ts](../../games/galaxykeepers/nav.ts) and [ground.ts](../../games/galaxykeepers/ground.ts), which generates levels from a seed. [layout.ts](../../games/galaxykeepers/layout.ts) holds both cabin plans, and [falcon.ts](../../games/galaxykeepers/falcon.ts) models the Million Falcon. [scene.ts](../../games/galaxykeepers/scene.ts) draws the game, [ragdoll.ts](../../games/galaxykeepers/ragdoll.ts) makes bodies fall, [hud.tsx](../../games/galaxykeepers/hud.tsx) draws the helmet display and [medals.ts](../../games/galaxykeepers/medals.ts) lists the achievements, and the browser rebuilds the same level from the same seed.

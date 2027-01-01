@@ -106,7 +106,8 @@ export const medals: Medal[] = [
     title: 'Last one out',
     note: 'Be aboard when the ship leaves at night',
     goal: 1,
-    value: (v, me) => +(v.phase === 'launch' && v.day > rules.night && inShip(me) && me.lock < Lock.dead),
+    value: (v, me) =>
+      +(v.phase === 'launch' && v.day > rules.night && inShip(me, v.ship.frame) && me.lock < Lock.dead),
   },
   {
     id: 'dark',
@@ -155,7 +156,8 @@ export const medals: Medal[] = [
     title: 'Second report',
     note: 'Land on Eventide and leave alive',
     goal: 1,
-    value: (v, me) => +(v.at === 'null' && v.phase === 'launch' && inShip(me) && me.lock < Lock.dead),
+    value: (v, me) =>
+      +(v.at === 'null' && v.phase === 'launch' && inShip(me, v.ship.frame) && me.lock < Lock.dead),
   },
 ]
 export type Record_ = { best: Record<string, number>; worlds: string[] }

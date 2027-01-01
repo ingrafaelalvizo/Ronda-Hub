@@ -2,7 +2,7 @@
 import { heroes, weapons, type HeroId, type WeaponId } from './data'
 import { isInside, type Ground, type V } from './ground'
 
-export const bit = { jump: 1, run: 2, crouch: 4, fire: 8, aim: 16, use: 32 }
+export const bit = { jump: 1, run: 2, crouch: 4, fire: 8, aim: 16, use: 32, reload: 64 }
 export type Input = { mx: number; mz: number; yaw: number; pitch: number; bits: number }
 export const enum Lock {
   free,
@@ -30,8 +30,9 @@ export type Body = V & {
   stamina: number // 0..1
   tired: boolean
   cd: number // delay between attacks
-  cells: number // remaining ranged shots
-  recharge: number // seconds until the pack is full
+  cells: number // rounds in the magazine
+  reserve: number // spare rounds
+  recharge: number // seconds until the reload is done
   shots: number
   slow: number // seconds of slowness
   load: number // 0..1 carried weight
@@ -61,6 +62,7 @@ export const body = (hero: HeroId): Body => ({
   tired: false,
   cd: 0,
   cells: 0,
+  reserve: 0,
   recharge: 0,
   shots: 0,
   slow: 0,
@@ -69,22 +71,29 @@ export const body = (hero: HeroId): Body => ({
   run: false,
   post: 0,
 })
-// Only a different weapon from the bench comes with a fresh pack.
+// A full magazine and the spare rounds it is sold with. The simulation restores the rounds of an owned gun.
 export function equip(b: Body, id: WeaponId) {
   if (b.weapon === id) return
   b.holstered = false
   b.weapon = id
   b.cells = weapons[id].pack?.cells ?? 0
+  b.reserve = weapons[id].pack?.spare ?? 0
   b.recharge = 0
   b.cd = 0
 }
-// Start the cycle on the action itself. Two quick presses can arrive before
-// the next move packet, and drawing should never cancel a top-up.
+function reload(b: Body) {
+  const pack = weapons[b.weapon].pack
+  if (pack && b.cells < pack.cells && b.reserve && !b.recharge) b.recharge = pack.seconds
+}
+// Start the reload on the action itself. Two quick presses can arrive before
+// the next move packet, and drawing should never cancel it.
 export function toggleHolster(b: Body) {
   b.holstered = !b.holstered
-  const pack = weapons[b.weapon].pack
-  if (b.holstered && pack && b.cells < pack.cells && !b.recharge) b.recharge = pack.seconds
+  if (b.holstered) reload(b)
 }
+// A gun with no rounds left anywhere.
+export const dry = (b: { weapon: WeaponId; cells: number; reserve: number }) =>
+  !!weapons[b.weapon].pack && !b.cells && !b.reserve
 export const heightOf = (b: Body) =>
   b.lock === Lock.down ? 0.7 : heroes[b.hero].height * (b.crouch ? (b.hero === 'rocky' ? 0.8 : 0.64) : 1)
 export const eyeOf = (b: Body) => heightOf(b) * (b.lock === Lock.down ? 0.75 : 0.91)
@@ -136,7 +145,11 @@ export function step(b: Body, i: Input, dt: number, g: Ground) {
     pack = weapon.pack
   if (pack && b.recharge > 0) {
     b.recharge = Math.max(0, b.recharge - dt)
-    if (!b.recharge) b.cells = pack.cells
+    if (!b.recharge) {
+      const n = Math.min(pack.cells - b.cells, b.reserve)
+      b.cells += n
+      b.reserve -= n
+    }
   }
   b.cd = Math.max(0, b.cd - dt)
   b.slow = Math.max(0, b.slow - dt)
@@ -230,11 +243,14 @@ export function step(b: Body, i: Input, dt: number, g: Ground) {
       b.vy = 0
     }
   }
-  if (!down && !b.busy && !b.holstered && i.bits & bit.fire && !b.cd && b.weapon !== 'none') {
+  if (down || b.busy || b.holstered) return
+  if (i.bits & bit.reload) reload(b)
+  if (i.bits & bit.fire && !b.cd && b.weapon !== 'none') {
+    if (pack && !b.cells) reload(b)
     if (b.recharge || (pack && !b.cells)) return
     b.cd = weapon.delay
     b.shots++
-    if (pack && --b.cells === 0) b.recharge = pack.seconds
+    if (pack && --b.cells === 0) reload(b)
   }
 }
 export const pack = (seq: number, i: Input) =>
@@ -242,7 +258,7 @@ export const pack = (seq: number, i: Input) =>
 export function unpack(text: string): (Input & { seq: number }) | undefined {
   const v = text.split(',').map(Number)
   if (v.length !== 6 || !v.every(Number.isFinite) || v[0] < 1 || !Number.isInteger(v[0])) return
-  if (!Number.isInteger(v[5]) || v[5] < 0 || v[5] > 63) return
+  if (!Number.isInteger(v[5]) || v[5] < 0 || v[5] > 127) return
   const clamp = (n: number, m: number) => Math.max(-m, Math.min(m, n))
   return {
     seq: v[0],

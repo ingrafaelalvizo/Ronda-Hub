@@ -10,6 +10,7 @@ import {
   Lightbulb,
   Megaphone,
   Navigation,
+  Package,
   Radar,
   ShipWheel,
   Undo2,
@@ -36,12 +37,14 @@ import {
   posts,
   power,
   recipes,
+  spareMax,
   store,
   rules,
   upgradeCost,
   upgrades,
   weapons,
   type Cost,
+  type WeaponId,
 } from './data'
 import { cell, inShip, inside, isInside, roomAt } from './ground'
 import { pose } from './beasts'
@@ -333,6 +336,25 @@ export function BenchPanel({ v, g, id, send }: P) {
   const cost = upgradeCost(t.level)
   const personal = t.id === id || t.bot
   const atShip = t.lock === Lock.free && inShip(t)
+  // Ammo is sold for guns this crew member owns, one pack at a time.
+  const ammo = (key: WeaponId) => {
+    const pack = weapons[key].pack,
+      left = t.ammo[key]
+    if (!pack || left === undefined || !personal || !atShip) return null
+    const full = left >= spareMax(key) + pack.cells
+    return (
+      <Btn
+        size="small"
+        icon={<Package size={15} />}
+        aria-label={`Buy ${weapons[key].name} ammo`}
+        disabled={full || v.credits < pack.price}
+        onClick={() => send({ type: 'ammo', id: key, key: t.id })}
+      >
+        {full ? 'Ammo full' : `+${pack.box} ammo · ${pack.price} cr`}
+      </Btn>
+    )
+  }
+  const loaded = t.ammo[t.weapon]
   return (
     <Modal title="Weapon bench" wide close={() => g.resume()}>
       <div className="gk-bench">
@@ -363,8 +385,14 @@ export function BenchPanel({ v, g, id, send }: P) {
               {t.weapon === 'none'
                 ? 'Buy a weapon or save credits and travel light'
                 : `Level ${t.level} · ${Math.round(weapons[t.weapon].damage * power(t.level) * (weapons[t.weapon].pellets > 1 ? weapons[t.weapon].pellets : 1))} damage`}
+              {loaded !== undefined && (
+                <b className={loaded <= weapons[t.weapon].pack!.cells ? 'is-low' : ''}>
+                  {loaded ? ` · ${loaded} rounds` : ' · No ammo'}
+                </b>
+              )}
             </p>
           </div>
+          {ammo(t.weapon)}
           {t.weapon !== 'none' && (
             <Btn
               tone="primary"
@@ -404,25 +432,30 @@ export function BenchPanel({ v, g, id, send }: P) {
                     {w.pellets > 1 ? ' × ' + w.pellets : ''} dmg
                     <small>
                       {w.pack
-                        ? w.pack.cells + ' shots · ' + w.pack.seconds + ' s charge'
+                        ? owned
+                          ? t.ammo[key] + ' rounds left'
+                          : `${w.pack.cells} + ${w.pack.spare} rounds`
                         : w.range + ' m reach'}
                     </small>
                   </span>
-                  <Btn
-                    size="small"
-                    sound="cash"
-                    aria-label={(equipped ? 'Equipped ' : owned ? 'Equip ' : 'Buy ') + w.name}
-                    disabled={equipped || (!owned && v.credits < price)}
-                    onClick={() => send({ type: 'arm', id: key, key: t.id })}
-                  >
-                    {equipped ? 'Equipped' : owned ? 'Equip' : 'Buy · ' + price + ' cr'}
-                  </Btn>
+                  <div className="gk-buy">
+                    {owned && !equipped && ammo(key)}
+                    <Btn
+                      size="small"
+                      sound="cash"
+                      aria-label={(equipped ? 'Equipped ' : owned ? 'Equip ' : 'Buy ') + w.name}
+                      disabled={equipped || (!owned && v.credits < price)}
+                      onClick={() => send({ type: 'arm', id: key, key: t.id })}
+                    >
+                      {equipped ? 'Equipped' : owned ? 'Equip' : 'Buy · ' + price + ' cr'}
+                    </Btn>
+                  </div>
                 </div>
               )
             })}
             <small>
-              Purchased weapons stay with this crew member for the expedition. Switch between them here for
-              free.
+              Purchased weapons stay with this crew member for the expedition, with the rounds left in them.
+              Every departure prints free rounds until each gun holds two magazines.
             </small>
           </div>
         ) : (
@@ -753,6 +786,7 @@ export function YardPanel({ v, g, id, send }: P) {
                     'M37 6 59 6 61 12 82 12 87 24 87 38 80 44 65 44 65 39 31 39 31 44 16 44 9 38 9 24 14 12 35 12Z',
                     'M48 2 L58 15 Q76 17 94 4 Q85 31 62 36 L56 44 H40 L34 36 Q11 31 2 4 Q20 17 38 15 Z',
                     'M48 2 58 10 62 20H68V27H62L56 44H40L34 27H28V20H34L38 10Z M1 24a15 20 0 1 0 30 0a15 20 0 1 0 -30 0 M8 24a8 13 0 1 0 16 0a8 13 0 1 0 -16 0 M65 24a15 20 0 1 0 30 0a15 20 0 1 0 -30 0 M72 24a8 13 0 1 0 16 0a8 13 0 1 0 -16 0',
+                    'M40 12 33 1 28 2 25 15A20 17 0 0 0 28 42Q48 50 68 42A20 17 0 0 0 73 20L79 18V5Q75 0 71 5V15L67 12 63 2 58 1 52 12Z M42 28a6 5 0 1 0 12 0a6 5 0 1 0 -12 0',
                   ][n]
                 }
               />

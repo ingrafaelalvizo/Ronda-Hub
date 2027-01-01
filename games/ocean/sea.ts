@@ -3,8 +3,9 @@ import * as T from 'three'
 import { clamp } from '../common/net'
 import type { World } from '../common/stage'
 import type { Zone } from './data'
-import { blend, sea, skin } from './forge'
-import { floor, half, isles, noise, zoneAt } from './world'
+import { sea } from './forge'
+import { groundSkin, patch } from './soil'
+import { floor, half, noise, zoneAt } from './world'
 
 type Mood = { near: number; gulf: number; far: number; clear: number; top: number }
 // Underwater colour near the surface, deep colour, sight distance and absorption.
@@ -16,43 +17,15 @@ export const moods: Record<Zone, Mood> = {
   jungle: { near: 0x4f9a6a, gulf: 0x123f33, far: 58, clear: 0.036, top: 0xe2f5b0 },
   sanctuary: { near: 0x45cdc9, gulf: 0x14749a, far: 100, clear: 0.018, top: 0xd9ffe8 },
 }
-const ground = (x: number, z: number, y: number, steep: number) => {
-  const zone = zoneAt(x, z),
-    n = noise(x * 0.09, z * 0.09),
-    m = noise(x * 0.4, z * 0.4)
-  if (zone === 'antarctica') {
-    if (y > -1.2) return blend(blend(0xdcecf7, 0xffffff, n), 0x9db8cc, clamp((steep - 0.5) * 1.5, 0, 0.8))
-    return blend(blend(0x5f6e78, 0x87949a, n), 0x36424c, clamp(steep * 0.7, 0, 1))
-  }
-  let c = blend(blend(0xe6cf98, 0xf7e6b8, m), 0xc2a874, clamp(-y / 60, 0, 1))
-  if (zone === 'open') c = blend(c, 0x6a7688, 0.55)
-  if (zone === 'fishing') c = blend(c, 0x8b8a68, 0.55)
-  const isle = y > -3 && isles.find((i) => Math.hypot(i.x - x, i.z - z) < i.r * 1.4)
-  if (isle && isle.look === 'volcano') {
-    // Black sand, green slopes and a scorched cone.
-    const high = clamp((y - 4) / 12, 0, 1),
-      soil = y > 1.1 ? blend(0x3f3b39, 0x5d8a45, clamp(1.3 - high * 2 + n * 0.4, 0, 1)) : 0x4a4644
-    return blend(soil, y > isle.top * 0.66 ? blend(0x6b3a2c, 0x8f4a32, m) : 0x37322f, clamp(high + (steep - 0.7) * 0.8, 0, 1))
-  }
-  if (zone === 'jungle') {
-    // Silt under water, mud at the edge, dark soil and moss inland.
-    c = blend(c, 0x6f6a45, y < 0.9 ? 0.72 : 0.3)
-    if (y > 0.7) c = blend(c, blend(0x2f6b2f, 0x5c9a3c, m * 0.7 + n * 0.3), clamp((y - 0.7) * 1.1, 0, 1))
-    return blend(c, 0x5c4a35, clamp((steep - 0.6) * 1.8, 0, 1))
-  }
-  if (y > 1.1) c = blend(c, blend(0x5fa14a, 0x86bf56, m), clamp((y - 1.1 + n * 0.8) * 0.9, 0, 1))
-  else if (y < -2) c = blend(c, 0x6b8f5c, clamp((n - 0.62) * 3.2, 0, 0.55))
-  return blend(c, blend(0x7a6d5c, 0x5a564f, m), clamp((steep - 0.55) * 2.2, 0, 1))
-}
 const size = 75,
   cells = 30
 export class Ground {
   private chunks = new Map<string, T.Mesh>()
-  private near = skin({ rough: 0.95 })
+  private near = groundSkin()
   onChunk?: (key: string, x: number, z: number) => void
   onDrop?: (key: string) => void
   constructor(readonly w: World) {
-    const coarse = new T.Mesh(this.sheet(-half, -half, half * 2, 216), skin({ rough: 0.95, coarse: true }))
+    const coarse = new T.Mesh(this.sheet(-half, -half, half * 2, 216), groundSkin(true))
     coarse.frustumCulled = false
     w.scene.add(coarse)
   }
@@ -60,6 +33,7 @@ export class Ground {
     const pos = new Float32Array((n + 1) ** 2 * 3),
       nor = new Float32Array(pos.length),
       col = new Float32Array(pos.length),
+      soil = new Float32Array((n + 1) ** 2 * 4),
       index = new Uint32Array(n * n * 6),
       d = span / n,
       high = new Float32Array((n + 3) ** 2),
@@ -76,7 +50,9 @@ export class Ground {
           l = Math.hypot(gx, 1, gz)
         pos.set([x, high[q], z], k * 3)
         nor.set([-gx / l, 1 / l, -gz / l], k * 3)
-        c.setHex(ground(x, z, high[q], Math.hypot(gx, gz)))
+        const s = patch(x, z, high[q], Math.hypot(gx, gz))
+        c.setHex(s.color)
+        soil.set([s.turf, s.mud, s.rock, s.snow], k * 4)
         col.set([c.r, c.g, c.b], k * 3)
       }
     for (let j = 0, k = 0; j < n; j++)
@@ -88,6 +64,7 @@ export class Ground {
     g.setAttribute('position', new T.BufferAttribute(pos, 3))
     g.setAttribute('normal', new T.BufferAttribute(nor, 3))
     g.setAttribute('color', new T.BufferAttribute(col, 3))
+    g.setAttribute('soil', new T.BufferAttribute(soil, 4))
     g.setIndex(new T.BufferAttribute(index, 1))
     return g
   }

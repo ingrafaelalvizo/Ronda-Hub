@@ -38,7 +38,8 @@ import { animate, damageSuit, forearm, hero, muzzleOf, outfitHero, uniformColour
 import { Ragdoll, type Terrain } from './ragdoll'
 import { costumeOf } from './wardrobe'
 import { actorDetail, crawl, dropModels, item, monster, muzzle, sight, weapon, type Monster } from './models'
-import { mounts, pitchOf } from './raid'
+import { layoutOf } from './layout'
+import { pitchOf } from './raid'
 import { indoor, type Indoor } from './rooms'
 import type { MateView, View } from './sim'
 import { expeditionMusic, gaits, huntCalls, weatherGain } from './sound'
@@ -46,7 +47,7 @@ import { entry, gapTo, reach, turnRate, type Ship } from './space'
 import { Stash } from './stash'
 import { outdoor, visibleScenery, type Glow, type Outdoor } from './surface'
 import { choose, type Option } from './use'
-import { bit, eyeOf, Lock, look as gaze, mounted, pack, step, type Body, type Input } from './walk'
+import { bit, dry, eyeOf, Lock, look as gaze, mounted, pack, step, type Body, type Input } from './walk'
 
 export type PanelName =
   | ''
@@ -144,6 +145,10 @@ export class Game {
   pitch = 0
   private level: Level = space()
   private cabin = this.level
+  private get plan() {
+    return layoutOf(this.cabin.frame)
+  }
+  private aboard = (p: V) => inShip(p, this.cabin.frame)
   private key = ''
   private pred = new Predictor<Body, Input>(
     (b, i, dt) => step(b, i, dt, this.level.ground),
@@ -172,6 +177,8 @@ export class Game {
   private bright = 1 // how lit the room around the camera is, eased like an eye adapting
   private trigger = 0
   private usePress = false
+  private reloadPress = false
+  private pulled = false // the trigger was down during the last step
   previewAngle = 0
   fitting = false
   turntable = 0
@@ -215,13 +222,6 @@ export class Game {
   private tags = new Map<string, HTMLElement>()
   private wasSeat = false
   private crewOffset = 0
-  private alert: Glow = { x: 0, y: deck + 2.6, z: 1.5, color: 0xff2a18, power: 9, range: 11 }
-  readonly glowShip: Glow[] = [
-    { x: 0, y: deck + 2.7, z: -5.4, color: 0xffd9a0, power: 9, range: 9 },
-    { x: 0, y: deck + 2.7, z: -0.8, color: 0xffd9a0, power: 10, range: 9 },
-    { x: 0, y: deck + 2.7, z: 4.4, color: 0xffcf94, power: 10, range: 9 },
-    { x: 0, y: deck + 1.3, z: -3.4, color: 0x4fd6ff, power: 3.5, range: 5 },
-  ]
   constructor(readonly w: World) {
     this.giants = new Giants(w)
     w.scene.add(this.exterior.root)
@@ -378,15 +378,18 @@ export class Game {
     if (b.lock === Lock.free) {
       if (k === 'KeyZ' && v.phase === 'ground') send({ type: 'scan' })
       if (k === 'KeyJ' && !b.busy) this.open('emotes')
-      if (k === 'KeyU' && inShip(b)) this.open('wardrobe')
+      if (k === 'KeyU' && this.aboard(b)) this.open('wardrobe')
     }
     if (k === 'KeyL') this.open('medals')
     if (k === 'KeyV') this.set({ third: !this.ui.third })
-    if (k === 'KeyR' && b.lock === Lock.free && b.weapon !== 'none') send({ type: 'holster' })
+    if (b.lock === Lock.free && b.weapon !== 'none') {
+      if (k === 'KeyR' && weapons[b.weapon].pack && !b.holstered) this.reloadPress = true
+      else if (k === 'KeyR' || k === 'KeyQ') send({ type: 'holster' })
+    }
     if (k === 'KeyB' && v.phase === 'space') this.open('ship')
     if (k === 'KeyM') {
       if (v.phase === 'space') this.open('map')
-      else if (v.phase === 'ground' && (b.hero === 'rocky' || b.hero === 'tech' || inShip(b)))
+      else if (v.phase === 'ground' && (b.hero === 'rocky' || b.hero === 'tech' || this.aboard(b)))
         this.open('comms')
       else if (v.phase === 'ground')
         this.w.props.notify(
@@ -416,7 +419,11 @@ export class Game {
   private syncLevel(v: View) {
     const world = v.phase === 'ground' || v.phase === 'launch',
       scenery = world || v.phase === 'landing'
-    const key = scenery ? `${v.at}/${v.seed}/${v.size}` : ''
+    if (v.ship.frame !== this.cabin.frame) {
+      this.cabin = space(v.ship.frame)
+      this.battle.dock(this.plan.mounts)
+    }
+    const key = scenery ? `${v.at}/${v.seed}/${v.size}/${v.ship.frame}` : ''
     if (key !== this.key) {
       this.key = key
       if (this.out) free(this.out.root)
@@ -426,7 +433,7 @@ export class Game {
       this.dusk = -1
       this.wall = undefined
       if (key) {
-        this.wall = generate(v.at, v.seed, v.size)
+        this.wall = generate(v.at, v.seed, v.size, v.ship.frame)
         this.out = outdoor(this.wall)
         this.out.root.visible = false
         this.w.scene.add(this.out.root)
@@ -726,8 +733,9 @@ export class Game {
       if (free && !v.me?.giantGrab && w.key('Mouse0')) bits |= bit.fire
       if (free && !v.me?.giantGrab && w.key('Mouse2')) bits |= bit.aim
       if (this.usePress || w.key('KeyE')) bits |= bit.use
+      if (this.reloadPress) bits |= bit.reload
     }
-    this.usePress = false
+    this.usePress = this.reloadPress = false
     return { mx: still ? 0 : w.steer, mz: still ? 0 : w.throttle, yaw: this.yaw, pitch: this.pitch, bits }
   }
   facingChasm() {
@@ -764,6 +772,13 @@ export class Game {
       if (a.shots !== shots) this.fire(a)
       if (charging && !a.recharge && !seat && !a.holstered)
         this.w.sfx('relay', undefined, { gain: 0.32, rate: 1.3 })
+      if (!charging && a.recharge && !seat) this.w.sfx('reload', undefined, { gain: 0.6 })
+      const pull = !!(i.bits & bit.fire) && !a.lock && !a.holstered && !a.busy
+      if (pull && !this.pulled && dry(a)) {
+        this.w.sfx('empty', undefined, { gain: 1.3 })
+        this.kick = Math.max(this.kick, 0.12)
+      }
+      this.pulled = pull
       if (!ground && a.ground && fall < -5) {
         this.w.sfx('land', undefined, { gain: 0.6 })
         this.kick = Math.max(this.kick, 0.4)
@@ -782,10 +797,14 @@ export class Game {
         this.stepAt += (Math.hypot(a.vx, a.vz) / 60) * (a.crouch ? 0.7 : 1)
         if (this.stepAt > (a.hero === 'rocky' ? 1.3 : 2.1)) {
           this.stepAt = 0
-          this.w.sfx(inShip(a) || isInside(a.x) || v.at === 'halo' ? 'stepMetal' : 'stepGrass', undefined, {
-            gain: a.crouch ? 0.12 : a.run ? 0.5 : 0.3,
-            rate: a.hero === 'daxer' ? 0.75 : a.hero === 'rocky' ? 1.5 : 1,
-          })
+          this.w.sfx(
+            this.aboard(a) || isInside(a.x) || v.at === 'halo' ? 'stepMetal' : 'stepGrass',
+            undefined,
+            {
+              gain: a.crouch ? 0.12 : a.run ? 0.5 : 0.3,
+              rate: a.hero === 'daxer' ? 0.75 : a.hero === 'rocky' ? 1.5 : 1,
+            },
+          )
         }
       }
     }
@@ -793,7 +812,7 @@ export class Game {
   private jets(b: V, n: number) {
     this.w.fx.burst('fire', b.x, this.feet(b) + 0.05, b.z, { n, size: 0.3, dir: [0, -1, 0], speed: 4 })
   }
-  private feet = (b: V) => b.y + (inShip(b) ? this.shipY : this.worldY)
+  private feet = (b: V) => b.y + (this.aboard(b) ? this.shipY : this.worldY)
   // Instant feedback for my own weapon. Hits arrive with the next snapshot.
   private fire(b: Body) {
     const w = weapons[b.weapon]
@@ -826,7 +845,7 @@ export class Game {
       this.w.shake(dt * (0.8 + u * 2))
       if (u > 0.86) this.white = Math.max(this.white, (u - 0.86) * 6)
     }
-    const mine = !b || inShip(b) || b.lock === Lock.dead || v.phase === 'landing'
+    const mine = !b || this.aboard(b) || b.lock === Lock.dead || v.phase === 'landing'
     this.worldY = mine ? -h : 0
     this.shipY = mine ? 0 : h
     this.ship.root.position.y = this.shipY
@@ -1075,10 +1094,14 @@ export class Game {
         m.step += Math.hypot(p.vx, p.vz) * dt * (c.crouch ? 0.6 : 1)
         if (m.step > 2.1) {
           m.step = 0
-          this.w.sfx(inShip(p) || isInside(p.x) || v.at === 'halo' ? 'stepMetal' : 'stepGrass', r.position, {
-            ...gaits.crew,
-            gain: c.crouch ? 0.15 : 0.5,
-          })
+          this.w.sfx(
+            this.aboard(p) || isInside(p.x) || v.at === 'halo' ? 'stepMetal' : 'stepGrass',
+            r.position,
+            {
+              ...gaits.crew,
+              gain: c.crouch ? 0.15 : 0.5,
+            },
+          )
         }
       }
       const lock = corpse ? Lock.down : c.lock
@@ -1229,11 +1252,15 @@ export class Game {
         isInside(q.x) === inHere && !choosing && (!b || Math.hypot(q.x - b.x, q.z - b.z) < (inHere ? 40 : 70))
       if (!m.visible) continue
       m.position.lerp(
-        tmp.set(q.x, q.y + (improvised(q.kind) ? 0.045 : 0) + (inShip(q) ? this.shipY : this.worldY), q.z),
+        tmp.set(
+          q.x,
+          q.y + (improvised(q.kind) ? 0.045 : 0) + (this.aboard(q) ? this.shipY : this.worldY),
+          q.z,
+        ),
         1 - Math.exp(-dt * 20),
       )
       // Catch the eye when loot is close.
-      if (b && !inShip(q) && Math.random() < dt * 0.9 && Math.hypot(q.x - b.x, q.z - b.z) < 7)
+      if (b && !this.aboard(q) && Math.random() < dt * 0.9 && Math.hypot(q.x - b.x, q.z - b.z) < 7)
         this.w.fx.emit(m.position.x, m.position.y + 0.35, m.position.z, {
           sprite: 'star',
           n: 1,
@@ -1422,7 +1449,7 @@ export class Game {
       const seat = b.lock === Lock.seat
       if (seat && b.post) {
         // Just above the breeches, looking down the barrels.
-        const m = mounts[b.post]
+        const m = this.plan.mounts[b.post]
         camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
         camera.position
           .set(0, b.post === 1 ? 0.92 : 0.66, 0.25 + this.battle.guns[b.post - 1].kick * 0.03)
@@ -1434,7 +1461,7 @@ export class Game {
         const s = (this.line.at() ?? v.ship) as unknown as Ship
         this.roll += (s.roll - this.roll) * Math.min(1, dt * 6)
         const e = new T.Euler(this.pitch, this.yaw, -this.roll * 0.55, 'YXZ')
-        if (this.ui.third) camera.position.set(0, deck + 1.32, -7.1)
+        if (this.ui.third) camera.position.copy(this.plan.eye)
         else {
           const d = new T.Vector3(0, 0, 1).applyEuler(new T.Euler(this.pitch * 0.9, this.yaw * 0.9, 0, 'YXZ'))
           camera.position
@@ -1730,7 +1757,7 @@ export class Game {
       w.skybox.uniforms.sunDir.value.copy(w.sunDir!)
     }
     const inside = zone === 'inside',
-      cabin = !!b && inShip(b) && !inside
+      cabin = !!b && this.aboard(b) && !inside
     if (inside) {
       // Eyes adapt slowly, so stepping into a black room really is black for a moment.
       const here = this.wall ? roomAt(this.wall, w.camera.position.x, w.camera.position.z) : 0,
@@ -2007,8 +2034,8 @@ export class Game {
     } else {
       // Red alert while pirates are around.
       const cabin = v.phase === 'choose' ? 1.5 : v.raid ? 0.36 : 0.62
-      for (const g of this.glowShip) add(g, this.shipY, cabin)
-      if (v.raid) add(this.alert, this.shipY, 0.55 + Math.sin(t * 5) * 0.45)
+      for (const g of this.plan.lamps) add(g, this.shipY, cabin)
+      if (v.raid) add(this.plan.alert, this.shipY, 0.55 + Math.sin(t * 5) * 0.45)
       if (show)
         for (const g of this.out?.glows ?? [])
           add(g, this.worldY, v.at === 'halo' || v.at === 'quarry' ? 1 : 0.25 + night)
@@ -2035,7 +2062,7 @@ export class Game {
         l.power = 0
       }
       l.power += (q.p - l.power) * (this.wall?.rooms.length && zone === 'inside' ? Math.min(1, k * 3) : k)
-      const isShip = this.glowShip.includes(q.g) || q.g === this.alert
+      const isShip = this.plan.lamps.includes(q.g) || q.g === this.plan.alert
       l.light.position.set(q.g.x, q.g.y + (isShip ? this.shipY : this.worldY), q.g.z)
       l.light.color.setHex(q.g.color)
       l.light.distance = q.g.range
@@ -2048,7 +2075,7 @@ export class Game {
     const boost = 1 + upLevel(v.up, 'lamp') * 0.3,
       me = this.me,
       b = this.body
-    const useful = (p?: V) => (v.phase === 'ground' || v.phase === 'launch') && !!p && !inShip(p)
+    const useful = (p?: V) => (v.phase === 'ground' || v.phase === 'launch') && !!p && !this.aboard(p)
     const on = me?.light && me.lock < Lock.dead && useful(b)
     const lens = b && mounted(b) ? (weapons[b.weapon].light ?? 1) : 1,
       keen = me ? 1 + (heroes[me.hero].sight - 1) * 0.5 : 1
@@ -2253,7 +2280,7 @@ export class Game {
       if (f.n <= this.lastFx) continue
       this.lastFx = f.n
       const mine = f.id === this.id,
-        dy = inShip(f) ? this.shipY : this.worldY,
+        dy = this.aboard(f) ? this.shipY : this.worldY,
         x = f.x,
         y = f.y + dy,
         z = f.z,
@@ -2362,6 +2389,17 @@ export class Game {
           w.sfx('kill', at)
           w.sfx('plop', at, { rate: 0.6 })
           if (mine) this.hitMark(0, true, x, y, z)
+          break
+        case 'friendly':
+          // `mine` is the shooter here. The victim gets the usual hurt feedback.
+          if (mine) {
+            w.sfx('error', undefined, { gain: 0.8 })
+            this.hitMark(f.a ?? 0, false, x, y + 1.3, z, true)
+          }
+          break
+        case 'ammo':
+          w.sfx('reload', mine ? undefined : at, { gain: mine ? 0.9 : 0.5 })
+          if (mine) w.sfx('cash', undefined, { gain: 0.5 })
           break
         case 'grip':
           if (mine) {
@@ -2822,11 +2860,12 @@ export class Game {
       case 'rob':
         w.sfx('swipe', undefined, { rate: 0.5 })
         w.sfx('fail', undefined, { gain: seat ? 0.6 : 0.8 })
-        fx.burst('smoke', 2, deck + 0.8 + this.shipY, 5, { n: 10 })
+        fx.burst('smoke', this.plan.hold[0], deck + 0.8 + this.shipY, 5, { n: 10 })
         break
       case 'relay':
         w.sfx('power')
-        fx.burst('sparks', 2.35, deck + 1.4 + this.shipY, 7, { n: 20, color: 0x7de8ff })
+        const relay = this.cabin.spots.find((q) => q.id === 'relay')!
+        fx.burst('sparks', relay.x, relay.y + this.shipY, relay.z, { n: 20, color: 0x7de8ff })
     }
     return true
   }
@@ -2840,12 +2879,13 @@ export class Game {
     window.setTimeout(() => d.remove(), 1300)
   }
   pings: (V & { until: number; name: string; color: number })[] = []
-  private hitMark(n: number, kill: boolean, x: number, y: number, z: number) {
+  private hitMark(n: number, kill: boolean, x: number, y: number, z: number, friend = false) {
     const el = this.hits
     if (!el) return
     el.classList.remove('is-on', 'is-kill')
     void el.offsetWidth
     el.classList.add('is-on')
+    el.classList.toggle('is-friend', friend)
     if (kill) return el.classList.add('is-kill')
     // Floating number at the impact.
     const p = tmp.set(x, y, z).project(this.w.camera)
@@ -3005,7 +3045,7 @@ export class Game {
         const far = d(p),
           down = body || c.lock === Lock.down,
           caught = c.lock === Lock.held
-        const chat = far < 9 && !down && !caught && inShip(b) && c.line
+        const chat = far < 9 && !down && !caught && this.aboard(b) && c.line
         const h = down ? 0.9 : heroes[c.hero].height + 0.3
         const text = body
           ? c.name + ' · Dead · ' + (v.crew.some((q) => q.dragging === c.id) ? 'In tow' : 'Recover body')
@@ -3057,12 +3097,13 @@ export class Game {
         this.set({ near })
       } else if (v.phase === 'ground' || v.phase === 'launch') {
         if (zone === 'ground' && v.phase === 'ground') {
-          if (inShip(b) && b.z > -3.8)
-            put('cockpit', 0, deck + 1.8, -7, 'is-world', 'Cockpit · Leave', '#7de8ff')
-          if (!inShip(b) && !v.rampOpen && Math.hypot(b.x, b.z - 8) < 12)
+          const helm = this.plan.seats[0].at
+          if (this.aboard(b) && Math.hypot(b.x - helm[0], b.z - helm[1]) > 3.2)
+            put('cockpit', helm[0], deck + 1.8, helm[1], 'is-world', 'Cockpit · Leave', '#7de8ff')
+          if (!this.aboard(b) && !v.rampOpen && Math.hypot(b.x, b.z - 8) < 12)
             put('release', -1.95, 2.15, 7.95, 'is-goal', 'Open ship door', '#ffd85c')
         }
-        if (zone === 'ground' && !inShip(b)) {
+        if (zone === 'ground' && !this.aboard(b)) {
           const far = Math.hypot(b.x, b.z - 10)
           if (far > 9 || v.phase === 'launch')
             put(
@@ -3076,7 +3117,7 @@ export class Game {
               true,
             )
         }
-        if (zone === 'ground' && !inShip(b))
+        if (zone === 'ground' && !this.aboard(b))
           for (const [i, g] of this.level.gates.entries())
             put(
               'g' + i,
@@ -3103,7 +3144,7 @@ export class Game {
         for (const q of this.loot.values())
           if (
             (q.kind === 'bounty' || q.kind === 'tag') &&
-            !inShip(q) &&
+            !this.aboard(q) &&
             isInside(q.x) === (zone === 'inside') &&
             d(q) < 26
           )
@@ -3124,7 +3165,7 @@ export class Game {
           put(
             'p' + i,
             p.x,
-            p.y + 0.4 + (inShip(p) ? this.shipY : this.worldY),
+            p.y + 0.4 + (this.aboard(p) ? this.shipY : this.worldY),
             p.z,
             'is-ping',
             p.name,
@@ -3198,7 +3239,7 @@ export class Game {
     const a = this.w.audio,
       zone = this.ui.zone,
       out = this.wall && zone === 'ground' ? moods[this.wall.biome] : undefined,
-      cabin = this.ui.watch ? inShip(this.w.camera.position) : !!b && inShip(b)
+      cabin = this.ui.watch ? this.aboard(this.w.camera.position) : !!b && this.aboard(b)
     const s = v.ship
     // Nothing plays inside a facility. Every step, shot and voice rings through the corridors instead.
     const floor =

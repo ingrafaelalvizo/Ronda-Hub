@@ -4,320 +4,9 @@ import * as T from 'three'
 import { rng } from '../common/net'
 import type { World } from '../common/stage'
 import type { Zone } from './data'
-import { blend, fin, Forge, loft, skin, tube, type Vec } from './forge'
-import { floor, isles, jungle, lake, snowLine, station, type Block, type Isle } from './world'
-
-// ---- Plants ----
-// A leaf blade that arches over, folded along its middle.
-const frond = (
-  f: Forge,
-  at: Vec,
-  turn: number,
-  long: number,
-  wide: number,
-  drop: number,
-  color: number,
-  sway: number,
-) => {
-  for (const s of [1, -1]) {
-    const g = new T.PlaneGeometry(1, 1, 1, 6),
-      p = g.getAttribute('position')
-    for (let k = 0; k < p.count; k++) {
-      const v = p.getY(k) + 0.5,
-        w = p.getX(k) > 0 ? Math.sin(Math.PI * (0.06 + v * 0.92)) * wide * 0.5 : 0
-      p.setXYZ(k, w * s, (0.55 * v - drop * v * v) * long - w * 0.35, v * long * 0.94)
-    }
-    g.computeVertexNormals()
-    f.shape(g, at, [1, 1, 1], [0, turn, 0], color, (_, y) => Math.abs(y - at[1]) * 0.1 + sway)
-  }
-}
-const crown = (f: Forge, at: Vec, size: number, colors: [number, number], seed: number) => {
-  const g = new T.IcosahedronGeometry(0.5, 2),
-    p = g.getAttribute('position')
-  for (let i = 0; i < p.count; i++) {
-    const a = Math.sin(p.getX(i) * 9 + seed) * Math.cos(p.getZ(i) * 11 + seed * 2) * 0.16 + 1
-    p.setXYZ(i, p.getX(i) * a, p.getY(i) * a * 0.62, p.getZ(i) * a)
-  }
-  g.computeVertexNormals()
-  f.shape(
-    g,
-    at,
-    [size, size, size],
-    [0, seed, 0],
-    (s) => blend(colors[0], colors[1], s * 0.5 + 0.5),
-    () => 0.12,
-  )
-}
-export const plants: Record<string, () => T.BufferGeometry> = {
-  // Tall jungle tree with buttress roots and hanging vines.
-  kapok: () => {
-    const f = new Forge(),
-      bark = 0x8a7a62
-    f.shape(
-      tube(
-        [
-          [0, -0.6, 0],
-          [0.1, 4, 0.1],
-          [-0.1, 9, 0],
-        ],
-        0.55,
-        0.28,
-        (_, u) => blend(0x6b5c48, bark, u),
-        9,
-        8,
-      ),
-    )
-    for (let i = 0; i < 5; i++) {
-      const a = i * 1.257
-      f.shape(
-        tube(
-          [
-            [Math.cos(a) * 1.5, -0.5, Math.sin(a) * 1.5],
-            [Math.cos(a) * 0.6, 0.5, Math.sin(a) * 0.6],
-            [0, 2.1, 0],
-          ],
-          0.16,
-          0.2,
-          0x75664f,
-          5,
-          4,
-        ),
-      )
-      const d = 1.7 + (i % 2) * 0.5,
-        y = 9.2 + (i % 3) * 0.7
-      f.shape(
-        tube(
-          [
-            [0, 6.6 + i * 0.3, 0],
-            [Math.cos(a) * d * 0.6, y - 0.9, Math.sin(a) * d * 0.6],
-            [Math.cos(a) * d, y, Math.sin(a) * d],
-          ],
-          0.16,
-          0.07,
-          bark,
-          5,
-          4,
-        ),
-      )
-      crown(f, [Math.cos(a) * d, y + 0.3, Math.sin(a) * d], 3.5, [0x1f5a2b, 0x5fa83f], i)
-      f.shape(
-        tube(
-          [
-            [Math.cos(a) * d, y, Math.sin(a) * d],
-            [Math.cos(a) * d * 1.05, y - 2.5, Math.sin(a) * d * 1.05],
-            [Math.cos(a) * d, y - 4.6, Math.sin(a) * d],
-          ],
-          0.035,
-          0.02,
-          0x4f7a35,
-          4,
-          5,
-        ),
-        [0, 0, 0],
-        [1, 1, 1],
-        [0, 0, 0],
-        undefined,
-        (_, q) => Math.max(0, 9 - q) * 0.12,
-      )
-    }
-    crown(f, [0, 10.9, 0], 4, [0x24632d, 0x74ba48], 9)
-    return f.build()
-  },
-  banana: () => {
-    const f = new Forge()
-    f.shape(
-      tube(
-        [
-          [0, -0.2, 0],
-          [0.05, 1.2, 0],
-          [0, 2.3, 0],
-        ],
-        0.17,
-        0.1,
-        0x8fa257,
-        8,
-        5,
-      ),
-    )
-    for (let i = 0; i < 8; i++)
-      frond(
-        f,
-        [0, 2.2, 0],
-        i * 0.79,
-        2.1 + (i % 3) * 0.3,
-        0.62,
-        0.85,
-        blend(0x4f9a35, 0xa6d152, (i % 4) / 3),
-        0.05,
-      )
-    for (let i = 0; i < 9; i++)
-      f.add(
-        'bead',
-        0xf3d23c,
-        [0.3 + Math.cos(i) * 0.09, 1.75 - (i % 3) * 0.13, Math.sin(i * 2.1) * 0.1],
-        [0.07, 0.24, 0.07],
-        [0, 0, 0.5],
-      )
-    return f.build()
-  },
-  fern: () => {
-    const f = new Forge()
-    for (let i = 0; i < 9; i++)
-      frond(
-        f,
-        [0, 0, 0],
-        i * 0.698,
-        1.05 + (i % 3) * 0.16,
-        0.3,
-        0.52,
-        blend(0x2f7a34, 0x86c552, (i % 4) / 3),
-        0.02,
-      )
-    return f.build()
-  },
-  // Stilt roots stand in the water and hide small fish.
-  mangrove: () => {
-    const f = new Forge(),
-      wood = 0x6f5b46
-    f.shape(
-      tube(
-        [
-          [0, 1.3, 0],
-          [0.15, 2.6, 0],
-          [0, 3.9, 0.1],
-        ],
-        0.2,
-        0.11,
-        0x857059,
-        7,
-        5,
-      ),
-    )
-    for (let i = 0; i < 9; i++) {
-      const a = i * 0.698,
-        d = 1 + (i % 3) * 0.34
-      f.shape(
-        tube(
-          [
-            [0, 1.5 + (i % 3) * 0.2, 0],
-            [Math.cos(a) * d * 0.66, 0.95, Math.sin(a) * d * 0.66],
-            [Math.cos(a) * d, -1.9, Math.sin(a) * d],
-          ],
-          0.085,
-          0.05,
-          wood,
-          5,
-          6,
-        ),
-      )
-    }
-    for (let i = 0; i < 4; i++)
-      crown(
-        f,
-        [Math.cos(i * 1.57) * 0.95, 3.9 + (i % 2) * 0.5, Math.sin(i * 1.57) * 0.95],
-        2.3,
-        [0x35662f, 0x86b04b],
-        i + 3,
-      )
-    return f.build()
-  },
-  reed: () => {
-    const f = new Forge()
-    for (let i = 0; i < 12; i++) {
-      const a = i * 2.4,
-        d = Math.sqrt(i / 12) * 0.5,
-        h = 1.3 + (i % 4) * 0.25,
-        x = Math.cos(a) * d,
-        z = Math.sin(a) * d
-      f.shape(
-        tube(
-          [
-            [x, -0.6, z],
-            [x * 1.1, h * 0.5, z * 1.1],
-            [x * 1.4, h, z * 1.4],
-          ],
-          0.022,
-          0.012,
-          blend(0x6f8f3c, 0xbcc868, (i % 3) / 2),
-          4,
-          3,
-        ),
-        [0, 0, 0],
-        [1, 1, 1],
-        [0, 0, 0],
-        undefined,
-        (_, y) => Math.max(0, y) * 0.15,
-      )
-      if (i % 3 === 0)
-        f.add('bead', 0x7a4d2a, [x * 1.4, h + 0.1, z * 1.4], [0.07, 0.3, 0.07], [0, 0, 0], 0.18)
-    }
-    return f.build()
-  },
-  blossom: () => {
-    const f = new Forge()
-    for (let i = 0; i < 6; i++) frond(f, [0, 0, 0], i * 1.05, 0.5, 0.17, 0.5, 0x3f8a3c, 0.02)
-    for (let i = 0; i < 5; i++) {
-      const a = i * 1.3,
-        c = [0xff5f7e, 0xffb03c, 0xf06bd0][i % 3]
-      f.shape(
-        tube(
-          [
-            [0, 0, 0],
-            [Math.cos(a) * 0.16, 0.32 + i * 0.04, Math.sin(a) * 0.16],
-          ],
-          0.014,
-          0.01,
-          0x4f8f3f,
-          4,
-          2,
-        ),
-      )
-      for (let k = 0; k < 5; k++)
-        f.add(
-          'bead',
-          c,
-          [
-            Math.cos(a) * 0.16 + Math.cos(k * 1.26) * 0.06,
-            0.34 + i * 0.04,
-            Math.sin(a) * 0.16 + Math.sin(k * 1.26) * 0.06,
-          ],
-          [0.09, 0.03, 0.09],
-          [0, 0, 0],
-          0.05,
-        )
-      f.add(
-        'bead',
-        0xfff0a0,
-        [Math.cos(a) * 0.16, 0.36 + i * 0.04, Math.sin(a) * 0.16],
-        [0.05, 0.05, 0.05],
-        [0, 0, 0],
-        0.05,
-      )
-    }
-    return f.build()
-  },
-  log: () =>
-    new Forge()
-      .shape(
-        tube(
-          [
-            [-1.6, 0.22, 0],
-            [0, 0.26, 0.1],
-            [1.7, 0.2, -0.05],
-          ],
-          0.27,
-          0.2,
-          0x6d573f,
-          9,
-          8,
-        ),
-      )
-      .add('disc', 0xb08f62, [-1.6, 0.22, 0], [0.5, 0.06, 0.5], [0, 0, Math.PI / 2])
-      .add('stone', 0x5c8a3b, [-0.4, 0.45, 0.05], [0.9, 0.16, 0.4])
-      .add('pole', 0x6d573f, [0.7, 0.5, 0], [0.12, 0.6, 0.12], [0.3, 0, -0.5])
-      .build(),
-}
-export const leafy = ['kapok', 'banana', 'fern', 'mangrove', 'reed', 'blossom']
+import { blend, fin, Forge, loft, tube, type Vec } from './forge'
+import { floor, isles, jungle, lake, noise, snowLine, station, zoneAt, type Block, type Isle } from './world'
+import { stoneSkin, wallSkin } from './soil'
 
 // ---- Station decks ----
 const rail = (f: Forge, r: number, gaps: number[], y: number, color = 0xf4f7f8) => {
@@ -1039,18 +728,29 @@ export const built = (x: number, z: number) =>
     const [a, , b] = shoreOf(q)
     return Math.hypot(a - x, b - z) < 9
   })
+// Bare earth between the houses, 0 to 1.
+export const trodden = (x: number, z: number) => {
+  let v = 0
+  for (const s of sites) {
+    const d = Math.hypot(s.x - x, s.z - z) / s.r
+    if (d < 1.15)
+      v = Math.max(v, Math.min(1, (1.15 - d) * 2.4) * (0.35 + 0.95 * noise(x * 0.11 + 5, z * 0.11)))
+  }
+  return Math.min(1, v)
+}
 export const isleAt = (x: number, z: number) => isles.find((i) => Math.hypot(i.x - x, i.z - z) < i.r * 1.5)
 
 export class Settlements {
   private parts: { mesh: T.Mesh; x: number; z: number; r: number }[] = []
   private puff = 0
   constructor(readonly w: World) {
-    const paint = skin({ rough: 0.8, side: T.DoubleSide })
+    const paint = wallSkin(),
+      stone = stoneSkin()
     for (const s of sites) {
       const f = new Forge(),
         y = floor(s.x, s.z)
       s.build(f, y)
-      const mesh = w.mesh(w.scene, f.build(), paint)
+      const mesh = w.mesh(w.scene, f.build(), zoneAt(s.x, s.z) === 'jungle' ? stone : paint)
       mesh.position.set(s.x, y, s.z)
       mesh.castShadow = mesh.receiveShadow = true
       this.parts.push({ mesh, x: s.x, z: s.z, r: s.r })

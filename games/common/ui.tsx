@@ -407,6 +407,16 @@ export function Modal({
     ref.current?.focus()
     return () => before?.focus?.()
   }, [])
+  // A button that disappears or gets disabled takes the focus with it, so Escape also works from outside.
+  const latest = useRef(close)
+  latest.current = close
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !ref.current?.contains(e.target as Node)) latest.current?.()
+    }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [])
   return (
     <div
       className="ui-shade"

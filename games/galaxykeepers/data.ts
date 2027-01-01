@@ -177,7 +177,8 @@ export const isHero = (v: unknown): v is HeroId => typeof v === 'string' && hero
 export type Weapon = {
   name: string
   melee: boolean
-  pack?: { cells: number; seconds: number }
+  // Magazine, reload time, rounds sold with the gun, rounds in one ammo pack and its price.
+  pack?: { cells: number; seconds: number; spare: number; box: number; price: number }
   damage: number
   delay: number
   range: number
@@ -217,7 +218,7 @@ export const weapons: Record<WeaponId, Weapon> = {
   blasters: {
     name: 'Twin blasters',
     melee: false,
-    pack: { cells: 14, seconds: 1.6 },
+    pack: { cells: 14, seconds: 1.6, spare: 56, box: 42, price: 10 },
     damage: 8,
     delay: 0.15,
     range: 46,
@@ -253,7 +254,7 @@ export const weapons: Record<WeaponId, Weapon> = {
   pistol: {
     name: 'Service pistol',
     melee: false,
-    pack: { cells: 10, seconds: 1.3 },
+    pack: { cells: 10, seconds: 1.3, spare: 40, box: 30, price: 7 },
     damage: 12,
     delay: 0.24,
     range: 36,
@@ -278,7 +279,7 @@ export const weapons: Record<WeaponId, Weapon> = {
   scatter: {
     name: 'Pump shotgun',
     melee: false,
-    pack: { cells: 5, seconds: 2.1 },
+    pack: { cells: 5, seconds: 2.1, spare: 20, box: 10, price: 12 },
     damage: 6,
     delay: 0.85,
     range: 18,
@@ -292,7 +293,7 @@ export const weapons: Record<WeaponId, Weapon> = {
   smg: {
     name: 'Compact SMG',
     melee: false,
-    pack: { cells: 28, seconds: 1.9 },
+    pack: { cells: 28, seconds: 1.9, spare: 112, box: 84, price: 12 },
     damage: 6,
     delay: 0.085,
     range: 34,
@@ -306,7 +307,7 @@ export const weapons: Record<WeaponId, Weapon> = {
   rifle: {
     name: 'Marksman rifle',
     melee: false,
-    pack: { cells: 8, seconds: 2.2 },
+    pack: { cells: 8, seconds: 2.2, spare: 24, box: 12, price: 14 },
     damage: 42,
     delay: 0.62,
     range: 120,
@@ -318,6 +319,10 @@ export const weapons: Record<WeaponId, Weapon> = {
     note: 'Scope on right click. One shot, one problem',
   },
 }
+// Nobody carries more spare rounds than twice what a new gun comes with.
+export const spareMax = (id: WeaponId) => (weapons[id].pack?.spare ?? 0) * 2
+// Free rounds on every departure: a full magazine and one more.
+export const ration = (id: WeaponId) => (weapons[id].pack?.cells ?? 0) * 2
 export const maxLevel = 4
 export const power = (level: number) => 1 + (level - 1) * 0.3
 export type Cost = { alloy: number; crystal: number }
@@ -877,6 +882,7 @@ export const rules = {
   chargeTime: 12,
   teleport: 60, // the ship teleporter moves one person, then recharges
   charge: 2.4, // seconds between pressing the button and leaving
+  friendly: 0.6, // share of weapon damage that reaches a crewmate
 }
 export const canReviveAtStation = ({ recovery }: { recovery?: string }) =>
   recovery === 'aboard' || recovery === 'field' || recovery === 'lost'
@@ -954,13 +960,14 @@ export const raids = {
 }
 export const posts = ['helm', 'Dorsal turret', 'Belly turret']
 
-// All frames fit the same pressure cabin, ramp and landing gear.
+// The first five share one pressure cabin. The last has its own round one, see layout.ts.
 export const frames = [
   { name: 'Kestrel', detail: 'Twin-engine freighter', dlc: false },
   { name: 'Merlin', detail: 'Swept-wing interceptor', dlc: false },
   { name: 'Atlas', detail: 'Armored ore hauler', dlc: false },
   { name: 'Nightjar', detail: 'Crescent-wing survey ship', dlc: true },
   { name: 'Leviathan', detail: 'Twin ring-drive carrier', dlc: true },
+  { name: 'Million Falcon', detail: 'Smuggler saucer with its own round cabin', dlc: false },
 ]
 export const liveries = [
   { name: 'Foundry', body: 0xd8cfbb, stripe: 0xd9622b, trim: 0x2c3e57 },

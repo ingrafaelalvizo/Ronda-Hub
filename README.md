@@ -1,6 +1,6 @@
 # Ronda
 
-Ronda is a local, English-language hub for 24 desktop browser games. Guests can form a party, vote to change games, save designs and return to the same profile. Two games are featured each day. Both slots change at local midnight. Every game gets both slots over a 24-day cycle.
+Ronda is a local, English-language hub for 25 desktop browser games. Guests can form a party, vote to change games, save designs and return to the same profile. Two games are featured each day. Both slots change at local midnight. Every game gets both slots over a 24-day cycle.
 
 Choose **Gambling** for [Poker, Roulette, Plinko and Blackjack](docs/play-guide.md#gambling). Each table seats up to six players and stays open until everyone leaves or switches games. Start with $1,000 in play money. Chips have no cash value.
 
@@ -47,11 +47,11 @@ Browser hosting supports the ten games below in multiplayer modes. The website h
 
 ### Solo on this device
 
-Choose **Play → Connection → This device · solo** for a local simulation in GalaxyKeepers, Code Blue Hospital, Car Mechanic, Flight Crew, OceanSurvival, Fifth Line, Rain District, Reef Rescue, Skybreak and Tide Club when the mode supports one player. Once loaded, the game can continue through a network outage. Closing or reloading the page ends the match. Local saves are separate from online progress. Choose **Online room** to use server saves, allow invites or reconnect to an active room.
+Choose **Play → Connection → This device · solo** for a local simulation in Beyonders, GalaxyKeepers, Code Blue Hospital, Car Mechanic, Flight Crew, OceanSurvival, Fifth Line, Rain District, Reef Rescue, Skybreak and Tide Club when the mode supports one player. Once loaded, the game can continue through a network outage. Closing or reloading the page ends the match. Local saves are separate from online progress. Choose **Online room** to use server saves, allow invites or reconnect to an active room.
 
 Once everyone appears in **Your party**, click **Play**. For a particular mode choose **Create room** first. In a room invite, check **Include party invite** to let guests join the group. Codes expire after 30 minutes and can be renewed. The party can propose a **Switch game** vote. More than half the group must agree. **Leave → Leave for home** exits the match.
 
-Start in **Roleplay** to hand-fly a jet in Flight Crew, run a shift in Code Blue Hospital or work on an engine swap in Car Mechanic. **Openworld** includes the oceans of OceanSurvival and the star system in GalaxyKeepers. **Horror** includes the shark hunt in Reef Rescue and the dark facilities in GalaxyKeepers. Try **War** for jet combat or team firefights, **Art** for music, drawing and dubbing, and **Engineering** for the garage, circuit bench and portal lab. You can also browse **Sports** and **Strategy**.
+Start in **Roleplay** to hand-fly a jet in Flight Crew, run a shift in Code Blue Hospital or work on an engine swap in Car Mechanic. **Openworld** includes the galactic war of Beyonders, the oceans of OceanSurvival and the star system in GalaxyKeepers. **Horror** includes the shark hunt in Reef Rescue and the dark facilities in GalaxyKeepers. Try **War** for jet combat or team firefights, **Art** for music, drawing and dubbing, and **Engineering** for the garage, circuit bench and portal lab. You can also browse **Sports** and **Strategy**.
 
 ### Two computers on a trusted private network
 
@@ -96,6 +96,6 @@ Playwright uses desktop Chrome on Windows when available. Otherwise install Chro
 
 ## Reference
 
-[Current play guide](docs/play-guide.md) · [Flight Crew](docs/flight-crew.md) · [Reef Rescue](docs/reef-rescue.md) · [Rain District and Skybreak](docs/art/combat.md) · [GalaxyKeepers](docs/art/galaxykeepers.md) · [OceanSurvival](docs/art/ocean.md) · [Car Mechanic](docs/art/mechanic.md) · [Code Blue Hospital](docs/art/hospital.md) · [Engineering simulations](docs/play-guide.md#engineering)
+[Current play guide](docs/play-guide.md) · [Flight Crew](docs/flight-crew.md) · [Reef Rescue](docs/reef-rescue.md) · [Rain District and Skybreak](docs/art/combat.md) · [Beyonders](docs/art/beyonders.md) · [GalaxyKeepers](docs/art/galaxykeepers.md) · [OceanSurvival](docs/art/ocean.md) · [Car Mechanic](docs/art/mechanic.md) · [Code Blue Hospital](docs/art/hospital.md) · [Engineering simulations](docs/play-guide.md#engineering)
 
 The earlier Spanish documents on [architecture](docs/architecture.md), [audio](docs/studio.md), [assets](docs/assets.md), [backend](docs/backend.md) and [verification](docs/verification.md) preserve details of earlier builds. The current game list, controls and limitations are in the English guides above.

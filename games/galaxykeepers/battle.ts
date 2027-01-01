@@ -6,7 +6,8 @@ import { Clay, clayMaterial, free, solid, type Finish } from './clay'
 import { foeKinds, foes, guns, type FoeKind } from './data'
 import type { V } from './ground'
 import { joint, shape } from './models'
-import { foeStates, mounts, pitchOf } from './raid'
+import { foeStates, pitchOf } from './raid'
+import { layoutOf } from './layout'
 import type { View } from './sim'
 import { loft, sweep } from './sculpt'
 
@@ -359,9 +360,8 @@ export class Battle {
     ship.add(this.bubble)
     // Two gun turrets on the hull.
     for (const i of [1, 2]) {
-      const m = mounts[i],
-        up = i === 1 ? 1 : -1,
-        base = joint(ship, m.x, m.y, m.z),
+      const up = i === 1 ? 1 : -1,
+        base = joint(ship, 0, 0, 0),
         yoke = joint(base, 0, 0, 0)
       yoke.rotation.order = 'YXZ'
       solid(
@@ -415,6 +415,11 @@ export class Battle {
       )
       this.guns.push({ base, yoke, kick: 0 })
     }
+    this.dock(layoutOf(0).mounts)
+  }
+  // Move the turrets to the mounts of another hull.
+  dock(mounts: V[]) {
+    this.guns.forEach((g, i) => g.base.position.copy(mounts[i + 1]))
   }
   sync(v: View['raid'], now: number) {
     this.raid = v

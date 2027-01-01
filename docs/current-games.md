@@ -2,10 +2,11 @@
 
 **30 December 2026** · [Earlier printable edition](../output/pdf/ronda-game-handoff.pdf) · [Developer reference](#developer-reference)
 
-This guide covers ten games in the current Ronda build. Use the game sections to host a session and the developer reference to find rules, interfaces and tests. The two-player checks are suggested playthroughs.
+This guide covers eleven games in the current Ronda build. Use the game sections to host a session and the developer reference to find rules, interfaces and tests. The two-player checks are suggested playthroughs.
 
 | Game | Players | Time | What the group does |
 | --- | --- | --- | --- |
+| [Beyonders](art/beyonders.md) | 1-8 | 20 min or open | Pick a side in a galactic war, fly customizable ships, board others and take on missions across six worlds. |
 | [GalaxyKeepers](art/galaxykeepers.md) | 1-8 | 15–60 min | Fly to hostile worlds as a crew, grab loot and pay the Guild's quota. |
 | [OceanSurvival](art/ocean.md) | 1-12 | 10–40 min or endless | Grow from hatchling to Prime as a sea animal or dive and photograph wildlife as a human investigator. |
 | [Car Mechanic](art/mechanic.md) | 1-6 | 8–40 min | Repair cars by hand with a different job for each player. |

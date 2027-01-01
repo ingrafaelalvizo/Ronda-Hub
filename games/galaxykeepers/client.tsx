@@ -47,7 +47,7 @@ import { BenchPanel, CommsPanel, MapPanel, SettingsPanel, ShipPanel, StorePanel,
 import { Game } from './scene'
 import type { View } from './sim'
 import { gapTo, reach } from './space'
-import { Lock, mounted } from './walk'
+import { dry, Lock, mounted } from './walk'
 import { closed, costumeOf, costumes, dyeOf, dyes, gearOf, headgear, lookOf, validLook } from './wardrobe'
 import './style.css'
 
@@ -403,13 +403,13 @@ function objective(v: View, me: View['crew'][number], cargo: number, carried: nu
   const at = place(v.at),
     captain = v.captain === me.id
   if (me.lock === Lock.down) {
-    if (v.phase === 'launch' && !inShip(me))
+    if (v.phase === 'launch' && !inShip(me, v.ship.frame))
       return ['Crawl aboard!', 'Ramp closes in ' + Math.ceil(v.left) + 's']
     return v.crew.some((c) => c.lock < Lock.down)
       ? ['Call for help', `A crewmate must hold E for ${rules.revive}s before the timer ends`]
       : [
           'Emergency tow to Halo Bazaar',
-          inShip(me) ? 'Stay aboard for free revival' : 'Crawl aboard for free revival',
+          inShip(me, v.ship.frame) ? 'Stay aboard for free revival' : 'Crawl aboard for free revival',
         ]
   }
   if (me.dragging)
@@ -419,7 +419,8 @@ function objective(v: View, me: View['crew'][number], cargo: number, carried: nu
     ]
   if (v.crew.some(canReviveAtStation) && v.phase === 'ground' && v.at === 'halo')
     return ['Revive your crew', 'Press E at Supplies on the station']
-  if (!me.battery && !inShip(me)) return ['Flashlight depleted', 'Return to the ship to recharge']
+  if (!me.battery && !inShip(me, v.ship.frame))
+    return ['Flashlight depleted', 'Return to the ship to recharge']
   if (v.phase === 'landing') return ['Landing on ' + at?.name, at?.note ?? '']
   if (v.phase === 'launch') return ['Get aboard!', 'The ramp closes in ' + Math.ceil(v.left) + ' s']
   if (v.phase === 'space' && v.raid) {
@@ -490,7 +491,7 @@ function Play({
     h = heroes[me.hero],
     b = g.body
   const aboard = (v.items as [number, string, number, number, number, number][])
-    .filter((q) => inShip({ x: q[2], y: q[3], z: q[4] }))
+    .filter((q) => inShip({ x: q[2], y: q[3], z: q[4] }, v.ship.frame))
     .reduce((a, q) => a + q[5], 0)
   const carried = me.bag.reduce((a, q) => a + q.value, 0)
   const at = place(v.at),
@@ -503,21 +504,24 @@ function Play({
     danger && g.facingChasm()
       ? ['Chasm · No revival', 'Run straight across and press Space at the striped edge']
       : objective(v, me, aboard, carried)
-  const arriving = !g.ui.panel && (v.phase === 'landing' || (danger && v.day < 5 && inShip(me)))
+  const arriving = !g.ui.panel && (v.phase === 'landing' || (danger && v.day < 5 && inShip(me, v.ship.frame)))
   const helper = me.lock === Lock.down && v.crew.find((c) => c.helps === me.id)
   const pack = weapons[me.weapon].pack,
     charging = b?.recharge ?? 0,
     near = place(g.ui.near)
   const feed = useMemo(() => v.notes.map((n) => ({ id: n.n, text: n.text, tone: n.tone })), [v.notes])
   if (v.over) return <Over v={v} me={p.me.id} />
+  const out = !!b && dry(b),
+    low = !!pack && !!b && !out && b.cells <= Math.ceil(pack.cells * 0.25)
   const holster: [string, string][] =
     me.weapon === 'none'
       ? []
       : [
-          [
-            'R',
-            me.holstered ? 'Draw weapon' : pack && b && b.cells < pack.cells ? 'Holster & charge' : 'Holster',
-          ],
+          ...((pack && b && !me.holstered && b.cells < pack.cells && b.reserve ? [['R', 'Reload']] : []) as [
+            string,
+            string,
+          ][]),
+          ['Q', me.holstered ? 'Draw weapon' : 'Holster'],
         ]
   const keys: [string, string][] = pilot
     ? [
@@ -691,10 +695,11 @@ function Play({
               {me.weapon !== 'none' && <small>Lv {me.level}</small>}
               {pack && b && (
                 <strong
-                  className={'gk-cells' + (charging ? ' charging' : '')}
-                  title="Holster to top up early"
+                  className={'gk-cells' + (charging ? ' charging' : out ? ' is-out' : low ? ' is-low' : '')}
+                  title="Magazine and spare rounds"
                 >
-                  {charging ? 'Charging ' + charging.toFixed(1) + 's' : b.cells + ' / ' + pack.cells}
+                  {out ? 'No ammo' : charging ? 'Reloading ' + charging.toFixed(1) + 's' : b.cells}
+                  {!out && <small>{b.reserve}</small>}
                   <i>
                     <u
                       style={{
@@ -721,7 +726,7 @@ function Play({
                   ? me.light
                     ? 'On'
                     : 'Off'
-                  : inShip(me) && me.battery < 100
+                  : inShip(me, v.ship.frame) && me.battery < 100
                     ? 'Charging'
                     : !me.battery
                       ? 'Return to ship'
@@ -755,6 +760,15 @@ function Play({
         </div>
       )}
       {me.lock === Lock.free && v.me?.resisted && <div className="gk-big is-bad">Weapon too weak · Run!</div>}
+      {me.lock < Lock.down && v.me?.crossfire && (
+        <div className={'gk-cross' + (v.me.crossfire.mine ? '' : ' is-hit')} role="status">
+          {v.me.crossfire.mine
+            ? `You hit ${v.me.crossfire.name} · Check your fire`
+            : v.me.crossfire.name
+              ? `${v.me.crossfire.name} hit you`
+              : 'Caught in your own blast'}
+        </div>
+      )}
       {me.lock === Lock.held && !me.giantGrab && (
         <div className="gk-big is-bad">A Snare has you! Attack to struggle, crew can shoot it</div>
       )}
@@ -809,7 +823,7 @@ function Play({
               id="galaxykeepers"
               steps={[
                 {
-                  text: 'Start unarmed. Press E at the weapon bench to buy gear for yourself or a bot.',
+                  text: 'Start unarmed. Press E at the weapon bench to buy guns and ammo for yourself or a bot.',
                   keys: 'WASD E',
                   done: !!b && Math.hypot(b.x, b.z - 2) > 3,
                 },

@@ -1,7 +1,7 @@
 // Creature behaviour. Every kind asks for a different answer from the crew.
 import { rng } from '../common/net'
 import { mobIds, mobs, type MobId } from './data'
-import { inShip, isInside, roomAt, roomPoint, type V } from './ground'
+import { isInside, roomAt, roomPoint, type V } from './ground'
 import { eyeOf, heightOf, Lock, look, slide } from './walk'
 import { moth, shade, skinner, type Kit } from './haunt'
 import type { Mate, Sim } from './sim'
@@ -167,7 +167,7 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
     q.body.lock !== Lock.dead &&
     q.body.lock !== Lock.down &&
     isInside(q.body.x) === isInside(m.x) &&
-    !inShip(q.body)
+    !s.aboard(q.body)
   let target = s.mate(m.target)
   if (target && !prey(target)) target = undefined
   if (m.kind === 'moth') return moth(s, m, dt)
@@ -317,7 +317,7 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
     m.x = p.x
     m.z = p.z
     // Creatures never board the ship.
-    if (inShip(m)) {
+    if (s.aboard(m)) {
       m.x = x
       m.z = z
     }

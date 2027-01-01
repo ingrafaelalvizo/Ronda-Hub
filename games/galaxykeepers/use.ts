@@ -96,17 +96,18 @@ export function choose(s: Scene, id: string, b: Body): Option | undefined {
   }
   const ground = s.phase === 'ground'
   for (const q of s.level.spots) {
-    const ship = inShip(q)
+    const ship = inShip(q, s.level.frame)
     if (!ship && !ground) continue
     if (q.id === 'lever' || q.id === 'release') {
-      if (!ground || (q.id === 'lever') !== inShip(b)) continue
+      if (!ground || (q.id === 'lever') !== inShip(b, s.level.frame)) continue
       const open = s.level.ground.rampOpen
       if (open && q.id === 'release') continue
       offer({ ...q, label: open ? 'Close the ship door' : 'Open the ship door', hold: 0 })
       continue
     }
     if (q.id === 'helm') {
-      if (ground && inShip(b)) offer({ ...q, id: 'depart', label: 'Leave ' + s.level.place?.name, hold: 0 })
+      if (ground && inShip(b, s.level.frame))
+        offer({ ...q, id: 'depart', label: 'Leave ' + s.level.place?.name, hold: 0 })
       if (s.phase !== 'space') continue
       const no = s.helmFree(id)
       offer({ ...q, label: no || q.label, id: no ? 'nothing' : 'helm', hold: 0 }, 2.6)

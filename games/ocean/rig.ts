@@ -33,6 +33,9 @@ export type Rig = {
   // A joint that rides on the bending body, so jaws and fins stay attached while it swims.
   hold: (p: Vec) => Root
   wave?: Wave
+  // Bones for one seamless body. `rest` is the place of the joint in the modelled pose.
+  bone: (parent: Root, rest: Vec) => T.Bone
+  skinned: (g: T.BufferGeometry, m: T.Material) => T.SkinnedMesh
 }
 export type Maker = (r: Rig) => (p: Pose) => void
 
@@ -51,7 +54,9 @@ export function swim(r: Rig, p: Pose, rate: number, idle = 0.3, glide = 0.45) {
     effort = p.land || p.rest ? 0.12 : clamp(p.speed, 0, 5),
     push = p.dash ? 1.35 : p.run ? 1.15 : clamp(idle + effort * 0.42, idle, 1),
     coast = p.run || p.dash ? 1 : 1 - glide * (0.5 + 0.5 * Math.sin(bend.x * 0.19)) ** 2
-  bend.x += p.dt * (rate * (0.3 + effort * 0.5) * (0.6 + 0.4 * coast) + (p.dash ? rate * 1.1 : p.run ? rate * 0.5 : 0))
+  bend.x +=
+    p.dt *
+    (rate * (0.3 + effort * 0.5) * (0.6 + 0.4 * coast) + (p.dash ? rate * 1.1 : p.run ? rate * 0.5 : 0))
   bend.y += ((p.rest ? idle * 0.35 : push * coast) - bend.y) * Math.min(1, p.dt * 5)
   bend.z += (-p.turn * (p.land ? 0.12 : 0.34) - bend.z) * Math.min(1, p.dt * 5)
   bend.w = p.flash
@@ -66,7 +71,15 @@ export function mouthed(
   coat: Coat,
   m: Mouth,
   look: Look,
-  o: { on?: Root; rows?: number; sides?: number; extra?: (f: Forge) => void; chin?: (f: Forge) => void; open: number; rest?: number },
+  o: {
+    on?: Root
+    rows?: number
+    sides?: number
+    extra?: (f: Forge) => void
+    chin?: (f: Forge) => void
+    open: number
+    rest?: number
+  },
 ) {
   const f = new Forge().shape(form.build(coat, o.rows, o.sides, m))
   o.extra?.(f)
@@ -101,7 +114,8 @@ export function flippers(r: Rig, at: Vec, g: T.BufferGeometry, droop = 0.4, scul
     sweep += ((p.dash ? 0.75 : p.run ? 0.38 : 0.06) - sweep) * Math.min(1, p.dt * 6)
     const slow = 1 - Math.min(1, p.speed * 0.7)
     for (const { j, s } of list) {
-      j.rotation.z = -s * droop - lean * 0.38 + s * Math.sin(p.t * (1.4 + slow * 1.5)) * scull * (1 + slow * 2)
+      j.rotation.z =
+        -s * droop - lean * 0.38 + s * Math.sin(p.t * (1.4 + slow * 1.5)) * scull * (1 + slow * 2)
       j.rotation.y = -s * (sweep + Math.sin(p.t * 1.9 + s) * 0.05 * slow)
       j.rotation.x = -p.climb * 0.45 + s * lean * 0.2
     }

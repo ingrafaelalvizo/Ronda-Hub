@@ -1,6 +1,7 @@
 // Only include browser-safe simulations without shared projects, voice or hidden human opponents.
 export const soloGames = [
   'galaxykeepers',
+  'beyonders',
   'hospital',
   'mechanic',
   'vuelo',

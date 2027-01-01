@@ -11,11 +11,13 @@ import {
   rules,
   weapons,
   maxHp,
+  spareMax,
+  type WeaponId,
 } from './data'
-import { chasmHalf, deck, frontOf, inShip, isInside, type V } from './ground'
+import { chasmHalf, deck, frontOf, isInside, type V } from './ground'
 import { forward, type Ship } from './space'
-import { inward, mounts } from './raid'
-import { bit, eyeOf, Lock, type Input } from './walk'
+import { inward } from './raid'
+import { bit, dry, eyeOf, look, Lock, type Input } from './walk'
 import type { Mate, Sim } from './sim'
 
 export type Gesture = 'wave' | 'salute' | 'talk' | 'listen' | 'dance' | 'work' | 'stretch' | 'watch'
@@ -33,21 +35,11 @@ export type Brain = {
   x?: number
   z?: number
   dig?: number // cache it is walking to
+  gun?: WeaponId // empty gun it put away
   errand?: V // somewhere to be instead of next to the player
   leap?: number // committed x direction until clear of a shaft
 }
 const flat = (a: V, b: V) => Math.hypot(a.x - b.x, a.z - b.z)
-const bay = [
-  [-1.2, 0.4],
-  [1.4, 1.2],
-  [-1.3, 2.7],
-  [0.4, 2.3],
-  [-0.2, 4.8],
-  [1, -5.4],
-  [-1.4, -5.2],
-  [1.5, -2.6],
-]
-
 const banter = [
   ['Anyone seen my lucky wrench?', 'Check the freezer. Again.'],
   ['Think the Guild takes IOUs?', 'Only if they can sell them.'],
@@ -58,16 +50,6 @@ const banter = [
   ['I saw a light out there.', 'Shooting star. Make a wish.'],
   ['Got a plan for the next run?', 'Stick together. No heroics.'],
 ]
-// Standing positions and points of interest on the deck, in x/z pairs.
-const stations: [number, number, number, number, Gesture][] = [
-  [-2.05, 1.2, -2.9, 1.2, 'work'],
-  [1.8, -5.6, 2.9, -8, 'watch'],
-  [1.85, -1.2, 2.9, -1.2, 'work'],
-  [-1.8, -5.3, 0, -7.3, 'stretch'],
-  [1.6, 3.6, 2.9, 3.8, 'work'],
-  [-1.55, 3.3, 0, 5.5, 'stretch'],
-]
-
 function downtime(
   s: Sim,
   c: Mate,
@@ -77,18 +59,18 @@ function downtime(
 ) {
   const b = c.body,
     m = c.brain!
-  const crew = s.crew.filter((q) => q.bot && !q.body.lock && inShip(q.body))
+  const crew = s.crew.filter((q) => q.bot && !q.body.lock && s.aboard(q.body))
   const round = Math.floor(s.time / 15),
     elapsed = s.time % 15
   const slot = (crew.indexOf(c) + round) % crew.length
   const pair = crew.length >= 2 && slot < 2 && round % 3 !== 2 && !s.music
   const dance = s.music && (slot < 2 || (slot + round) % 3 === 0)
-  const [x, z, tx, tz, gesture] = stations[(slot + round) % stations.length]
-  const side = slot % 2 ? 1 : -1
+  const [x, z, tx, tz, gesture] = s.plan.duties[(slot + round) % s.plan.duties.length]
+  const beat = s.plan.dance[slot % 4]
   const spot = dance
-    ? { x: side * 1.25, y: deck, z: slot < 2 ? -1.65 : 2.3 }
+    ? { x: beat.at[0], y: deck, z: beat.at[1] }
     : pair
-      ? { x: side * 0.93, y: deck, z: round % 2 ? 2.2 : -1.6 }
+      ? { x: s.plan.pairs[round % 2][slot][0], y: deck, z: s.plan.pairs[round % 2][slot][1] }
       : { x, y: deck, z }
   // Walk between jobs. Do not bunny-hop between the seats.
   if (!go(spot, 0.33)) {
@@ -97,7 +79,7 @@ function downtime(
     return out
   }
   if (dance) {
-    face({ x: 0, y: b.y + eyeOf(b), z: slot < 2 ? 0 : 1 }, 2)
+    face({ x: beat.face[0], y: b.y + eyeOf(b), z: beat.face[1] }, 2)
     m.gesture = 'dance'
   } else if (pair) {
     const other = crew[(crew.indexOf(c) + (slot ? -1 : 1) + crew.length) % crew.length].body
@@ -120,7 +102,7 @@ function gun(s: Sim, c: Mate, dt: number, out: Input): Input {
     r = p.raid,
     ship: Ship = s.ship
   if (!r || r.warn) return out
-  const m = mounts[b.post],
+  const m = s.plan.mounts[b.post],
     f = forward(ship)
   let best: { d: V; far: number; score: number } | undefined
   for (const q of r.foes) {
@@ -159,6 +141,17 @@ function gun(s: Sim, c: Mate, dt: number, out: Input): Input {
   )
     out.bits |= bit.fire
   return out
+}
+// A gun to reload at the bench: one it put away, or the empty one in hand.
+function errandAtBench(s: Sim, c: Mate) {
+  const b = c.body,
+    id = c.brain!.gun ?? b.weapon,
+    pack = weapons[id].pack
+  if (!pack || !c.levels[id]) return
+  const left = s.rounds(c, id)
+  // The crew shares one purse, so an AI only spends what is left over.
+  const buy = left < pack.cells * 1.5 && left < spareMax(id) && s.credits >= pack.price + 30
+  return buy || (left > 0 && b.weapon !== id) ? { id, buy } : undefined
 }
 export function drive(s: Sim, c: Mate, dt: number): Input {
   const out = plan(s, c, dt),
@@ -216,7 +209,7 @@ function plan(s: Sim, c: Mate, dt: number): Input {
       m.key = key
       m.way = s.nav.toward(b, p, s.time) as V | undefined
     }
-    const to = d < 1.6 ? p : m.way
+    const to = d < 1.6 && s.nav.clear(b, p) ? p : m.way
     if (!to) {
       m.lost = (m.lost ?? 0) + dt
       return false
@@ -253,24 +246,28 @@ function plan(s: Sim, c: Mate, dt: number): Input {
           ? spot('relay')
           : undefined
     if (at) {
-      if (
-        go(
-          { x: at.id === 'relay' ? 2.1 : Math.sign(at.x) * 2, y: deck, z: at.id === 'relay' ? 6.2 : at.z },
-          0.75,
-        )
-      ) {
+      const [x, z] = at.id === 'relay' ? s.plan.relay : s.plan.gunners[+at.id[3] - 1]
+      if (go({ x, y: deck, z }, s.plan.reach)) {
         face(at)
         if (at.hold) out.bits |= bit.use
         else tap()
       } else if (m.stuck > 2.5) {
         // Too much furniture. Climb over it.
         m.stuck = 0
-        Object.assign(b, { x: Math.sign(at.x) * 1.7, z: Math.min(5.8, at.z), y: deck })
+        Object.assign(b, { x, z, y: deck })
       }
       out.bits &= ~bit.jump
       return out
     }
   }
+  if (dry(b)) {
+    // Out of rounds: draw a blade, or stay out of trouble until the ship has more.
+    m.gun = b.weapon
+    const blade = (['sword', 'knife'] as const).find((id) => c.levels[id])
+    if (blade) s.swap(c, blade)
+  }
+  const empty = dry(b),
+    bare = b.weapon === 'none' || empty
   const leader = s.humans
       .filter((h) => h.body.lock !== Lock.dead)
       .sort((p, q) => flat(p.body, b) - flat(q.body, b))[0],
@@ -295,13 +292,7 @@ function plan(s: Sim, c: Mate, dt: number): Input {
     if (q.kind === 'lurker' && q.state !== 'grab' && flat(q, b) > 9) return false
     // Don't target a spectral figure with a weapon or draw a bot into its gaze.
     if (q.kind === 'shade') return false
-    if (
-      b.weapon !== 'none' &&
-      q.kind === 'listener' &&
-      q.state !== 'chase' &&
-      q.state !== 'wind' &&
-      q.hp === q.max
-    )
+    if (!bare && q.kind === 'listener' && q.state !== 'chase' && q.state !== 'wind' && q.hp === q.max)
       return false
     return flat(q, b) < 16
   })
@@ -329,16 +320,29 @@ function plan(s: Sim, c: Mate, dt: number): Input {
     }
     return out
   }
+  // Restock whenever there is a quiet moment near the bench.
+  const errand = s.aboard(b) && !seen && !s.raid && s.phase !== 'landing' && errandAtBench(s, c)
+  if (errand) {
+    const bench = s.level.spots.find((q) => q.id === 'bench')!
+    if (go({ x: s.plan.bench[0], y: deck, z: s.plan.bench[1] }, 0.7)) {
+      face(bench)
+      if (errand.buy) s.buyAmmo(c, errand.id)
+      s.swap(c, errand.id)
+      m.gun = undefined
+    }
+    out.bits &= ~bit.jump
+    return out
+  }
   // A pilot who crawled aboard before launch can still be revived during travel.
   if (s.phase !== 'ground' && s.phase !== 'launch') {
-    if (s.phase === 'space' && !s.raid && inShip(b)) return downtime(s, c, out, go, face)
-    const [x, z] = bay[m.seed % bay.length]
+    if (s.phase === 'space' && !s.raid && s.aboard(b)) return downtime(s, c, out, go, face)
+    const [x, z] = s.plan.bay[m.seed % s.plan.bay.length]
     if (go({ x, y: b.y, z }, 0.5)) face({ x: 0, y: b.y + 1.5, z: -8 }, 3)
     out.bits &= ~(bit.jump | bit.run)
     return out
   }
   // Out from under a giant's foot.
-  if (!here && !inShip(b)) {
+  if (!here && !s.aboard(b)) {
     const foot = s.giants
       .filter((q) => q.u > 0)
       .map((q) => q.feet[q.leg])
@@ -352,7 +356,7 @@ function plan(s: Sim, c: Mate, dt: number): Input {
     }
   }
   const w = weapons[b.weapon]
-  if (b.weapon === 'none' || (improvised(b.weapon) && seen && (seen.q.elite || resistsClubs(seen.q.kind)))) {
+  if (bare || (improvised(b.weapon) && seen && (seen.q.elite || resistsClubs(seen.q.kind)))) {
     // Unarmed crewmates keep working unless a creature threatens their route.
     // One pursuer shouldn't pin every bot in a room.
     const q = seen?.q
@@ -404,7 +408,12 @@ function plan(s: Sim, c: Mate, dt: number): Input {
   } else if (seen && !(leave && seen.d > 5)) {
     const { q, p, d } = seen,
       size = mobs[q.kind].radius * (q.elite ? 1.35 : 1),
-      off = face(p, 8)
+      off = face(p, 8),
+      // Nobody fires through a friend, even with friendly fire switched off.
+      aim = look(out.yaw, out.pitch),
+      blocked = w.melee
+        ? s.crew.some((o) => s.crewInArc(c, o))
+        : !!s.crewInLine(c, eye, aim, d + 1, 0.3 + w.arc * Math.min(d, 9)).q
     const s0 = Math.floor(s.time * 0.7 + m.seed * 3) % 2 ? 1 : -1
     if (b.recharge > 0) {
       out.mx = s0 * 0.6
@@ -413,14 +422,16 @@ function plan(s: Sim, c: Mate, dt: number): Input {
       if (d > w.range * 0.75 + size) out.mz = 1
       else out.mx = s0 * 0.5
       if (d > 5) out.bits |= bit.run
-      if (d < w.range + size && off < 0.5) out.bits |= bit.fire
+      if (d < w.range + size && off < 0.5 && !blocked) out.bits |= bit.fire
       // Step out of a heavy blow.
       if (q.state === 'wind' && mobs[q.kind].damage > 40 && b.hero !== 'daxer') out.mz = -1
     } else {
       if (d < 5) out.mz = -1
       else if (d > Math.min(13, w.range * 0.6)) out.mz = 0.8
       out.mx = s0 * 0.8
-      if (off < 0.09) out.bits |= bit.fire
+      // Step sideways until the line of fire is clear.
+      if (blocked) out.mx = s0
+      else if (off < 0.09) out.bits |= bit.fire
     }
     // Watching a Blinker is the best defence.
     if (q.state === 'freeze' && d < 5) out.mz = -0.6
@@ -446,22 +457,22 @@ function plan(s: Sim, c: Mate, dt: number): Input {
   if (leave) {
     if (here) gateTo()
     else if (
-      go({ x: bay[m.seed % 5][0], y: 1.2, z: bay[m.seed % 5][1] }, 0.7, true) &&
+      go({ x: s.plan.bay[m.seed % 5][0], y: 1.2, z: s.plan.bay[m.seed % 5][1] }, 0.7, true) &&
       c.bag.some((q) => q.value)
     )
       s.stow(
         c,
         c.bag.find((q) => q.value)!,
       )
-    if (!inShip(b)) catchUp(here ? s.level.gates[0].in : { x: 0, y: 0, z: 13 })
+    if (!s.aboard(b)) catchUp(here ? s.level.gates[0].in : { x: 0, y: 0, z: 13 })
     return out
   }
   if (!leader) return out
   const at = m.errand ? { ...b, ...m.errand } : leader.body,
-    boat = inShip(at)
-  if (inShip(b) && c.bag.some((q) => q.value > 0)) {
+    boat = s.aboard(at)
+  if (s.aboard(b) && c.bag.some((q) => q.value > 0)) {
     // Unload one piece at a time.
-    if (go({ x: 1.4, y: 1.2, z: 2.6 }, 1.1)) {
+    if (go({ x: s.plan.unload[0], y: deck, z: s.plan.unload[1] }, 1.1)) {
       m.tap = (m.tap ?? 0) + dt
       if (m.tap > 0.35) {
         m.tap = 0
@@ -471,6 +482,11 @@ function plan(s: Sim, c: Mate, dt: number): Input {
         )
       }
     }
+    return out
+  }
+  // An empty gun is worth a short walk back to the ship.
+  if (!here && !boat && !s.aboard(b) && !safe && flat(b, { x: 0, y: 0, z: 12 }) < 40 && errandAtBench(s, c)) {
+    go({ x: s.plan.entry[0], y: deck, z: s.plan.entry[1] }, 1, true)
     return out
   }
   if (isInside(at.x) !== here) {
@@ -487,12 +503,12 @@ function plan(s: Sim, c: Mate, dt: number): Input {
           !items[q.kind].big &&
           q.kind !== 'tag' &&
           (!improvised(q.kind) ||
-            (b.weapon === 'none' &&
+            (bare &&
               !s.humans.some(
                 (t) => t.body.weapon === 'none' && flat(t.body, q) < Math.max(2.8, flat(b, q) + 0.5),
               ))) &&
           isInside(q.x) === here &&
-          !inShip(q) &&
+          !s.aboard(q) &&
           Math.abs(q.y - b.y) < 1.5 &&
           flat(q, b) < 7 &&
           flat(q, at) < 12,
@@ -543,8 +559,8 @@ function plan(s: Sim, c: Mate, dt: number): Input {
     }
   } else m.dig = undefined
   if (boat) {
-    if (inShip(b)) return downtime(s, c, out, go, face)
-    const [x, z] = bay[m.seed % bay.length]
+    if (s.aboard(b)) return downtime(s, c, out, go, face)
+    const [x, z] = s.plan.bay[m.seed % s.plan.bay.length]
     if (go({ x, y: 1.2, z }, 0.7)) face({ x: at.x, y: at.y + 1.4, z: at.z }, 3)
   } else {
     // Loose formation around the player.

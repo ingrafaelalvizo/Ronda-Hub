@@ -1,6 +1,7 @@
 import studio16 from '../../games/studio16/server'
 import quinta from '../../games/fifth-line/server'
 import galaxykeepers from '../../games/galaxykeepers/server'
+import beyonders from '../../games/beyonders/server'
 import tinta from '../../games/tinta/server'
 import vuelo from '../../games/vuelo/server'
 import costa from '../../games/costa/server'
@@ -29,6 +30,7 @@ export const modules = new Map<string, (context: GameContext) => GameServer>([
   ['studio16', studio16],
   ['fifth-line', quinta],
   ['galaxykeepers', galaxykeepers],
+  ['beyonders', beyonders],
   ['tinta', tinta],
   ['vuelo', vuelo],
   ['costa', costa],

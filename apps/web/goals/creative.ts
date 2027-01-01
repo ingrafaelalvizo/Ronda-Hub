@@ -11,6 +11,7 @@ import type { View as Circuit } from '../../../games/pista/net'
 import type { View as Keepers } from '../../../games/galaxykeepers/sim'
 import { canReviveAtStation, place, rules } from '../../../games/galaxykeepers/data'
 import { inShip } from '../../../games/galaxykeepers/ground'
+import { layoutOf } from '../../../games/galaxykeepers/layout'
 import { Lock } from '../../../games/galaxykeepers/walk'
 
 function warning(seconds: number, label: string) {
@@ -775,7 +776,8 @@ const galaxykeepers: GoalReader = ({ state, id, options }) => {
     me = s?.crew.find((c) => c.id === id),
     at = s && place(s.at),
     dest = s && place(s.ship.dest)
-  const aboard = (s?.items ?? []).reduce((a, q) => a + (inShip({ x: q[2], y: q[3], z: q[4] } as never) ? Number(q[5]) : 0), 0)
+  const helm = layoutOf(me?.hull ?? 0).spots.find((v) => v.id === 'helm')!
+  const aboard = (s?.items ?? []).reduce((a, q) => a + (inShip({ x: q[2], y: q[3], z: q[4] } as never, me?.hull ?? 0) ? Number(q[5]) : 0), 0)
   const loot = me?.bag.reduce((a, q) => a + q.value, 0) ?? 0
   const next = () => {
     if (!s || !me) return 'Pick a role and fly to a world with loot'
@@ -805,7 +807,7 @@ const galaxykeepers: GoalReader = ({ state, id, options }) => {
     }
     if (s.phase === 'launch') return 'Get to the ship'
     if (s.phase === 'landing') return 'Landing on ' + at?.name
-    if (s.phase === 'ground' && inShip(me) && Math.hypot(me.x, me.z + 7) < 2.3)
+    if (s.phase === 'ground' && inShip(me) && Math.hypot(me.x - helm.x, me.z - helm.z) < 2.3)
       return 'Face the cockpit controls and press E to leave'
     if (at?.kind === 'market') return aboard + loot > 0 ? 'Sell loot to the Appraiser' : 'Visit the shipyard or leave at the cockpit'
     if (at?.kind === 'mine') return 'Mine alloy and crystal'
@@ -835,7 +837,7 @@ const galaxykeepers: GoalReader = ({ state, id, options }) => {
       ['C / Space', 'Crouch or jump'],
       ['Left mouse', 'Attack'],
       ['Right mouse', 'Look through the rifle scope'],
-      ['R', 'Holster to recharge or draw. Buy gear at the ship’s bench'],
+      ['R / Q', 'Reload, or holster to recharge. Buy ammo and gear at the ship’s bench'],
       ['Z', 'Scan nearby loot and its value on the ground'],
       ['J / U', 'Emotes or shipboard locker'],
       ['Space + direction', 'Boost while jumping as Quiller'],

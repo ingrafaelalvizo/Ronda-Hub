@@ -1,6 +1,7 @@
 import studio16 from '../../games/studio16/manifest'
 import quinta from '../../games/fifth-line/manifest'
 import galaxykeepers from '../../games/galaxykeepers/manifest'
+import beyonders from '../../games/beyonders/manifest'
 import tinta from '../../games/tinta/manifest'
 import vuelo from '../../games/vuelo/manifest'
 import costa from '../../games/costa/manifest'
@@ -47,6 +48,7 @@ export function catalog(items: Manifest[]) {
 export const games: Manifest[] = catalog([
   studio16,
   ocean,
+  beyonders,
   galaxykeepers,
   mechanic,
   hospital,

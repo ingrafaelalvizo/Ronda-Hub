@@ -1,12 +1,15 @@
 // Plants, corals, junk, ice, islands, boats, nets and everything edible.
 import * as T from 'three'
-import { rng } from '../common/net'
+import { clamp, rng } from '../common/net'
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { Root, World } from '../common/stage'
 import { foods, type Food } from './data'
 import { netSize } from './fleet'
 import { blend, fin, Forge, loft, sea, skin, tube, type Vec } from './forge'
 import { chunk } from './sea'
-import { built, deck, isleAt, leafy, plants } from './land'
+import { leafShade, leafSkin, species, sprout } from './growth'
+import { built, deck, isleAt } from './land'
+import { stoneSkin } from './soil'
 import {
   alive,
   beds,
@@ -39,6 +42,55 @@ const lump = (seed: number, detail: number, amp: number, flat = 1) => {
   }
   g.computeVertexNormals()
   return g
+}
+// Broken stone: a ball cut by flat planes, with worn edges.
+const boulder = (seed: number, detail: number, size: Vec, dark: number, light: number) => {
+  const r = rng(seed),
+    faces = Array.from({ length: 15 }, () => {
+      const y = r() * 2 - 1,
+        a = r() * 6.28,
+        q = Math.sqrt(1 - y * y)
+      return [Math.cos(a) * q, y, Math.sin(a) * q, 0.32 + r() * 0.17]
+    }),
+    g = mergeVertices(new T.IcosahedronGeometry(1, detail).deleteAttribute('normal').deleteAttribute('uv')),
+    p = g.getAttribute('position')
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i),
+      y = p.getY(i),
+      z = p.getZ(i)
+    let sum = 1.9 ** 14
+    for (const [a, b, c, d] of faces) sum += (Math.max(0, x * a + y * b + z * c) / d) ** 14
+    const k = sum ** (-1 / 14) * (1 + (noise(x * 4 + seed, z * 4 + y * 5) - 0.5) * 0.14)
+    p.setXYZ(i, x * k * size[0], y * k * size[1], z * k * size[2])
+  }
+  g.computeVertexNormals()
+  return new Forge()
+    .shape(g, [0, 0.08, 0], [1, 1, 1], [0, 0, 0], (q, u) =>
+      blend(dark, light, clamp(q * 0.45 + 0.5 + (noise(u * 6, q * 5 + seed) - 0.5) * 0.5, 0, 1)),
+    )
+    .build()
+}
+// Ice pushed up by the pack: leaning blue plates.
+const shard = (detail: number) => {
+  const f = new Forge(),
+    r = rng(19)
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4,
+      d = Math.sqrt(i) * 0.32,
+      h = 1.25 - i * 0.12
+    f.shape(
+      boulder(40 + i, detail, [0.3 + r() * 0.15, h, 0.55 + r() * 0.3], 0x6fb4d4, 0xf1faff),
+      [Math.cos(a) * d, h * 0.22, Math.sin(a) * d],
+      [1, 1, 1],
+      [(r() - 0.5) * 0.9, a, 0.35 + r() * 0.5],
+    )
+  }
+  return f.build()
+}
+const stones: Record<string, (lite?: boolean) => T.BufferGeometry> = {
+  rock: (lite) => boulder(3, lite ? 2 : 6, [1, 0.8, 1], 0x56565a, 0x9a958a),
+  slab: (lite) => boulder(8, lite ? 2 : 6, [1.45, 0.5, 0.95], 0x4c5560, 0x8b959c),
+  shard: (lite) => shard(lite ? 1 : 3),
 }
 function strands(
   n: number,
@@ -341,7 +393,6 @@ function whaleFall() {
   return f.build()
 }
 const models: Record<string, () => T.BufferGeometry> = {
-  ...plants,
   terrace,
   whaleFall,
   kelp: () => kelp(4),
@@ -503,18 +554,6 @@ const models: Record<string, () => T.BufferGeometry> = {
     }
     return f.build()
   },
-  rock: () =>
-    new Forge()
-      .shape(lump(3, 3, 0.75, 0.72), [0, 0.1, 0], [1, 1, 1], [0, 0, 0], (s) =>
-        blend(0x5a5b60, 0x8f8b80, s * 0.5 + 0.5),
-      )
-      .build(),
-  slab: () =>
-    new Forge()
-      .shape(lump(8, 3, 0.6, 0.45), [0, 0.05, 0], [1.4, 1, 0.9], [0, 0, 0], (s) =>
-        blend(0x4c5560, 0x7d8890, s * 0.5 + 0.5),
-      )
-      .build(),
   star: () => {
     const f = new Forge()
     for (let i = 0; i < 5; i++)
@@ -534,54 +573,6 @@ const models: Record<string, () => T.BufferGeometry> = {
       )
     return f.build()
   },
-  palm: () => {
-    const f = new Forge()
-    f.shape(
-      tube(
-        [
-          [0, -0.4, 0],
-          [0.3, 2, 0.1],
-          [0.9, 4.2, 0.1],
-          [1.7, 6.2, 0],
-        ],
-        0.26,
-        0.15,
-        (_, u) => (Math.floor(u * 22) % 2 ? 0x8d6b49 : 0xa9855c),
-        9,
-        22,
-      ),
-    )
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * 6.28 + 0.2
-      for (const s of [1, -1]) {
-        const g = new T.PlaneGeometry(0.62, 3.3, 1, 8),
-          p = g.getAttribute('position')
-        for (let k = 0; k < p.count; k++) {
-          const v = (p.getY(k) + 1.65) / 3.3,
-            w = p.getX(k) > 0 ? Math.sin(Math.PI * (0.12 + v * 0.86)) * 0.55 : 0
-          p.setXYZ(k, w * s, -w * 0.45 + 0.9 * v - 2.5 * v * v, v * 3.1)
-        }
-        g.computeVertexNormals()
-        f.shape(
-          g,
-          [1.7, 6.2, 0],
-          [1, 1, 1],
-          [0, a, 0],
-          blend(0x3f8a3c, 0x7cba4c, (i % 3) / 2),
-          (_, y) => Math.max(0, 6.8 - y) * 0.12,
-        )
-      }
-    }
-    for (let i = 0; i < 4; i++)
-      f.add(
-        'ball',
-        0x6b4a2c,
-        [1.7 + Math.cos(i * 1.6) * 0.25, 6, Math.sin(i * 1.6) * 0.25],
-        [0.32, 0.36, 0.32],
-      )
-    return f.build()
-  },
-  bush: () => strands(22, 1.1, 0.2, 0.6, [0x2f6f35, 0x8cc455], 21, 0.7),
   bottle: () => {
     const p = [
       [0, 0],
@@ -748,16 +739,24 @@ const models: Record<string, () => T.BufferGeometry> = {
   },
 }
 type Prop = keyof typeof models
-const soft = ['kelp', 'grass', 'tuft', 'anemone', 'fan', 'palm', 'bush', ...leafy]
+const soft = ['kelp', 'grass', 'tuft', 'anemone', 'fan']
+// Plants too low to throw a shadow worth drawing.
+const low = ['fern', 'blossom', 'scrub', 'reed', 'log']
 export class Flora {
   private stock = new Map<Prop, T.BufferGeometry>()
   private solid = skin({ rough: 0.7 })
   private bone = skin({ rough: 0.92, glow: { value: 0.22 } })
   private leafy = skin({ sway: true, rough: 0.6, side: T.DoubleSide })
   private glass = skin({ rough: 0.18, side: T.DoubleSide })
+  private green = leafSkin()
+  private shade = leafShade()
+  private stone = stoneSkin()
+  private frost = skin({ rough: 0.24 })
   private chunks = new Map<string, Root>()
   private ice: { mesh: T.Mesh; x: number; z: number; r: number }[] = []
+  private skyline?: (eye: T.Vector3, below: boolean) => void
   constructor(readonly w: World) {
+    this.skyline = this.horizon()
     w.controller.signal.addEventListener('abort', () => this.stock.forEach((g) => g.dispose()))
     for (const b of blocks) {
       const f = new Forge(),
@@ -834,9 +833,11 @@ export class Flora {
         f.build(),
         b.kind === 'deck'
           ? skin({ rough: 0.55, side: T.DoubleSide })
-          : b.kind === 'pier' || b.kind === 'rock'
-            ? this.solid
-            : skin({ rough: 0.32 }),
+          : b.kind === 'rock'
+            ? this.stone
+            : b.kind === 'pier'
+              ? this.solid
+              : skin({ rough: 0.32 }),
       )
       m.position.set(b.x, 0, b.z)
       if (b.kind === 'rock') m.castShadow = false
@@ -845,7 +846,12 @@ export class Flora {
   }
   private geometry(k: Prop) {
     let g = this.stock.get(k)
-    if (!g) this.stock.set(k, (g = models[k]()))
+    if (g) return g
+    // A trailing ! asks for the simple version that stands in the distance.
+    const lite = k.endsWith('!'),
+      name = lite ? k.slice(0, -1) : k
+    g = species.includes(name) ? sprout(name, lite) : stones[name] ? stones[name](lite) : models[k]()
+    this.stock.set(k, g)
     return g
   }
   // Same position, same plants: placement follows from the chunk key.
@@ -978,39 +984,59 @@ export class Flora {
       }
     }
     const wild = isleAt(x0 + chunk / 2, z0 + chunk / 2)?.look === 'jungle'
-    for (let i = 0; i < (wild ? 190 : 62); i++) {
+    for (let i = 0; i < (wild ? 210 : 84); i++) {
       const x = x0 + r() * chunk,
         z = z0 + r() * chunk,
         y = floor(x, z),
         zone = zoneAt(x, z),
-        t = r()
+        t = r(),
+        // Plants of one kind keep company.
+        grove = noise(x * 0.045 + 20, z * 0.045)
       if (y > 1.4) {
         if (built(x, z)) continue
         const look = isleAt(x, z)?.look
         if (look === 'volcano') {
-          if (y > 9 || t < 0.3) put('rock', x, z, 0.5 + r() ** 2 * 3, 0.42 + r() * 0.15, 0.5)
-          else put(t < 0.5 ? 'palm' : t < 0.75 ? 'fern' : 'bush', x, z, 0.7 + r() * 0.5, 0.8 + r() * 0.3, 0.1)
+          if (y > 11 || t < 0.2) put('rock', x, z, 0.5 + r() ** 2 * 3, 0.42 + r() * 0.15, 0.5)
+          else if (y > 6.5) put(t < 0.34 ? 'snag' : 'scrub', x, z, 0.7 + r() * 0.5, 0.8 + r() * 0.3, 0.15)
+          else
+            put(
+              t < 0.36 ? 'palm' : t < 0.5 ? 'treefern' : t < 0.68 ? 'bush' : t < 0.8 ? 'fern' : 'scrub',
+              x,
+              z,
+              0.75 + r() * 0.5,
+              0.8 + r() * 0.3,
+              0.1,
+            )
         } else if (zone === 'jungle') {
-          if (t < 0.24 && y > 1.9) put('kapok', x, z, 0.75 + r() * 0.65, 0.8 + r() * 0.35, 0.06)
-          else if (t < 0.34) put('palm', x, z, 0.8 + r() * 0.6, 0.8 + r() * 0.3, 0.1)
-          else if (t < 0.46) put('banana', x, z, 0.8 + r() * 0.6, 0.85 + r() * 0.3, 0.1)
-          else if (t < 0.76) put('fern', x, z, 0.8 + r() * 1.1, 0.8 + r() * 0.35, 0.15)
-          else if (t < 0.8) put('log', x, z, 0.8 + r() * 0.7, 0.9, 0.1)
-          else if (t < 0.86) put('blossom', x, z, 0.9 + r() * 0.8, 1, 0.1)
-          else put('bush', x, z, 0.8 + r(), 0.7 + r() * 0.3)
-        } else if (zone !== 'antarctica')
-          t < 0.3 && y > 1.7
-            ? put('palm', x, z, 0.8 + r() * 0.5, 0.85 + r() * 0.3, 0.1)
-            : t < 0.38
-              ? put('blossom', x, z, 0.8 + r() * 0.7, 1, 0.1)
-              : t < 0.5
-                ? put('fern', x, z, 0.6 + r() * 0.5, 0.95, 0.12)
-                : t < 0.56
-                  ? put('rock', x, z, 0.4 + r() ** 2 * 2, 1.1, 0.4)
-                  : put('bush', x, z, 0.7 + r() * 0.8, 0.8 + r() * 0.3)
-        else if (t < 0.12) put('slab', x, z, 1 + r() * 2.4, 2.1, 0.5)
+          if (t < 0.13 && y > 1.9) put('kapok', x, z, 0.8 + r() * 0.65, 0.85 + r() * 0.3, 0.05)
+          else if (t < 0.18 && y > 1.9) put('fig', x, z, 0.8 + r() * 0.5, 0.85 + r() * 0.3, 0.05)
+          else if (t < 0.24) put('palm', x, z, 0.8 + r() * 0.6, 0.8 + r() * 0.3, 0.1)
+          else if (t < 0.32) put('treefern', x, z, 0.8 + r() * 0.7, 0.85 + r() * 0.3, 0.12)
+          else if (t < 0.4) put('banana', x, z, 0.8 + r() * 0.6, 0.85 + r() * 0.3, 0.1)
+          else if (t < 0.43) put('log', x, z, 0.8 + r() * 0.7, 0.9, 0.1)
+          else if (t < 0.48) put('blossom', x, z, 0.9 + r() * 0.8, 1, 0.1)
+          else if (t < 0.51) put('rock', x, z, 0.4 + r() ** 2 * 1.6, 0.7, 0.4)
+          else if (t < 0.63) put('bush', x, z, 0.9 + r(), 0.7 + r() * 0.3)
+          else
+            put(grove + (t - 0.8) * 0.8 > 0.5 ? 'arum' : 'fern', x, z, 0.9 + r() * 1, 0.8 + r() * 0.35, 0.15)
+        } else if (zone !== 'antarctica') {
+          if (t < 0.17 && y > 1.7) put('palm', x, z, 0.85 + r() * 0.5, 0.85 + r() * 0.3, 0.1)
+          else if (t < 0.25 && y > 2.2) put('almond', x, z, 0.7 + r() * 0.5, 0.85 + r() * 0.3, 0.06)
+          else if (t < 0.33) put('blossom', x, z, 0.8 + r() * 0.8, 1, 0.1)
+          else if (t < 0.38) put('fern', x, z, 0.6 + r() * 0.5, 0.95, 0.12)
+          else if (t < 0.43) put('rock', x, z, 0.35 + r() ** 2 * 1.8, 1.05, 0.4)
+          else put(grove > 0.5 ? 'bush' : 'scrub', x, z, 0.7 + r() * 0.8, 0.8 + r() * 0.3)
+        } else if (t < 0.09) put('slab', x, z, 1 + r() * 2.4, 1.1, 0.5)
+        else if (t < 0.13) put('rock', x, z, 0.5 + r() ** 2 * 2.6, 0.9, 0.5)
+        else if (t < 0.13 + grove * 0.2) put('shard', x, z, 0.5 + r() ** 2 * 1.5, 1, 0.5)
       } else if (y > -0.5 && zone === 'jungle') {
-        if (t < 0.4 && !built(x, z)) put('reed', x, z, 0.7 + r() * 0.6, 0.85 + r() * 0.3, 0.1)
+        if (t < 0.5 && !built(x, z)) put('reed', x, z, 0.7 + r() * 0.6, 0.85 + r() * 0.3, 0.1)
+      } else if (y > 0.5 && zone !== 'antarctica') {
+        // The top of the beach: dune grass, driftwood and stones.
+        if (built(x, z)) continue
+        if (t < 0.16) put('scrub', x, z, 0.5 + r() * 0.5, 0.9 + r() * 0.3)
+        else if (t < 0.2) put('log', x, z, 0.5 + r() * 0.5, 1.5, 0.15)
+        else if (t < 0.28) put('rock', x, z, 0.15 + r() ** 2 * 0.8, 1.1, 0.5)
       } else if (y < -0.8) {
         if (t < 0.34) put('rock', x, z, 0.4 + r() ** 3 * (zone === 'open' ? 9 : 4.5), 0.75 + r() * 0.4, 0.6)
         else if (t < 0.5) put('slab', x, z, 0.5 + r() ** 2 * 3.4, 0.75 + r() * 0.4, 0.5)
@@ -1030,14 +1056,22 @@ export class Flora {
             ? this.glass
             : soft.includes(k as string)
               ? this.leafy
-              : this.solid,
+              : species.includes(k as string)
+                ? this.green
+                : k === 'shard'
+                  ? this.frost
+                  : stones[k]
+                    ? this.stone
+                    : this.solid,
         items.length,
       )
+      if (species.includes(k as string)) m.customDepthMaterial = this.shade
+      if (species.includes(k as string) || stones[k]) m.userData.kind = k
       items.forEach((o, i) => {
         m.setMatrixAt(i, o.m)
         m.setColorAt(i, o.c)
       })
-      m.castShadow = !['tuft', 'star', 'grass'].includes(k as string)
+      m.castShadow = !['tuft', 'star', 'grass', ...low].includes(k as string)
       m.receiveShadow = true
       m.computeBoundingSphere()
       m.boundingSphere!.radius += 3
@@ -1046,6 +1080,61 @@ export class Flora {
     root.userData.x = x0 + chunk / 2
     root.userData.z = z0 + chunk / 2
     this.chunks.set(key, root)
+  }
+  // Trees on every island stay visible from far away, before their chunk loads. Near ones are detailed.
+  private horizon() {
+    const r = rng(12),
+      o = new T.Object3D(),
+      sets = (
+        [
+          ['palm', ['reef', 'cay', 'harbour', 'village', 'volcano'], 5],
+          ['almond', ['reef', 'harbour', 'village'], 9],
+          ['kapok', ['jungle'], 2],
+          ['fig', ['jungle'], 5],
+        ] as [string, Isle['look'][], number][]
+      ).map(([kind, looks, each]) => {
+        const spots: { m: T.Matrix4; x: number; z: number }[] = []
+        for (const i of isles)
+          if (looks.includes(i.look))
+            for (let k = 0; k < i.r / each; k++) {
+              const a = r() * 6.28,
+                d = Math.sqrt(r()) * i.r * 0.72,
+                x = i.x + Math.cos(a) * d,
+                z = i.z + Math.sin(a) * d,
+                y = floor(x, z)
+              if (y < 1.2 || (i.look === 'volcano' && y > 8) || built(x, z)) continue
+              o.position.set(x, y - 0.1, z)
+              o.rotation.y = r() * 6.28
+              o.scale.setScalar(1 + r() * 0.6)
+              o.updateMatrix()
+              spots.push({ m: o.matrix.clone(), x, z })
+            }
+        const [near, far] = [kind, kind + '!'].map((k) => {
+          const m = new T.InstancedMesh(this.geometry(k), this.green, spots.length)
+          m.customDepthMaterial = this.shade
+          m.frustumCulled = false
+          m.castShadow = m.receiveShadow = true
+          this.w.scene.add(m)
+          return m
+        })
+        far.castShadow = far.receiveShadow = false
+        return { spots, near, far }
+      }),
+      last = new T.Vector3(1e9, 0, 0)
+    return (eye: T.Vector3, below: boolean) => {
+      for (const s of sets) s.far.visible = !below
+      if (Math.hypot(eye.x - last.x, eye.z - last.z) < 8) return
+      last.copy(eye)
+      for (const s of sets) {
+        s.near.count = s.far.count = 0
+        for (const p of s.spots) {
+          const d = Math.hypot(p.x - eye.x, p.z - eye.z),
+            m = d < 65 ? s.near : s.far
+          if (d < 760) m.setMatrixAt(m.count++, p.m)
+        }
+        s.near.instanceMatrix.needsUpdate = s.far.instanceMatrix.needsUpdate = true
+      }
+    }
   }
   drop(key: string) {
     const root = this.chunks.get(key)
@@ -1057,46 +1146,30 @@ export class Flora {
   update(eye: T.Vector3, below: boolean, far: number) {
     // Avoid drawing entire beds of instanced coral past the underwater fog.
     const reach = Math.max(far, (this.w.scene.fog as T.Fog).far) + chunk * 0.71 + 10
-    for (const root of this.chunks.values())
-      root.visible = !below || (root.userData.x - eye.x) ** 2 + (root.userData.z - eye.z) ** 2 < reach * reach
+    for (const root of this.chunks.values()) {
+      const d = Math.hypot(root.userData.x - eye.x, root.userData.z - eye.z)
+      root.visible = !below || d < reach
+      // Plants swap to a simple shape in chunks further away, with some slack so they never flicker.
+      const near = d < (root.userData.near ? 78 : 70)
+      if (near === root.userData.near) continue
+      root.userData.near = near
+      for (const m of root.children as T.InstancedMesh[]) {
+        const k = m.userData.kind
+        if (!k) continue
+        m.geometry = this.geometry(near ? k : k + '!')
+        // The shadow map only covers what is near the animal.
+        m.castShadow = near && !low.includes(k)
+        m.receiveShadow = near
+      }
+    }
+    this.skyline?.(eye, below)
     for (const b of this.ice)
       b.mesh.visible = Math.hypot(b.x - eye.x, b.z - eye.z) - b.r < (below ? far + 10 : 520)
   }
 }
-// Palms on every island stay visible from far away, before their chunk loads.
+// Buoys around the sanctuary.
 export function skyline(w: World) {
-  const r = rng(12)
-  const grow = (kind: 'palm' | 'kapok', looks: Isle['look'][], each: number) => {
-    const spots: Vec[] = []
-    for (const i of isles)
-      if (looks.includes(i.look))
-        for (let k = 0; k < i.r / each; k++) {
-          const a = r() * 6.28,
-            d = Math.sqrt(r()) * i.r * 0.72,
-            x = i.x + Math.cos(a) * d,
-            z = i.z + Math.sin(a) * d,
-            y = floor(x, z)
-          if (y > 1.2 && (i.look !== 'volcano' || y < 8) && !built(x, z)) spots.push([x, y, z])
-        }
-    const m = new T.InstancedMesh(
-      models[kind](),
-      skin({ sway: true, rough: 0.7, side: T.DoubleSide }),
-      spots.length,
-    )
-    spots.forEach(([x, y, z], i) => {
-      o.position.set(x, y - 0.1, z)
-      o.rotation.y = r() * 6.28
-      o.scale.setScalar(1 + r() * 0.6)
-      o.updateMatrix()
-      m.setMatrixAt(i, o.matrix)
-    })
-    m.frustumCulled = false
-    m.castShadow = true
-    w.scene.add(m)
-  }
   const o = new T.Object3D()
-  grow('palm', ['reef', 'cay', 'harbour', 'village', 'volcano'], 5)
-  grow('kapok', ['jungle'], 1.6)
   // Buoys mark the border of the sanctuary.
   const f = new Forge()
   f.add('ball', 0xffcf3f, [0, 0.15, 0], [1.3, 1, 1.3])
