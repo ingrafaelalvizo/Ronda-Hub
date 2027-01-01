@@ -131,6 +131,22 @@ export class Fleet {
       if (!a.bot) this.sim.say(`${a.name} rammed a fishing boat`, 'good')
     }
   }
+  // Hulls push swimmers aside.
+  shove(x: number, z: number, yaw: number, dt: number) {
+    const c = Math.cos(yaw),
+      q = Math.sin(yaw)
+    for (const a of this.sim.near({ x, y: 0, z }, 9)) {
+      const dx = a.b.x - x,
+        dz = a.b.z - z,
+        along = -dx * q - dz * c,
+        off = dx * c - dz * q
+      if (a.riding !== undefined || a.b.y < -1.7 || a.b.y > 1.4 || a.b.lock) continue
+      if (Math.abs(along) > 6 || Math.abs(off) > 2.2) continue
+      const side = Math.sign(off) || 1
+      a.b.x += c * side * dt * 9
+      a.b.z -= q * side * dt * 9
+    }
+  }
   tick(dt: number) {
     const s = this.sim,
       now = s.time
@@ -156,19 +172,7 @@ export class Fleet {
         this.nets.push(n)
         b.net = n.id
       }
-      // Hulls push swimmers aside.
-      for (const a of s.near({ x: b.x, y: 0, z: b.z }, 9)) {
-        const dx = a.b.x - b.x,
-          dz = a.b.z - b.z,
-          c = Math.cos(b.yaw),
-          q = Math.sin(b.yaw),
-          along = -dx * q - dz * c,
-          off = dx * c - dz * q
-        if (a.b.y < -1.7 || a.b.y > 1.4 || Math.abs(along) > 6 || Math.abs(off) > 2.2 || a.b.lock) continue
-        const side = Math.sign(off) || 1
-        a.b.x += c * side * dt * 9
-        a.b.z -= q * side * dt * 9
-      }
+      this.shove(b.x, b.z, b.yaw, dt)
       if (now > b.bait) {
         b.bait = now + s.range(13, 24)
         for (let i = 0; i < 4; i++)
@@ -220,6 +224,8 @@ export class Fleet {
       }
       if (now - n.born < 3 || s.frame % 3) continue
       for (const a of s.near({ x: n.x, y: -n.deep / 2, z: n.z }, n.len * 0.75)) {
+        // Crews know where the nets hang.
+        if (a.bot && a.kind === 'human') continue
         if (a.b.lock !== Lock.free || a.grace > 0 || a.b.y > 0 || a.holder || this.gap(n, a.b) > 0.7) continue
         const l = lengthOf(a.kind, a.b.g)
         if (filterFeeder(a.kind) || a.kind === 'orca') {
@@ -304,5 +310,6 @@ const s0 = (a: Animal) =>
   a.b.lock !== Lock.net &&
   !a.b.camo &&
   a.grace <= 0 &&
+  a.kind !== 'human' &&
   !filterFeeder(a.kind) &&
   a.kind !== 'orca'

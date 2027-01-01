@@ -1,0 +1,7 @@
+# Upgrade brief for the existing games
+Read `../builder-rules.md` first. Those rules apply in full, plus these:
+- This game already works and has a style worth keeping. Keep its name, identity, option keys, modes and tests' intent. Raise everything else: rendering, models, animation, effects, sound, interface, controls, physics feel, depth, balance and moments to share with friends. Replace code freely inside the game folder when a rewrite gives a better result.
+- The shared 3D stage was just rebuilt (`games/common/stage.tsx`, `render.ts`, `fx.ts`, `audio.ts`, `ui.tsx`, `predict.ts`). The game runs on it already but was tuned for the old look. Retune scale, colors, light, fog and bevels, then use what is new: `w.look`, `w.fx`, `Ribbon`, `w.audio` loops and music, surfaces with detail/sway/metal/glow, `w.focus`, `w.shadowRadius`, gamepad, `Hud`/`Prompts`/`Coach`/`Banner`/`Feed`/`Scores`.
+- Characters and creatures need real animation: procedural skeletons with walk/run cycles, anticipation, follow-through, blinking, looking at things, reactions. No stiff sliding figures.
+- Replace permanent walls of control text with contextual prompts that go away.
+- Existing tests in `games/<game>/*.test.ts` and `tests/*.test.ts` describe promised behaviour. Keep them passing. Change one only if the behaviour changed on purpose, and say so in the report. `tests/e2e/catalog.spec.ts` uses some selectors in the live game (see your brief). Keep those selectors and that behaviour, or tell me exactly what to update.

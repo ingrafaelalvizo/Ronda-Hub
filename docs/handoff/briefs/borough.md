@@ -1,0 +1,9 @@
+Game: `games/borough` (Harbor Holdings). Property trading board game with two ferry dice. Weak today: a flat square of text tiles, almost no animation, small decisions, plain fonts.
+Target: a gorgeous 3D (shared `Stage`) or 2.5D living board that feels like opening a deluxe board game with friends.
+- Board: a miniature harbour town on a wooden table: each lot has a real place with buildings that grow through upgrade levels, water, ferries, lighthouse, gulls, lamps lit as rounds pass from dawn to night. Camera glides to the action and always returns to a readable overview.
+- Pieces: charming animated tokens (tugboat, crab, lighthouse keeper, octopus, …) that hop from lot to lot with weight. Physical 3D dice with real tumbling whose result matches the server. Coins fly between players, cards flip, buildings pop up with bounce.
+- Rules: keep the core (choose one of two dice, buy, rent, sets of three, upgrades, offers, tides). Add depth without length: auctions, trades between players with counter offers, event cards, festivals, contracts with secret goals, ferries as shortcuts, loans, catch-up help, and simultaneous mini decisions so nobody waits long (bets on the dice, quick bids). Clear turn timer, no elimination.
+- Bots with personalities for `practice` and optionally to fill seats.
+- Interface: elegant, tactile, readable: own the look (deep teal, brass, cream, vermilion) without default fonts, property cards, portfolio, net-worth graph, log with icons, contextual big action button, hover any lot for its card, previews of rent and consequences. Works at 1024x640.
+- Sound: dice, coins, gulls, water, accordion-like cozy music.
+e2e: `.hh-dice button` picks a die, a button with a name starting `Buy ` buys, a button named exactly `End turn` ends the turn, then the other player sees `.hh-dice`. Option keys stay.

@@ -5,7 +5,7 @@ import {
   Crosshair,
   Download,
   HeartPulse,
-  Utensils,
+  Gauge,
   Waves,
   Wind,
   Zap,
@@ -13,7 +13,7 @@ import {
 import type { ReactNode } from 'react'
 import { Btn, Key, Modal } from '../common/ui'
 import { species } from './data'
-import { aboard, canBoard, harpoonRange, provisions, tank, yacht } from './dive'
+import { aboard, canBoard, canDrive, cruise, harpoonRange, tank } from './dive'
 import { subjectName } from './expedition'
 import { Lock } from './move'
 import type { Full, Game } from './scene'
@@ -32,8 +32,8 @@ export function InvestigatorCard({ waiting, start }: { waiting: boolean; start: 
         <dd>Camera and harpoon</dd>
         <dt>Air</dt>
         <dd>{tank} seconds per dive</dd>
-        <dt>Food</dt>
-        <dd>{provisions} rations per trip</dd>
+        <dt>Boat</dt>
+        <dd>Yours to drive anywhere at {cruise.full} m/s</dd>
         <dt>Research</dt>
         <dd>100 points per new species</dd>
       </dl>
@@ -49,15 +49,18 @@ export function DiveGuide() {
     <>
       <li className="oc-guide">
         <b>Research boat</b>
-        <span>Swim to the orange marker. Press E at the surface to board and restock.</span>
+        <span>Swim to the orange marker. Press E at the surface to climb aboard.</span>
       </li>
       <li>
         <b>Air supply</b>
         <span>Hold Space to surface and refill. Hold Ctrl to descend.</span>
       </li>
       <li>
-        <b>Rations</b>
-        <span>Press R to eat. Each meal restores up to 40% of your food.</span>
+        <b>Driving</b>
+        <span>
+          Press E at the wheel, then use W and S for the throttle, A and D to steer and Shift for full speed.
+          Press E again to let go.
+        </span>
       </li>
       <li>
         <b>Field kit</b>
@@ -140,25 +143,25 @@ export function Investigator({ g, v, children }: { g: Game; v: Full; children: R
     deck = aboard(b),
     water = b.y < 0,
     tool = b.camera ? 'Camera' : 'Harpoon'
-  const distance = Math.round(Math.hypot(b.x - yacht.x, b.z - yacht.z)),
-    bearing = b.yaw + Math.atan2(yacht.x - b.x, b.z - yacht.z)
+  const distance = Math.round(Math.hypot(b.x - b.bx!, b.z - b.bz!)),
+    bearing = b.yaw + Math.atan2(b.bx! - b.x, b.z - b.bz!)
   const shot = g.expedition.photos[0]
   const warning =
     b.lock === Lock.held || b.lock === Lock.net
       ? 'Struggle · tap Space and movement keys'
       : water && d.air < 25
         ? 'Low air · hold Space to surface'
-        : me.food < 20
-          ? d.meals
-            ? 'Hungry · press R to eat'
-            : 'Out of food · return to the boat'
-          : me.bleed > 0
-            ? 'Bleeding'
-            : ''
-  const hint = deck
-    ? 'Walk past the arrows to dive'
+        : me.bleed > 0
+          ? 'Bleeding'
+          : ''
+  const hint = b.helm
+    ? 'W S  ·  Throttle     A D  ·  Steer     Shift  ·  Full speed     E  ·  Let go'
+    : deck
+      ? canDrive(b)
+        ? 'E  ·  Take the wheel     Walk off the bow to dive'
+        : 'Walk past the arrows to dive'
     : canBoard(b)
-      ? 'E  ·  Board and restock'
+      ? 'E  ·  Climb aboard'
       : water
         ? 'Ctrl  ·  Descend     Space  ·  Surface'
         : b.land
@@ -170,14 +173,17 @@ export function Investigator({ g, v, children }: { g: Game; v: Full; children: R
         <div className="oc-instruments">
           <Instrument icon={Wind} label="Air" value={d.air} max={tank} readout={Math.ceil(d.air) + ' s'} />
           <Instrument icon={HeartPulse} label="Health" value={me.hp} max={me.max} />
-          <Instrument icon={Utensils} label="Food" value={me.food} />
           <Instrument icon={Zap} label="Stamina" value={b.st} max={species.human.stamina} />
         </div>
         <div className="oc-depth">
           <Waves size={17} />
           {Math.max(0, -b.y).toFixed(1)} m
           <Anchor size={16} />
-          {deck ? (
+          {b.helm ? (
+            <>
+              <Gauge size={16} /> {Math.abs(b.bv ?? 0).toFixed(0)} m/s
+            </>
+          ) : deck ? (
             'On deck'
           ) : (
             <>
@@ -186,8 +192,8 @@ export function Investigator({ g, v, children }: { g: Game; v: Full; children: R
             </>
           )}
         </div>
-        <div className={b.camera ? 'oc-viewfinder' : 'oc-sight'}>
-          {b.camera ? (
+        <div className={b.helm ? 'oc-wheel' : b.camera ? 'oc-viewfinder' : 'oc-sight'}>
+          {b.helm ? null : b.camera ? (
             <>
               <i />
               <i />
@@ -215,7 +221,7 @@ export function Investigator({ g, v, children }: { g: Game; v: Full; children: R
                 : 'Fire · ' + harpoonRange + ' m'}
           </div>
           <div>
-            <Key>R</Key> Eat · {d.meals} <Key>Tab</Key> Journal · {g.expedition.photos.length} <Key>M</Key>{' '}
+            <Key>E</Key> Boat <Key>Tab</Key> Journal · {g.expedition.photos.length} <Key>M</Key>{' '}
             Map
           </div>
         </div>

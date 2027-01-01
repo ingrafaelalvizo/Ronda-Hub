@@ -13,22 +13,15 @@ export const goals: GoalReader = ({ state, id }) => {
     const d = me.dive
     return {
       win: 'Photograph wildlife and return to the research boat',
-      next:
-        d.air < 25
-          ? 'Surface to refill your tank'
-          : me.food < 25
-            ? d.meals
-              ? 'Eat a ration'
-              : 'Return to the boat for food'
-            : 'Photograph a new species for 100 points',
+      next: d.air < 25 ? 'Surface to refill your tank' : 'Photograph a new species for 100 points',
       controls: [
         ['Mouse WASD', 'Look and move'],
         ['Shift', 'Swim faster'],
         ['Space Ctrl', 'Surface and descend'],
         ['LMB', 'Take a picture or fire the harpoon'],
         ['F or RMB', 'Switch tools'],
-        ['R', 'Eat a ration'],
-        ['E', 'Board and restock at the boat'],
+        ['E', 'Board your boat, take or leave the wheel'],
+        ['WASD at the wheel', 'Drive and steer the boat'],
         ['M', 'Survey chart'],
         ['Tab', 'Field journal and photo downloads'],
       ],

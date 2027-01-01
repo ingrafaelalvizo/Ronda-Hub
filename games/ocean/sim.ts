@@ -5,6 +5,7 @@ import { clamp, rng, type Packet } from '../common/net'
 import {
   attackOf,
   biteOf,
+  biteWait,
   filterFeeder,
   isSchoolFish,
   staminaOf,
@@ -35,10 +36,11 @@ import {
   migrationZones,
   type Migration,
 } from './migration'
-import { aboard, launch, provisions, surveyShoal, tank, type Dive } from './dive'
+import { aboard, berth, launchAt, surveyShoal, tank, type Dive } from './dive'
 import { investigate } from './investigation'
+import { People, label } from './people'
 import { bits, body, Lock, look, step, unpack, type Body, type Input } from './move'
-import { colony, nurseryShoals, sealBeaches, think, type Mind } from './wild'
+import { blankMind, colony, nurseryShoals, provoke, sealBeaches, think, type Mind } from './wild'
 import {
   alive,
   beds,
@@ -76,6 +78,8 @@ export type Animal = {
   born: number
   hurtAt: number
   wait: number // bite cooldown
+  waitFull: number // length of the current one, for the gauge
+  riding?: number // tour boat under a visiting diver
   gulp: number // whale mouth timer
   grip?: string // whoever I pin
   holder?: string // whoever holds me
@@ -200,6 +204,8 @@ const shoals: [Zone, Food, number][] = [
 ]
 export const schoolSize = { krill: 28, sardine: 24, squid: 5 } as Partial<Record<Food, number>>
 const dist = (a: V, b: V) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+// Players and people are never crowded out of a busy reef.
+const rank = (a: Animal) => (!a.bot ? 0 : a.kind === 'human' ? 1 : 2)
 const r1 = (n: number) => Math.round(n * 10) / 10
 const r2 = (n: number) => Math.round(n * 100) / 100
 
@@ -215,6 +221,7 @@ export class Sim {
   blood: Drop[] = []
   notes: Note[] = []
   fleet: Fleet
+  people: People
   over?: number
   limit: number
   private count = 1
@@ -283,6 +290,7 @@ export class Sim {
       const total = kind === 'orca' && count % 3 === 1 ? count - 1 : count
       for (let i = 0; i < total; i++) this.wild(kind, zone, lo, hi, 0, i)
     }
+    this.people = new People(this)
   }
   range(a: number, b: number) {
     return a + this.random() * (b - a)
@@ -342,6 +350,7 @@ export class Sim {
       born: this.time,
       hurtAt: -99,
       wait: 0,
+      waitFull: 1,
       gulp: 0,
       gripT: 0,
       struggle: 0,
@@ -447,23 +456,18 @@ export class Sim {
     else if (this.random() < 0.27) a.coat = Math.floor(this.random() * coatCount)
     a.food = this.range(35, 90)
     a.grace = 0
-    a.mind = {
-      home,
-      zone,
-      lo,
-      hi,
-      slot,
-      parentSlot: calf ? slot - 2 : undefined,
-      goal: at,
-      next: 0,
-      flee: '',
-      prey: '',
-      bait: -1,
-      shoal: 0,
-      until: 0,
-      idle: 0,
-    }
+    a.mind = { ...blankMind(zone, at), home, lo, hi, slot, parentSlot: calf ? slot - 2 : undefined }
     a.last = { yaw: a.b.yaw, pitch: 0, bits: 0 }
+    this.animals.push(a)
+    this.byId.set(a.id, a)
+    return a
+  }
+  // A visitor with a camera. Boats and beaches are run by `people.ts`.
+  person(at: V, zone: Zone) {
+    const a = this.make('h' + this.count, species.human.name, true, 'human', 1, at)
+    a.grace = 0
+    a.b.camera = true
+    a.mind = blankMind(zone, at)
     this.animals.push(a)
     this.byId.set(a.id, a)
     return a
@@ -538,7 +542,8 @@ export class Sim {
     this.free(a)
     a.saved = undefined
     const human = kind === 'human'
-    const at = human ? launch : this.cradle(kind, zone)
+    const home = berth(this.animals.filter((q) => q !== a && q.kind === 'human' && !q.bot).map((q) => q.b))
+    const at = human ? launchAt(home) : this.cradle(kind, zone)
     a.kind = kind
     a.coat = kind === 'human' ? 0 : validCoat(coat)
     const facing =
@@ -547,7 +552,8 @@ export class Sim {
     a.b = body(kind, growth, at.x, at.y, at.z, human ? 0 : facing)
     if (human) {
       a.b.land = a.b.camera = true
-      a.dive = { air: tank, meals: provisions, record: a.dive?.record ?? [] }
+      Object.assign(a.b, home)
+      a.dive = { air: tank, record: a.dive?.record ?? [] }
     }
     a.hp = hpOf(kind, a.b.g)
     a.food = 70
@@ -649,12 +655,13 @@ export class Sim {
   // Territorial seals fight their own species. Grazers never attack, even
   // when a swimmer is between the grazer and a morsel it is trying to eat.
   fair(a: Animal, t: Animal) {
-    if (t.kind === 'human' && aboard(t.b)) return false
+    if (t.riding !== undefined || (t.kind === 'human' && aboard(t.b))) return false
     if (a === t || !this.live(t) || t.grace > 0 || t.b.lock === Lock.hidden) return false
-    if (a.kind === t.kind && (a.kind === 'human' || (a.bot && a.kind !== 'seal' && a.coat !== paleSpots)))
+    const provoked = a.mind?.foe === t.id && a.mind.rage > this.time
+    if (!provoked && a.kind === t.kind && (a.kind === 'human' || (a.bot && a.kind !== 'seal' && a.coat !== paleSpots)))
       return false
     if (a.mind?.parentSlot !== undefined) return false
-    if (a.bot && (!species[a.kind].hunts.length || (a.kind !== 'seal' && !this.hunts(a, t)))) return false
+    if (a.bot && !provoked && (!species[a.kind].hunts.length || (a.kind !== 'seal' && !this.hunts(a, t)))) return false
     if (this.sheltered(a) || this.sheltered(t)) return false
     if (!a.bot && !t.bot && this.options.pvp === 'off') return false
     return !(t.kind === 'dolphin' && t.b.dash > 0)
@@ -680,6 +687,7 @@ export class Sim {
         damage = Math.min(damage, hpOf(t.kind, t.b.g) * 0.3)
       if (filterFeeder(t.kind)) damage *= by.kind === 'orca' ? 2.6 : by.kind === 'shark' ? 1.5 : 0.35
       t.killer = by.id
+      provoke(this, t, by)
     }
     t.hp -= damage
     t.hurtAt = this.time
@@ -722,7 +730,7 @@ export class Sim {
     }
     this.emit({ type: 'death', n: t.n, eaten, x: r1(t.b.x), y: r1(t.b.y), z: r1(t.b.z), size: r1(mass) })
     if (!t.bot) {
-      const who = by && !by.bot ? by.name : by ? 'a wild ' + species[by.kind].name.toLowerCase() : ''
+      const who = by && !by.bot ? by.name : by ? label(by) : ''
       this.say(
         cause === 'net'
           ? `${t.name} was hauled up in a net`
@@ -732,7 +740,7 @@ export class Sim {
         'bad',
       )
     } else if (by && !by.bot && mass > 1.4)
-      this.say(`${by.name} took down a wild ${species[t.kind].name.toLowerCase()}`, 'good')
+      this.say(`${by.name} took down ${label(t)}`, 'good')
   }
   drop(food: Food, at: V, ttl: number, origin?: Kind) {
     // Reuse finished temporary morsels so the list stays bounded.
@@ -900,7 +908,8 @@ export class Sim {
     if (filterFeeder(a.kind)) return
     const m = this.mouth(a),
       best = this.target(a)
-    a.wait = 0.42 + lengthOf(a.kind, a.b.g) * 0.035
+    // Attacks and empty snaps share one pause. Grazing on food stays brisk.
+    a.wait = a.waitFull = best?.food ? rules.eatWait : biteWait(a.kind, a.b.g)
     this.emit({ type: 'bite', n: a.n, hit: best ? 1 : 0, x: r1(m.x), y: r1(m.y), z: r1(m.z) })
     if (best) {
       a.b.camo = false
@@ -1091,7 +1100,7 @@ export class Sim {
     if (a.kind === 'human') {
       if (b.lock === Lock.held || b.lock === Lock.net || a.holder) this.struggle(a, fresh)
       step(b, i, dt)
-      investigate(this, a, fresh)
+      if (!a.bot) investigate(this, a)
       return
     }
     if (fresh & bits.use) this.use(a)
@@ -1129,7 +1138,13 @@ export class Sim {
     a.daze = Math.max(0, a.daze - dt)
     a.blind = Math.max(0, a.blind - dt)
     a.life += a.bot ? 0 : dt
-    a.food = Math.max(0, a.food - (100 / rules.starve) * dt * (b.rest ? 0.8 : 1) * (a.bot ? 0.6 : 1))
+    // People eat on their own boat, so only animals get hungry.
+    if (a.kind === 'human') a.food = 100
+    else
+      a.food = Math.max(
+        0,
+        a.food - (100 / rules.starve) * dt * (b.rest ? 0.8 : 1) * (a.bot ? 0.6 : 1),
+      )
     if (a.prime && b.g < rules.prime) this.advance(a, (dt * (rules.prime - 1)) / rules.primeTime, rules.prime)
     if (!a.bot && b.lock === Lock.free && b.g < 1) {
       const m = a.migration,
@@ -1149,7 +1164,7 @@ export class Sim {
       l = lengthOf(a.kind, b.g)
     let drain = a.food <= 0 && !a.bot ? full * 0.014 : 0,
       cause = 'starved'
-    if (a.kind === 'human' && a.dive) {
+    if (a.kind === 'human' && a.dive && !a.bot) {
       a.dive.air = clamp(a.dive.air + dt * (b.y >= 0 ? 15 : -1), 0, tank)
       if (!a.dive.air) {
         drain += full * 0.09
@@ -1207,7 +1222,7 @@ export class Sim {
       if (this.inks.length > 40) this.inks.shift()
     }
     // The sanctuary is a nursery. Grown animals are carried out by the current.
-    if (b.g >= rules.closed) {
+    if (b.g >= rules.closed && a.kind !== 'human') {
       const dx = b.x - safe.x,
         dz = b.z - safe.z,
         d = Math.hypot(dx, dz) || 1
@@ -1239,6 +1254,7 @@ export class Sim {
       if (a.bot) {
         if (!this.live(a)) {
           if (this.time - a.diedAt < 14) continue
+          if (a.kind === 'human') continue // their boat brings a replacement
           const m = a.mind!
           this.animals = this.animals.filter((q) => q !== a)
           this.byId.delete(a.id)
@@ -1250,7 +1266,8 @@ export class Sim {
           every = far ? 6 : 2
         if ((this.frame + a.n) % every) continue
         const long = dt * every
-        this.drive(a, think(this, a), long)
+        if (a.riding === undefined)
+          this.drive(a, a.kind === 'human' ? this.people.think(a) : think(this, a), long)
         if (this.live(a)) this.body(a, long)
         continue
       }
@@ -1269,6 +1286,7 @@ export class Sim {
     // Pin duration is server time, independent of packet rate or lost focus.
     for (const a of this.animals) if (a.grip) this.hold(a, dt)
     this.fleet.tick(dt)
+    this.people.tick(dt)
     this.shoal(dt)
     if (this.frame % 30 === 0) {
       this.blood = this.blood.filter((d) => this.time - d.t < 40)
@@ -1417,13 +1435,15 @@ export class Sim {
           coat: a.coat,
           dive:
             a.kind === 'human' && a.dive
-              ? { air: r1(a.dive.air), meals: a.dive.meals, record: [...a.dive.record] }
+              ? { air: r1(a.dive.air), record: [...a.dive.record] }
               : undefined,
           mouth: a.kind === 'human' ? null : this.hint(a),
           bleed: r1(Math.max(0, a.bleed)),
           poison: r1(Math.max(0, a.poison)),
           blind: r1(a.blind),
           grace: r1(a.grace),
+          wait: r2(a.wait),
+          waitFull: r2(a.waitFull),
           struggle: r2(a.holder ? a.struggle / 20 : a.net ? a.struggle / rules.thrash : 0),
           holder: a.holder ? (this.byId.get(a.holder)?.kind ?? '') : '',
           grip: a.grip ? (this.byId.get(a.grip)?.kind ?? '') : '',
@@ -1463,7 +1483,7 @@ export class Sim {
                 q.b.lock !== Lock.hidden &&
                 !(q.b.camo && dist(q.b, at) > 14),
             )
-            .sort((u, v) => Number(u.bot) - Number(v.bot) || dist(u.b, at) - dist(v.b, at))
+            .sort((u, v) => rank(u) - rank(v) || dist(u.b, at) - dist(v.b, at))
             .slice(0, 60)
             .map((q) => this.pub(q)),
       food: out
@@ -1491,7 +1511,7 @@ export class Sim {
         .filter((q) => seen(q, 80))
         .map((q) => [q.id, r1(q.x), r1(q.y), r1(q.z), r1(q.r), r1(this.time - q.t)]),
       scent,
-      sea: this.fleet.view(at),
+      sea: { ...this.fleet.view(at), craft: this.people.view(at) },
       pack: this.animals
         .filter((q) => !q.bot && q !== a && this.live(q))
         .map((q) => ({

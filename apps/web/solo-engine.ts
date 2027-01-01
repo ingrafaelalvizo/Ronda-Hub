@@ -1,7 +1,7 @@
 import type { GameContext, GameServer, Score } from '../../packages/game-sdk'
 import type { SoloGame, SoloStart, SoloReply } from './solo-protocol'
 
-const factories = {
+export const factories = {
   galaxykeepers: () => import('../../games/galaxykeepers/server'),
   hospital: () => import('../../games/hospital/server'),
   mechanic: () => import('../../games/mechanic/server'),

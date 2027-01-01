@@ -58,6 +58,26 @@ it('keeps the latest view under backpressure, preserves events and cancels stale
   expect(sent.at(-1)).toBe(5)
 })
 
+it('keeps the latest relayed frame without suppressing events and signaling', () => {
+  const sent: string[] = []
+  let done = () => {}
+  const write = liveWriter((json, complete) => {
+    if (complete) done = complete
+    const data = JSON.parse(JSON.parse(json).data)
+    sent.push(data.kind + data.seq)
+  })
+  const pass = (kind: string, seq: number) =>
+    write({ type: 'peer', roomId: 'room', from: 'host', data: JSON.stringify({ kind, seq }) })
+  pass('view', 1)
+  pass('view', 2)
+  pass('event', 3)
+  pass('signal', 4)
+  pass('view', 5)
+  expect(sent).toEqual(['view1', 'event3', 'signal4'])
+  done()
+  expect(sent.at(-1)).toBe('view5')
+})
+
 it('hosts only on a private interface on this computer', () => {
   for (const ip of ['0.0.0.0', '127.0.0.1', '172.15.0.1', '172.32.0.1', '8.8.8.8', '10.256.1.1', '::'])
     expect(privateAddress(ip)).toBe(false)

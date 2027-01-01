@@ -1,0 +1,22 @@
+// Only include browser-safe simulations without shared projects, voice or hidden human opponents.
+export const soloGames = [
+  'galaxykeepers',
+  'hospital',
+  'mechanic',
+  'vuelo',
+  'ocean',
+  'fifth-line',
+  'distrito',
+  'aleta',
+  'cielo',
+  'mareas',
+] as const
+export type SoloGame = (typeof soloGames)[number]
+export function supportsSolo(game: string): game is SoloGame {
+  return soloGames.some((id) => id === game)
+}
+
+// The host writes kind first. Avoid decoding every game payload just to coalesce views.
+export function replaceableFrame(data: string) {
+  return data.startsWith('{"kind":"view"') || data.startsWith('{"kind":"frame"')
+}

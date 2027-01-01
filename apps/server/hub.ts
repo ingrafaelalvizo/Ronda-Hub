@@ -13,6 +13,7 @@ import {
   type ServerMessage,
 } from '../../packages/contracts'
 import { getGame } from '../../packages/contracts/catalog'
+import { supportsSolo } from '../../packages/contracts/hosting'
 import { check, player, user, type Profile, type Store, Rejection } from './store'
 import type { CloudProfiles } from './cloud'
 
@@ -34,6 +35,7 @@ type Session = {
 }
 type Lobby = Channel & {
   owner: string
+  peerHost?: string
   game: string
   options: GameOptions
   max: number
@@ -46,6 +48,18 @@ type Lobby = Channel & {
   results?: Score[]
 }
 type Factory = (ctx: GameContext) => GameServer
+// Peer rooms use the usual membership, round and reconnect lifecycle. The host
+// observes membership through the room state and owns the only simulation.
+function browserOnly(): never {
+  throw new Rejection('This game is running in the host’s browser.')
+}
+const peerSession: GameServer = {
+  join() {},
+  leave() {},
+  dispose() {},
+  view: browserOnly,
+  action: browserOnly,
+}
 const expired = 'Code expired or revoked. Ask for a new invite.'
 const denied = 'You do not have permission to join.'
 const leaveFirst = 'Leave your current room first.'
@@ -185,13 +199,14 @@ export class Hub {
     if (r && this.allowed(r, p.id) && !contains(r, p.id)) {
       const ask = r.privacy === 'private' || (r.privacy === 'friends' && !p.friends.includes(r.leader))
       if (!ask) f.game = r.game
-      f.action = r.members.length >= r.max
-        ? 'full'
-        : ask
-          ? 'ask'
-          : activity(r) && !getGame(r.game)?.lateJoin
-            ? 'wait'
-            : 'join'
+      f.action =
+        r.members.length >= r.max
+          ? 'full'
+          : ask
+            ? 'ask'
+            : activity(r) && !getGame(r.game)?.lateJoin
+              ? 'wait'
+              : 'join'
     }
     return f
   }
@@ -238,6 +253,7 @@ export class Hub {
       party: g && { ...summary(g), members: g.members.map((uid) => member(uid)), vote: g.vote },
       room: r && {
         ...summary(r),
+        peerHost: r.peerHost,
         game: r.game,
         options: r.options,
         max: r.max,
@@ -253,7 +269,7 @@ export class Hub {
   }
   private view(r: Lobby, id: string) {
     const m = r.current
-    if (m && !r.waiting.has(id) && this.online.has(id))
+    if (m && !r.peerHost && !r.waiting.has(id) && this.online.has(id))
       this.send(id, { type: 'view', matchId: m.matchId, state: m.api.view(id) })
   }
   refresh() {
@@ -388,9 +404,20 @@ export class Hub {
     }
     this.refresh()
   }
-  leaveRoom(id: string) {
+  leaveRoom(id: string, switching: string[] = []) {
     const r = this.members.get(id)
     if (!r) return
+    if (r.peerHost === id) {
+      // A new leader cannot recover the original worker's private state.
+      this.closeMatch(r)
+      this.rooms.delete(r.id)
+      for (const uid of r.members) {
+        this.members.delete(uid)
+        if (uid !== id && !switching.includes(uid)) this.notice(uid, 'The host left and closed the room.')
+      }
+      this.refresh()
+      return
+    }
     const active = !r.waiting.has(id)
     this.members.delete(id)
     this.remove(r, id)
@@ -494,6 +521,12 @@ export class Hub {
       requests: new Map(),
     }
     const game = getGame(r.game)!
+    check(a.peerHosted === undefined || typeof a.peerHosted === 'boolean')
+    if (a.peerHosted) {
+      check(r.privacy === 'private', 'Browser hosting requires an invite-only room.')
+      check(supportsSolo(r.game), 'This game needs a server-hosted room.')
+      r.peerHost = id
+    }
     check(members.length <= r.max, 'Your party is too large. Adjust the mode or capacity.')
     check(this.modules.has(r.game), 'Game unavailable.')
     check(!this.store.isRestoring(id, r.game), 'Wait until the project is restored.')
@@ -512,7 +545,7 @@ export class Hub {
       'Your room is active. Use its code to return.',
     )
     // Reserve all seats in one synchronous step. Visitors stay in their original room.
-    if (switching) for (const uid of members) this.leaveRoom(uid)
+    if (switching) for (const uid of members) this.leaveRoom(uid, members)
     this.rooms.set(r.id, r)
     for (const uid of members) {
       this.cancelRequests(uid)
@@ -525,6 +558,7 @@ export class Hub {
     const [min] = game.limits(r.options)
     check(r.members.length >= min, `Requires at least ${min} players.`)
     const matchId = randomUUID()
+    if (r.peerHost) return this.beginRound(r, matchId)
     const key = r.owner + '/' + r.game
     const oceanPlayers = new Set<string>()
     const ctx: GameContext = {
@@ -580,12 +614,15 @@ export class Hub {
         if (r.current?.matchId === matchId) this.finish(r, scores)
       },
     }
+    this.beginRound(r, matchId, ctx)
+  }
+  private beginRound(r: Lobby, matchId: string, ctx?: GameContext) {
     if (r.phase === 'finished') this.metrics.rematches++
     this.metrics.starts++
     r.waiting.clear()
     r.ready.clear()
     r.results = undefined
-    const api = this.modules.get(r.game)!(ctx)
+    const api = ctx ? this.modules.get(r.game)!(ctx) : peerSession
     r.current = { matchId, api, startedAt: Date.now(), dirty: true, participants: new Set(r.members) }
     r.phase = 'playing'
     for (const uid of r.members) {
@@ -615,8 +652,11 @@ export class Hub {
       .map(({ id, points, detail }) => ({ id, points: Math.trunc(points), detail: detail.slice(0, 160) }))
     for (const id of r.members)
       if (!seen.has(id) && m.participants.has(id)) r.results.push({ id, points: 0, detail: 'Round complete' })
-    this.store.result(m.matchId, r.game, r.results)
-    this.metrics.results += r.results.length
+    // Browser-reported results are only for this room's end screen.
+    if (!r.peerHost) {
+      this.store.result(m.matchId, r.game, r.results)
+      this.metrics.results += r.results.length
+    }
     this.closeMatch(r)
     r.phase = 'finished'
     r.waiting.clear()
@@ -631,7 +671,12 @@ export class Hub {
     g.vote = undefined
     if (pass) {
       try {
-        this.create(g.leader, { type: 'create', game: v.game, options: v.options, direct: true }, true)
+        const peerHosted = this.isPeerHost(g.leader) && supportsSolo(v.game)
+        this.create(
+          g.leader,
+          { type: 'create', game: v.game, options: v.options, direct: true, peerHosted },
+          true,
+        )
         this.metrics.switches++
       } catch (err) {
         if (!(err instanceof Rejection)) this.fault(err)
@@ -754,6 +799,7 @@ export class Hub {
         }
         check(contains(channel, a.id) && a.id !== id)
         if (a.type === 'transfer') {
+          check(a.target !== 'room' || !r?.peerHost, 'Browser hosting cannot be transferred.')
           check(this.online.has(a.id), 'That player disconnected.')
           channel.leader = a.id
         } else {
@@ -785,6 +831,7 @@ export class Hub {
           a.privacy ?? r.privacy,
         )
         check(updated.max >= r.members.length, 'More players than seats.')
+        check(!r.peerHost || updated.privacy === 'private', 'Browser hosting requires an invite-only room.')
         Object.assign(r, updated)
         r.ready = new Set([id])
         return
@@ -839,6 +886,46 @@ export class Hub {
     const r = this.members.get(id)
     check(r && !r.waiting.has(id) && r.current && r.current.matchId === matchId, 'This match has ended.')
     return r
+  }
+  isPeerHost(id: string) {
+    return this.members.get(id)?.peerHost === id
+  }
+  peer(id: string, roomId: string, to: string, data: string) {
+    const r = this.members.get(id)
+    check(
+      r?.peerHost &&
+        r.id === roomId &&
+        id !== to &&
+        (r.peerHost === id || r.peerHost === to) &&
+        this.members.get(to) === r &&
+        !r.waiting.has(id) &&
+        !r.waiting.has(to),
+      denied,
+    )
+    check(typeof data === 'string' && data.length > 0 && Buffer.byteLength(data) <= 128 * 1024)
+    // Identity comes exclusively from the authenticated connection.
+    // send() drops frames while the recipient is temporarily disconnected.
+    this.send(to, { type: 'peer', roomId, from: id, data })
+  }
+  peerFinish(id: string, matchId: string, scores: Score[]) {
+    const r = this.match(id, matchId)
+    check(r.peerHost === id, 'Only the browser host can finish this match.')
+    check(
+      Array.isArray(scores) &&
+        scores.length <= 64 &&
+        scores.every(
+          (s) =>
+            s &&
+            typeof s.id === 'string' &&
+            Number.isFinite(s.points) &&
+            Math.abs(s.points) <= Number.MAX_SAFE_INTEGER &&
+            typeof s.detail === 'string' &&
+            s.detail.length <= 1024 &&
+            !/[\p{Cc}\p{Cf}]/u.test(s.detail),
+        ),
+      'Invalid match results.',
+    )
+    this.finish(r, scores)
   }
   async restore(id: string, game: string, revision: string) {
     check(

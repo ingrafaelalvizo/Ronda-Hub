@@ -1,0 +1,9 @@
+Game: `games/pacto` (River Crowns). River city building with raids, treaties and three victory types for 2–8. Weak today: static dioramas, no visible people, a heavy side panel, few decisions. The rebuilt stage rounds boxes, which turns stepped hills into pillows: rebuild terrain as a smooth or crisp sculpted mesh.
+Target: a living toy kingdom you want to stare at, with quick strategic play.
+- Look: detailed buildings with construction stages and three upgrade levels, smoke, turning mills, waving fields that grow and are harvested, river with boats, bridges, weather and seasons, day to dusk, dozens of citizens who really carry goods along roads, soldiers who march, battles you can watch with arrows, fire and rescue.
+- Mechanics: production chains that read at a glance, adjacency bonuses, workers assignment, happiness events with choices, market prices, scouting, five lanes with units that counter each other, walls and towers, hero or banner ability, raids that steal goods, repair. Treaties with real stakes (trade routes, alliances, tribute, betrayal with a cost). Balanced pace: a decision every few seconds in a five-minute match.
+- Modes and win keys stay (`cities|united|teams|practice`, `prosper|wonder|guard`, times). AI rivals to fill the map so two friends or one player have a full river.
+- Controls: RTS camera (drag, edge, wheel, WASD, gamepad), drag-place for roads and walls, ghost with bonus preview, right-click cancel, hotkeys, radial or bottom build bar instead of a full side panel, minimap, alerts that jump the camera.
+- Interface in a hand-crafted storybook style: resource bar with rates and warnings, short tooltips, diplomacy with faces and speech, end-of-match timeline.
+- Sound: town ambience that grows with the city, work sounds, horns, battle, medieval music by mood.
+Existing `server.test.ts` states the rules. Update it only where rules change on purpose. Saved cities must keep loading.

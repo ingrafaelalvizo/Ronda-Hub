@@ -3,8 +3,11 @@ import * as T from 'three'
 import { clamp, gap } from '../common/net'
 import { Predictor, Timeline } from '../common/predict'
 import type { World } from '../common/stage'
+import type { Sfx } from '../common/audio'
 import { Zoo, type Beast } from './beasts'
+import { Boats } from './boats'
 import {
+  biteWait,
   foodInfo,
   filterFeeder,
   kinds,
@@ -18,11 +21,12 @@ import {
   type Zone,
 } from './data'
 import { Flora, Pantry, ship, skyline, spear, web, type Bite, type Ship, type Shoal, type Web } from './flora'
+import { aboard } from './dive'
 import { Expedition } from './expedition'
 import { sea } from './forge'
 import { bits, Lock, look, pack, step, type Body, type Input } from './move'
 import { Climate, Ground, Surface, swell } from './sea'
-import { WildlifeCalls } from './sound'
+import { OceanSound, type Clip } from './sound'
 import type { View } from './sim'
 import { blocks, blocksAt, dens, floor, half, zoneAt } from './world'
 
@@ -41,6 +45,7 @@ type Actor = {
   g: number
   y: number
   bled: number
+  breath: number
 }
 export type Mark = {
   id: string
@@ -55,6 +60,16 @@ export type Mark = {
   icon?: string
 }
 const flag = (f: number, b: number) => (f & b) !== 0
+// One attack, from 1 down to 0: the jaws fly open, hang for a moment and snap shut.
+const biteTime = 0.5
+const chomp = (left: number) => {
+  const a = 1 - left
+  if (left <= 0) return 0
+  if (a < 0.3) return 1 - (1 - a / 0.3) ** 2
+  if (a < 0.46) return 1
+  return Math.max(0, 1 - ((a - 0.46) / 0.13) ** 2)
+}
+const lunge = (left: number) => (left > 0 ? Math.sin(Math.min(1, (1 - left) / 0.7) * Math.PI) : 0)
 export class Game {
   readonly expedition: Expedition
   yaw = 0
@@ -90,6 +105,7 @@ export class Game {
     turn: number
     yaw: number
     g: number
+    gape: number
   }
   private model?: { kind: Kind; beast: Beast }
   private ground: Ground
@@ -108,7 +124,16 @@ export class Game {
   private clock = 0
   private known = -1
   private bubble = 0
-  private calls = new WildlifeCalls()
+  readonly sound: OceanSound
+  private boats: Boats
+  private biteAt = -9
+  private biteNext = 0
+  private byaw?: number
+  private helm = false
+  private stroke = 0
+  private wet = false
+  private flying = false
+  private rise = 0
   private view?: Full
   private camera = new T.Vector3()
   private leaps = 0
@@ -136,6 +161,10 @@ export class Game {
       saturation: 1.12,
     })
     this.expedition = new Expedition(w)
+    this.boats = new Boats(w)
+    this.sound = new OceanSound(w)
+    this.sound.spout = (at) =>
+      w.fx.burst('splash', at.x, 0.4, at.z, { n: 46, speed: 6.5, area: 0.3, size: 0.07, dir: [0, 1, 0], spread: 0.25 })
     this.zoo = new Zoo(w)
     this.surface = new Surface(w)
     this.climate = new Climate(w, this.surface)
@@ -250,6 +279,12 @@ export class Game {
   close() {
     this.tags.forEach((t) => t.remove())
     this.tags.clear()
+    this.sound.close()
+    this.boats.close()
+  }
+  // A recording, or the built-in effect while it is still loading.
+  private hear(clip: Clip, spare: Sfx, at?: { x: number; y?: number; z: number }, o: { gain?: number; rate?: number; range?: number; gap?: number } = {}) {
+    if (!this.sound.play(clip, at, o)) this.w.sfx(spare, at, { ...o, gain: (o.gain ?? 1) * 0.5 })
   }
   private input(): Input {
     const w = this.w
@@ -290,11 +325,21 @@ export class Game {
         this.yaw = e.yaw
         this.pitch = e.human ? -0.36 : 0
         this.pred = new Predictor<Body, Input>(step, (b) => ({ ...b }))
-        if (!e.human) w.audio.play('splash', { gain: 0.26, rate: 0.68 })
+        this.byaw = undefined
+        this.helm = false
+        if (!e.human) this.hear('bubbles', 'bubble', undefined, { gain: 0.5 })
         break
       case 'photo':
         this.expedition.photo(e)
-        w.audio.play('tap', { gain: 0.18, rate: 1.3 })
+        break
+      case 'snap':
+        // Somebody's camera: a click and a flash in the blue.
+        if (!at || mine) break
+        this.hear('shutter', 'tap', at, { gain: 0.9, range: 26 })
+        w.fx.emit(at.x, at.y - 0.05, at.z, { sprite: 'glow', n: 2, color: 0xeafcff, size: 0.9, grow: 1.6, life: 0.16, speed: 0, add: 1, hdr: 5, alpha: 0.9 })
+        break
+      case 'plunge':
+        this.splash(at!, 4.5)
         break
       case 'dart':
         if (mine) {
@@ -306,13 +351,13 @@ export class Game {
         break
       case 'eat':
         if (at) this.puff(at, e.food === 'meat' ? 0xff8f8f : 0xe8ffd9, mine ? 9 : 5)
-        if (mine) w.audio.play('plop', { gain: 0.19, rate: 0.6, gap: 0.28 })
+        this.hear('gulp', 'plop', mine ? undefined : at, { gain: mine ? 0.5 : 0.35, rate: mine ? this.voice() : 1, range: 24, gap: 0.24 })
         break
       case 'bite':
         if (mine) {
-          if (this.mine) this.mine.bite = 1
-          w.audio.play(e.hit ? 'tap' : 'swipe', { gain: 0.3 })
-        } else if (who) who.bite = 1
+          // The jaws already moved when the button went down.
+          if (this.clock - this.biteAt > 0.6) this.snap()
+        } else if (who && !filterFeeder(who.kind)) who.bite = 1
         break
       case 'hit': {
         if (!at) break
@@ -321,26 +366,27 @@ export class Game {
           if (this.mine) this.mine.flash = 1
           w.look.hurt = 0.8
           w.shake(clamp(e.d / 60, 0.15, 0.6))
-          w.audio.play('bump', { gain: 0.5 })
+          this.hear('bone', 'bump', undefined, { gain: 0.65, rate: 0.8 })
         } else {
           if (who) who.flash = 1
           if (e.by === v.n) {
             w.shake(0.12)
-            w.audio.play('tap', { gain: 0.35, rate: 0.7 })
+            this.hear('bone', 'tap', undefined, { gain: 0.6, rate: this.voice() })
             this.pop(at, String(e.d))
           }
-          w.sfx('thud', at, { gain: 0.5 })
+          if (e.by !== v.n) this.hear('bone', 'thud', at, { gain: 0.6, range: 45 })
         }
         break
       }
       case 'gulp':
-        w.sfx('plop', mine ? undefined : at, { gain: 0.4, rate: 0.62 })
+        this.hear('gulp', 'plop', mine ? undefined : at, { gain: 0.8, rate: 0.72 })
+        this.hear('bone', 'bump', mine ? undefined : at, { gain: 0.35, rate: 0.85 })
         if (at) this.blood(at, 8)
         break
       case 'death':
         if (at) {
           this.blood(at, 14 + e.size * 2, 1 + e.size * 0.3)
-          w.sfx('splash', at, { gain: mine ? 0.45 : 0.22, rate: 0.55 })
+          this.hear('bubbles', 'splash', at, { gain: mine ? 0.8 : 0.5, rate: 0.7 })
         }
         break
       case 'grab':
@@ -348,7 +394,7 @@ export class Game {
         if (mine || e.t === v.n) w.shake(0.35)
         break
       case 'free':
-        w.sfx('splash', at, { gain: 0.3 })
+        this.hear('swim', 'splash', at, { gain: 0.8, rate: 1.2 })
         break
       case 'cast':
         if (!at) break
@@ -365,11 +411,11 @@ export class Game {
             alpha: 0.5,
           })
           this.bubbles(at, 50, 6)
-          w.sfx('splash', at, { gain: 0.8, rate: 0.45 })
+          this.hear('big', 'splash', at, { gain: 1, rate: 0.65, range: 90 })
           w.shake(0.4)
         } else {
           this.bubbles(at, 12, 1.2)
-          w.sfx('whoosh', mine ? undefined : at, { gain: 0.38, rate: 0.65 })
+          this.hear('swim', 'whoosh', mine ? undefined : at, { gain: 0.8, rate: 1.25 })
         }
         break
       case 'hide':
@@ -383,7 +429,7 @@ export class Game {
         w.sfx('pencil', at, { gain: 1.4, rate: 0.6 })
         break
       case 'hauled':
-        w.sfx('splash', at)
+        this.hear('big', 'splash', at, { gain: 0.9, range: 90 })
         w.fx.burst('splash', at!.x, 0.2, at!.z, { n: 90, area: 7, size: 0.12, speed: 9 })
         break
       case 'launch':
@@ -396,7 +442,7 @@ export class Game {
         break
       case 'bait':
         w.fx.burst('splash', at!.x, 0.1, at!.z, { n: 40, area: 6, size: 0.08 })
-        w.sfx('plop', at, { gain: 0.7 })
+        this.hear('splash', 'plop', at, { gain: 0.8 })
         break
       case 'ram':
         w.sfx('crash', at, { range: 95 })
@@ -414,7 +460,7 @@ export class Game {
         break
       case 'stage':
         this.stage = { t: this.clock, mark: e.mark }
-        w.audio.play('splash', { gain: 0.23, rate: 0.8 })
+        this.hear('bubbles', 'bubble', undefined, { gain: 0.6 })
         if (this.me) w.fx.burst('magic', this.me.x, this.me.y, this.me.z, { n: 40, speed: 5 })
         this.onUi()
         break
@@ -510,6 +556,7 @@ export class Game {
     } else this.ground.update(eye.x, eye.z, 1)
     this.surface.mesh.position.set(Math.round(eye.x / 8) * 8, 0, Math.round(eye.z / 8) * 8)
     this.expedition.update(v, this.time, this.climate)
+    this.boats.update(v, live ? this.pred.state : undefined, this.time, dt)
     this.flora.update(eye, this.climate.below, far)
     this.crowd(v, dt)
     this.pantry.update(
@@ -558,6 +605,7 @@ export class Game {
       this.w.pointer = false
       this.onUi()
     }
+    this.boats.accept(v)
     const here = new Set<number>()
     for (const r of v.a as Row[]) {
       here.add(r.n)
@@ -581,6 +629,7 @@ export class Game {
           g: r.g,
           y: 0,
           bled: 0,
+          breath: Math.random() * 3,
         }
         this.actors.set(r.n, a)
       }
@@ -620,11 +669,21 @@ export class Game {
       const sent = this.pred.push(command)
       w.send({ type: 'move', key: pack(sent.seq, command) })
       const b = this.pred.state!
-      if (b.camera && b.casts !== casts) this.expedition.shutter(sent.seq)
+      if (b.camera && b.casts !== casts) {
+        this.expedition.shutter(sent.seq)
+        this.hear('shutter', 'tap', undefined, { gain: 0.7 })
+      }
       if (b.leaps !== this.leaps) {
         this.leaps = b.leaps
-        this.splash(b, b.vy)
+        this.splash(b, b.vy, lengthOf(kinds[b.k], b.g))
       }
+      // Coming down again.
+      const out = b.leaps > 0 && b.air && !b.land
+      if (this.flying && b.y <= 0 && !b.land) {
+        this.splash(b, Math.max(3, -before.vy), lengthOf(kinds[b.k], b.g))
+        w.shake(0.12 + lengthOf(kinds[b.k], b.g) * 0.025)
+      }
+      this.flying = out && b.y > 0
     }
     this.pred.settle(dt)
     const b = this.pred.view()!,
@@ -632,7 +691,7 @@ export class Game {
       l = lengthOf(kind, b.g)
     if (!this.mine || this.mine.kind !== kind) {
       if (this.mine) this.zoo.give(this.mine.kind, this.mine.beast)
-      this.mine = { kind, beast: this.zoo.take(kind), bite: 0, flash: 0, turn: 0, yaw: b.yaw, g: b.g }
+      this.mine = { kind, beast: this.zoo.take(kind), bite: 0, flash: 0, turn: 0, yaw: b.yaw, g: b.g, gape: 0 }
       this.camera.set(b.x, b.y, b.z)
       this.shoreView = b.land ? 1 : 0
       if (this.model) this.zoo.give(this.model.kind, this.model.beast)
@@ -641,16 +700,47 @@ export class Game {
     const m = this.mine
     if (kind === 'human') {
       m.beast.root.visible = false
-      this.expedition.firstPerson(b, this.yaw, this.pitch, this.clock)
+      // The view swings with the boat, and lines up with the bow at the wheel.
+      const deck = aboard(b)
+      if (b.helm && !this.helm) {
+        this.yaw = b.byaw!
+        this.pitch = -0.1
+      } else if (deck && this.byaw !== undefined) this.yaw += gap(b.byaw!, this.byaw)
+      this.helm = !!b.helm
+      this.byaw = deck ? b.byaw : undefined
+      this.expedition.firstPerson(b, this.yaw, this.pitch, this.clock, deck ? this.boats.bob(b.x, b.z, this.time) : 0)
+      if (!b.land) this.strokes(Math.hypot(b.vx, b.vy, b.vz), 1.8, dt)
       return
     }
     m.beast.paint(this.view?.me?.coat ?? 0)
     m.g += (b.g - m.g) * Math.min(1, dt * 3)
-    const eating = filterFeeder(kind) && i.bits & bits.bite
-    m.bite = eating ? 1 : Math.max(0, m.bite - dt * 3.4)
+    const feeder = filterFeeder(kind),
+      me = this.view?.me,
+      aim = me?.mouth
+    if (
+      !feeder &&
+      i.bits & bits.bite &&
+      this.clock >= this.biteNext &&
+      (me?.wait ?? 0) < 0.06 &&
+      b.lock === Lock.free &&
+      !b.tuck &&
+      !b.rest &&
+      !me?.grip
+    ) {
+      this.biteNext = this.clock + (aim?.food && !aim.animal ? rules.eatWait : biteWait(kind, b.g))
+      this.snap()
+    }
+    const was = m.bite
+    m.bite = feeder ? (i.bits & bits.bite ? 1 : 0) : Math.max(0, m.bite - dt / biteTime)
+    if (!feeder && was > 0.44 && m.bite <= 0.44) this.hear('snap', 'swipe', undefined, { gain: 0.34, rate: this.voice() })
+    // The mouth starts to open as something comes within reach.
+    m.gape += ((feeder ? 0 : aim?.animal ? 0.34 : aim?.food ? 0.2 : 0) - m.gape) * Math.min(1, dt * 9)
     m.flash = Math.max(0, m.flash - dt * 4)
-    this.place(m.beast, kind, m.g, b, m, dt, {
-      speed: Math.hypot(b.vx, b.vy, b.vz),
+    const pace = Math.hypot(b.vx, b.vy, b.vz),
+      leap = b.air && !b.land && !species[kind].flies && pace > 1
+    if (!b.land && !b.air) this.strokes(pace, l, dt)
+    this.place(m.beast, kind, m.g, leap ? { ...b, pitch: Math.asin(clamp(b.vy / pace, -0.95, 0.95)) } : b, m, dt, {
+      speed: pace,
       run: !!(i.bits & bits.run) && !b.tired,
       land: b.land,
       air: b.air,
@@ -658,7 +748,8 @@ export class Game {
       tuck: b.tuck,
       dash: b.dash > 0,
       ghost: b.camo ? 0.72 : 0,
-      bite: m.bite,
+      bite: feeder ? m.bite : Math.max(chomp(m.bite), m.gape),
+      lunge: feeder ? 0 : lunge(m.bite),
       flash: m.flash,
     })
     m.beast.root.visible = b.lock !== Lock.hidden
@@ -697,11 +788,20 @@ export class Game {
       y += (c.y + lift - y) * 0.24
       z += (c.z - z) * 0.24
     }
-    // Never leave the lens half in and half out of the water.
     const s = swell(x, z, sea.tide.value)
+    // Follow a leap from above the water, where it can be seen.
+    const leaping = b.air && !b.land && !species[kinds[b.k]].flies && b.y > 0
+    this.rise += ((leaping ? 1 : 0) - this.rise) * Math.min(1, dt * (leaping ? 15 : 4))
+    if (this.rise > 0.02) y = Math.max(y, y + (s + 1 + size * 0.3 - y) * this.rise)
+    // Never leave the lens half in and half out of the water.
     if (Math.abs(y - s) < 0.22) y = s + (y > s ? 0.22 : -0.22)
     w.camera.position.set(x, y, z)
-    w.camera.lookAt(c.x + d.x * size, c.y + d.y * size + lift * 0.72, c.z + d.z * size)
+    const air = this.rise
+    w.camera.lookAt(
+      c.x + d.x * size * (1 - air),
+      c.y + (d.y * size + lift * 0.72) * (1 - air) + size * 0.05 * air,
+      c.z + d.z * size * (1 - air),
+    )
     w.shiftScale = 0.3 + size * 0.12
     const fov = 62 + (b.dash > 0 ? 9 : run > 1.05 && Math.hypot(b.vx, b.vz) > 3 ? 4 : 0)
     w.camera.fov += (fov - w.camera.fov) * Math.min(1, dt * 6)
@@ -736,6 +836,7 @@ export class Game {
       dash: boolean
       ghost: number
       bite: number
+      lunge: number
       flash: number
     },
   ) {
@@ -744,6 +845,10 @@ export class Game {
     s.yaw = b.yaw
     s.turn += (clamp(rate / 3.2, -1, 1) - s.turn) * Math.min(1, dt * 6)
     o.root.position.set(b.x, b.y, b.z)
+    if (p.lunge) {
+      const d = look(b.yaw, b.pitch)
+      o.root.position.addScaledVector(new T.Vector3(d.x, d.y, d.z), p.lunge * l * 0.1)
+    }
     if (p.land && kind !== 'human')
       o.root.position.y -= radiusOf(kind, g) * (kind === 'crab' ? 0.35 : kind === 'gull' ? 0.2 : 0.3)
     o.root.scale.setScalar(l)
@@ -784,7 +889,7 @@ export class Game {
       air: p.air,
       rest: p.rest,
       tuck: p.tuck,
-      bite: Math.sin(Math.min(1, p.bite) * Math.PI * (p.bite === 1 && filterFeeder(kind) ? 0.5 : 1)),
+      bite: p.bite,
       dash: p.dash,
       flash: p.flash * 0.7,
       ghost: p.ghost,
@@ -792,33 +897,47 @@ export class Game {
       armed: p.armed,
     })
   }
-  private splash(p: { x: number; z: number }, force: number) {
-    this.w.fx.burst('splash', p.x, 0.1, p.z, {
-      n: clamp(Math.round(force * 14), 16, 130),
-      speed: 2.4 + force * 0.6,
-      area: 0.7,
-      size: 0.07,
+  // Smaller animals bite and swallow at a higher pitch.
+  private voice() {
+    const m = this.mine
+    return m ? clamp(1.45 - Math.log2(1 + lengthOf(m.kind, m.g)) * 0.2, 0.62, 1.4) : 1
+  }
+  private snap() {
+    this.biteAt = this.clock
+    if (this.mine) this.mine.bite = 0.94
+  }
+  // Water rushing past with every stroke.
+  private strokes(speed: number, l: number, dt: number) {
+    const effort = clamp(speed / 14, 0, 1)
+    if (speed < 0.8) return
+    this.stroke += dt * (0.5 + effort * 1.7)
+    if (this.stroke < 1) return
+    this.stroke = 0
+    this.sound.play('swim', undefined, { gain: 0.1 + effort * 0.34, rate: clamp(1.35 - l * 0.06, 0.7, 1.3) + effort * 0.2 })
+  }
+  private splash(p: { x: number; z: number }, force: number, size = 1) {
+    const { fx } = this.w,
+      wide = 0.5 + size * 0.22,
+      heavy = clamp(force * (0.6 + size * 0.16), 1, 22)
+    fx.burst('splash', p.x, 0.1, p.z, {
+      n: clamp(Math.round(heavy * 13), 16, 190),
+      speed: 2.2 + force * 0.55 + size * 0.25,
+      area: wide,
+      size: 0.06 + size * 0.008,
       stretch: 0.03,
     })
-    this.w.fx.burst('foam', p.x, 0.15, p.z, {
-      n: clamp(Math.round(force * 2), 3, 16),
+    fx.burst('foam', p.x, 0.15, p.z, {
+      n: clamp(Math.round(heavy * 2.4), 3, 30),
       speed: 1 + force * 0.25,
-      area: 0.7,
-      size: 0.5,
+      area: wide,
+      size: 0.45 + size * 0.1,
       alpha: 0.5,
       color: 0xf4ffff,
     })
-    this.w.fx.emit(p.x, 0.12, p.z, {
-      sprite: 'ring',
-      n: 1,
-      color: 0xffffff,
-      size: 0.8,
-      grow: 5,
-      life: 0.9,
-      speed: 0,
-      alpha: 0.4,
-    })
-    this.w.sfx('splash', { x: p.x, y: 0, z: p.z }, { gain: clamp(force / 9, 0.3, 1) })
+    this.bubbles({ x: p.x, y: -0.6 - size * 0.15, z: p.z }, clamp(Math.round(heavy * 3), 8, 50), wide)
+    const at = { x: p.x, y: 0, z: p.z }
+    if (heavy > 6.5) this.hear('big', 'splash', at, { gain: clamp(heavy / 12, 0.55, 1.2), rate: clamp(1.15 - size * 0.05, 0.7, 1.1), range: 90 })
+    else this.hear('splash', 'splash', at, { gain: clamp(heavy / 7, 0.3, 0.9), rate: clamp(1.25 - size * 0.08, 0.85, 1.25) })
   }
   // Species screen: a slow look at the nursery of the chosen zone.
   private browse(v: Full, dt: number, t: number) {
@@ -880,7 +999,7 @@ export class Game {
       air: !!s.flies,
       rest: false,
       tuck: false,
-      bite: Math.max(0, Math.sin(t * 0.8)) ** 20,
+      bite: filterFeeder(this.pick) ? Math.max(0, Math.sin(t * 0.5)) ** 6 : chomp(1 - ((t * 0.32) % 1) * 3.2),
       dash: false,
       flash: 0,
       ghost: 0,
@@ -893,7 +1012,10 @@ export class Game {
       const r = (a.line.at() ?? a.last) as Row,
         l = lengthOf(a.kind, r.g)
       a.g += (r.g - a.g) * Math.min(1, dt * 3)
-      a.bite = flag(r.f, 64) ? 1 : Math.max(0, a.bite - dt * 3.4)
+      const feeder = filterFeeder(a.kind),
+        was = a.bite
+      a.bite = feeder ? (flag(r.f, 64) ? 1 : 0) : Math.max(0, a.bite - dt / biteTime)
+      if (!feeder && was > 0.44 && a.bite <= 0.44) this.hear('snap', 'swipe', r, { gain: 0.5, range: 30 })
       a.flash = Math.max(0, a.flash - dt * 4)
       const near = Math.hypot(
         r.x - this.w.camera.position.x,
@@ -904,7 +1026,13 @@ export class Game {
       if (v.me?.dive && a.kind === 'human' && near < 0.65) a.beast.root.visible = false
       if (!a.beast.root.visible) continue
       a.beast.paint(a.last.coat)
-      this.place(a.beast, a.kind, a.g, r, a, dt, {
+      let at: { x: number; y: number; z: number; yaw: number; pitch: number } = r
+      const rise = a.y ? (r.y - a.y) / Math.max(dt, 0.004) : 0
+      // Leaping bodies point along their flight. People on deck ride the swell.
+      if (flag(r.f, 512) && !flag(r.f, 8) && !species[a.kind].flies && r.v > 2)
+        at = { ...r, pitch: Math.asin(clamp(rise / r.v, -0.95, 0.95)) }
+      else if (a.kind === 'human' && flag(r.f, 8) && r.y > 2.5) at = { ...r, y: r.y + this.boats.bob(r.x, r.z, this.time) }
+      this.place(a.beast, a.kind, a.g, at, a, dt, {
         speed: r.v,
         armed: a.last.armed,
         run: flag(r.f, 256),
@@ -914,11 +1042,20 @@ export class Game {
         tuck: flag(r.f, 2),
         dash: flag(r.f, 32),
         ghost: flag(r.f, 1) ? 0.95 : 0,
-        bite: a.bite,
+        bite: feeder ? a.bite : Math.max(chomp(a.bite), flag(r.f, 32) && species[a.kind].hunter ? 0.4 : 0),
+        lunge: feeder ? 0 : lunge(a.bite),
         flash: a.flash,
       })
       // Leaping animals splash on the way out and back in.
-      if (a.y < 0 !== r.y < 0 && a.y && near < 90 && a.kind !== 'gull') this.splash(r, Math.min(9, 3 + l))
+      if (a.y < 0 !== r.y < 0 && a.y && near < 90 && a.kind !== 'gull' && !flag(r.f, 8))
+        this.splash(r, Math.min(9, 3 + l), l)
+      if (a.kind === 'human' && r.y < -0.5 && (a.breath -= dt) < 0) {
+        a.breath = 2.6 + Math.random() * 2
+        this.bubbles({ x: r.x, y: r.y + 0.1, z: r.z }, 9, 0.12)
+        if (near < 18) this.sound.play('bubbles', r, { gain: 0.35, range: 20 })
+      }
+      if (flag(r.f, 32) && l > 1.5 && near < 30 && Math.random() < dt * 2)
+        this.hear('swim', 'whoosh', r, { gain: 0.7, rate: 1.1, range: 34, gap: 0.5 })
       a.y = r.y
       if (flag(r.f, 16) && near < 42 && (a.bled += dt) > 0.22) {
         a.bled = 0
@@ -1203,13 +1340,34 @@ export class Game {
       b = this.me,
       surge = 0.5 + 0.32 * Math.sin(this.clock * 0.91) + 0.18 * Math.sin(this.clock * 1.43),
       speed = b ? clamp(Math.hypot(b.vx, b.vy, b.vz) / 16, 0, 1) : 0
+    const own = this.sound.loaded,
+      { engine } = this.boats
+    // Synthesized water only fills in until the recordings arrive.
     audio.loop('sea', 'sea', {
-      gain: deep ? 0.12 + speed * 0.12 + breath * 0.045 : 0.12 + 0.1 * surge,
+      gain: own ? 0 : deep ? 0.12 + speed * 0.12 + breath * 0.045 : 0.12 + 0.1 * surge,
       freq: 1,
       tone: deep ? 0.32 + speed * 0.38 + breath * 0.17 : 0.85 + surge * 0.65,
     })
-    audio.loop('wind', 'wind', { gain: deep ? 0 : 0.06 + 0.035 * surge, freq: 1 })
-    this.calls.update(this.w, v, deep, dt)
+    audio.loop('wind', 'wind', { gain: deep ? 0 : 0.045 + 0.03 * surge, freq: 1 })
+    this.sound.update(v, deep, dt)
+    const depth = Math.max(0, -this.w.camera.position.y)
+    this.sound.loop('under', deep ? 0.55 + speed * 0.3 : 0, { tone: 5200 * Math.exp(-depth / 45) + 500 + speed * 2500, rate: 0.94 + speed * 0.1 })
+    // From just below, the waves are still a dull rumble overhead.
+    this.sound.loop('waves', deep ? 0.3 * Math.exp(-depth / 5) : 0.5 * Math.exp(-Math.max(0, this.w.camera.position.y) / 40) + 0.08, {
+      tone: deep ? 420 : 15000,
+    })
+    this.sound.loop('breath', v.me?.dive && deep ? 0.34 : 0, { tone: 5200 })
+    const right = this.w.camera.matrixWorld.elements,
+      ex = engine.x - this.w.camera.position.x,
+      ez = engine.z - this.w.camera.position.z,
+      far = Math.hypot(ex, ez)
+    this.sound.loop('engine', engine.d < 110 ? 0.62 * (1 - Math.max(0, engine.d) / 110) ** 2 : 0, {
+      rate: 0.85 + Math.min(1, Math.abs(engine.v) / 15) * 0.85,
+      tone: deep ? 620 : 7000,
+      pan: far > 5 ? clamp((ex * right[0] + ez * right[2]) / far, -0.8, 0.8) : 0,
+    })
+    if (deep !== this.wet && v.me) this.hear(deep ? 'bubbles' : 'splash', 'plop', undefined, { gain: 0.3, gap: 0.8 })
+    this.wet = deep
   }
   // The place shown in the interface.
   here() {

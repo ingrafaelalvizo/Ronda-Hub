@@ -49,8 +49,139 @@ export type Mind = {
   shoal: number // school id
   until: number // end of the current chase or rest
   idle: number
+  foe: string // whoever wounded me, until `rage`
+  rage: number
+  fear: string // an attacker far too big to fight, until `fearful`
+  fearful: number
 }
+export const blankMind = (zone: Zone, goal: V): Mind => ({
+  zone,
+  goal,
+  lo: 1,
+  hi: 1,
+  slot: 0,
+  next: 0,
+  flee: '',
+  prey: '',
+  bait: -1,
+  shoal: 0,
+  until: 0,
+  idle: 0,
+  foe: '',
+  rage: 0,
+  fear: '',
+  fearful: 0,
+})
 const gap = (a: V, b: V) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+
+// A wound makes an animal turn on whoever caused it. Only a really large gap in
+// size, or a wound that nearly killed it, makes it run instead. Parents and
+// pod mates join in.
+export function provoke(s: Sim, t: Animal, by: Animal) {
+  const size = lengthOf(by.kind, by.b.g)
+  const rouse = (a: Animal) => {
+    const m = a.mind
+    if (!a.bot || !m || a === by) return
+    const ratio = size / lengthOf(a.kind, a.b.g)
+    if (
+      a.kind === 'human' ||
+      m.parentSlot !== undefined ||
+      ratio > rules.brave ||
+      ratio < rules.mite ||
+      spent(a)
+    ) {
+      m.foe = ''
+      m.fear = by.id
+      m.fearful = s.time + 6
+    } else {
+      m.foe = by.id
+      m.rage = s.time + rules.rage
+      a.b.camo = false
+    }
+  }
+  rouse(t)
+  if (t.kind !== 'orca' && t.kind !== 'dolphin' && t.mind?.parentSlot === undefined) return
+  for (const q of s.near(t.b, 30)) {
+    if (q === t || q.kind !== t.kind || q.mind?.zone !== t.mind?.zone || q.mind?.parentSlot !== undefined) continue
+    if (t.kind === 'whale' && q.mind?.slot !== t.mind?.parentSlot) continue
+    if (size / lengthOf(q.kind, q.b.g) <= rules.brave) rouse(q)
+  }
+}
+const spent = (a: Animal) => a.hp < hpOf(a.kind, a.b.g) * 0.2
+// The opponent of a fight that is still worth having.
+function rival(s: Sim, a: Animal) {
+  const m = a.mind!,
+    t = m.foe ? s.byId.get(m.foe) : undefined
+  if (!t) return
+  if (spent(a)) {
+    m.fear = t.id
+    m.fearful = s.time + 6
+  } else if (
+    s.time < m.rage &&
+    s.fair(a, t) &&
+    !t.b.camo &&
+    gap(t.b, a.b) < 45 &&
+    !(species[a.kind].flies && t.b.y < -2.2)
+  )
+    return t
+  m.foe = ''
+}
+// Predators that would eat this penguin, or that its neighbours are running from.
+function alarm(s: Sim, a: Animal) {
+  const m = a.mind!,
+    b = a.b
+  if (s.time >= m.next) {
+    m.next = s.time + 0.2 + (a.n % 5) * 0.02
+    let best = Infinity,
+      found = ''
+    for (const t of s.near(b, 34)) {
+      const d = gap(t.b, b)
+      if (t.kind === a.kind) {
+        const q = t.mind
+        if (d < 9 && q && q.fearful > s.time + 2 && !found) found = q.fear
+        continue
+      }
+      const l = lengthOf(t.kind, t.b.g)
+      if (!s.hunts(t, a) || t.b.camo || l < lengthOf(a.kind, b.g) * 0.75) continue
+      // A rushing hunter is noticed sooner than a drifting one.
+      const v = d * (t.b.held & bits.run ? 0.6 : 1)
+      if (v < 11 + l * 1.7 && v < best) {
+        best = v
+        found = t.id
+      }
+    }
+    if (found) {
+      m.fear = found
+      m.fearful = s.time + 3
+    }
+  }
+  const t = s.time < m.fearful ? s.byId.get(m.fear) : undefined
+  return s.live(t) ? t : undefined
+}
+function escape(s: Sim, a: Animal, t: Animal): Input {
+  const b = a.b,
+    d = gap(t.b, b) || 1,
+    shore = snowLine(b.x)
+  let x = (b.x - t.b.x) / d,
+    z = (b.z - t.b.z) / d,
+    out = bits.fwd
+  if (b.land) {
+    // Safe on the snow: toboggan inland while the hunter is close, then stand and watch.
+    if (d > 16 || b.z < shore - 26) return { yaw: Math.atan2(b.x - t.b.x, b.z - t.b.z) + Math.PI, pitch: 0, bits: 0 }
+    z = -Math.abs(z) - 0.9
+    out |= bits.run
+  } else {
+    // Head for the ice, unless the hunter is waiting in that direction.
+    if (z < 0.55) z -= 0.9
+    const weave = Math.sin(s.time * 3.1 + a.n) * 0.45
+    ;[x, z] = [x - z * weave, z + x * weave]
+    if (d < 20) out |= bits.run
+    if (d < 10 && !(b.held & bits.power)) out |= bits.power
+    if (b.z < shore + 16) out |= bits.up
+  }
+  const depth = b.z < shore + 16 ? 0.5 : clamp(-3.5 - b.y, -5, 5) * 0.12
+  return { yaw: Math.atan2(-x, -z), pitch: b.land ? 0 : clamp(depth, -0.7, 0.7), bits: out }
+}
 
 // Each bird gets an 18 s turn per 90 s. Others waddle on the snow or
 // return to their colony. Aim for individual krill instead of the school centre.
@@ -108,7 +239,11 @@ export function think(s: Sim, a: Animal): Input {
       bits: bits.fwd | bits.run,
     }
   if (b.lock !== Lock.free) return { yaw: b.yaw, pitch: 0, bits: 0 }
-  if (a.kind === 'penguin') return penguin(s, a)
+  const foe = rival(s, a)
+  if (a.kind === 'penguin' && !foe) {
+    const hunter = alarm(s, a)
+    return hunter ? escape(s, a, hunter) : penguin(s, a)
+  }
 
   if (s.time >= m.next) {
     if ((a.kind === 'whale' || a.kind === 'dolphin' || a.kind === 'orca') && m.slot % 3 === 0) {
@@ -169,6 +304,8 @@ export function think(s: Sim, a: Animal): Input {
       if (!t.bot && !snatch && (s.time - t.born < rules.mercy || (t.b.g < 0.2 && s.time < m.until + 20)))
         continue
       if (k.flies && t.b.y < -2.2) continue
+      // Wild hunters leave visiting divers alone. Players may not.
+      if (t.kind === 'human' && t.bot) continue
       if (d < close) {
         close = d
         food = t
@@ -226,19 +363,31 @@ export function think(s: Sim, a: Animal): Input {
   }
   // Heal in a quiet moment.
   const hurt = a.hp < hpOf(a.kind, b.g) * 0.45 || a.bleed > 5
-  if (hurt && !m.flee && !m.prey && s.time - a.hurtAt > 4 && !k.flies)
+  if (hurt && !foe && s.time > m.fearful && !m.flee && !m.prey && s.time - a.hurtAt > 4 && !k.flies)
     return { yaw: b.yaw, pitch: 0, bits: b.rest ? 0 : bits.rest & ~b.held }
 
   let to: V = m.goal,
     run = false,
     bite = false,
     power = false
-  const flee = s.byId.get(m.flee),
+  const flee = foe ? undefined : s.byId.get(m.flee || (s.time < m.fearful ? m.fear : '')),
     prey = s.byId.get(m.prey),
     leader = m.leader && s.byId.get(m.leader)
   const calf = m.parentSlot !== undefined
   const young = m.calf && s.byId.get(m.calf)
-  if (young && s.live(young) && !flee && gap(b, young.b) > Math.max(14, l * 0.6)) {
+  if (
+    a.kind === 'shark' &&
+    !m.home &&
+    !foe &&
+    !flee &&
+    !prey &&
+    b.y > -24 &&
+    (s.time + a.n * 11) % 53 < 4.5 &&
+    floor(b.x, b.z) < -13
+  )
+    // Roaming sharks launch themselves out of the water now and then.
+    return { yaw: b.yaw, pitch: 1.15, bits: bits.fwd | bits.run }
+  if (young && s.live(young) && !foe && !flee && gap(b, young.b) > Math.max(14, l * 0.6)) {
     // Turn back for a lagging calf instead of leaving it to sprint until exhausted.
     return {
       yaw: Math.atan2(b.x - young.b.x, b.z - young.b.z),
@@ -246,7 +395,18 @@ export function think(s: Sim, a: Animal): Input {
       bits: gap(b, young.b) > 25 ? bits.fwd : 0,
     }
   }
-  if (leader && s.live(leader) && (calf || gap(b, leader.b) > 21 || (!prey && !m.shoal && m.bait < 0))) {
+  if (foe) {
+    if (!foe.bot) foe.hunted = s.time + 1
+    const d = gap(foe.b, b),
+      lead = clamp(d / 14, 0, 0.7)
+    to = { x: foe.b.x + foe.b.vx * lead, y: foe.b.y + foe.b.vy * lead, z: foe.b.z + foe.b.vz * lead }
+    run = d > l * 0.9 && b.st > staminaOf(a.kind, b.g) * 0.12
+    bite = d < l * 0.75 + radiusOf(foe.kind, foe.b.g) + 0.9
+    if (filterFeeder(a.kind)) power = d < l * 0.85 + 1
+    else if (k.ability === 'sting') power = d < l * 0.9 + radiusOf(foe.kind, foe.b.g) + 0.5
+    else if (a.kind !== 'turtle' && a.kind !== 'octopus')
+      power = d < l * 1.7 + 3 && d > l * 0.5 && (a.n + Math.floor(s.time)) % 3 === 0
+  } else if (leader && s.live(leader) && (calf || gap(b, leader.b) > 21 || (!prey && !m.shoal && m.bait < 0))) {
     const p = leader.b,
       side = calf ? Math.max(2.1, lengthOf(leader.kind, p.g) * 0.35) : m.slot % 3 === 1 ? -7 : 7,
       behind = calf ? side * 0.55 : 5
@@ -334,7 +494,7 @@ export function think(s: Sim, a: Animal): Input {
     if (!prey && m.bait < 0 && !m.shoal) dy = Math.max(9 + (a.n % 8), Math.max(0, f) + 7) - b.y
   } else if (!k.crawls) {
     if (b.y < f + l * 0.4 + 1.2 && !bite) dy = Math.max(dy, 3 + l)
-    if (b.y > -1 - l * 0.12 && !prey) dy = Math.min(dy, -0.5)
+    if (b.y > -1 - l * 0.12 && !prey && !foe) dy = Math.min(dy, -0.5)
   }
   let pitch = clamp(Math.atan2(dy, flat + 0.01), -1.2, 1.2),
     aim = yaw

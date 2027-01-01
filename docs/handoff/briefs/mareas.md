@@ -1,0 +1,9 @@
+Game: `games/mareas` (Tide Club). Mini golf by the sea, 1–8 players. Weak today: six flat rectangular greens, toy physics, barely any interface. Treat it as a rebuild with the same name and theme.
+Target: the coziest, funniest online mini golf.
+- Physics: 3D ball on real terrain (slopes, bowls, ramps, loops, tubes, bumps), rolling resistance by surface, spin and banking off walls, lip-outs at the cup, water, sand, moving obstacles, wind-ups, launchers. Authoritative, deterministic, 60 Hz or finer, with instant local shot feedback. Everybody plays at the same time and can see the other balls. Option for ball collisions.
+- Courses: 3 themed courses of 9 holes: sunny harbour, storm lighthouse at night, underwater glass garden (choose something as good if you prefer), each hole with its own idea, a safe line and a risky ace line, hidden pearl. Prove in tests that every hole can be finished and that par is fair with an automated putter. Keep option `holes` values `3` and `6` valid. You may add a course option and `9`.
+- Look: comfy diorama with rich materials, animated sea, lighthouse beam, gulls, boats, crabs, spectators, flags, grass blades, golden light, tilt-shift style depth. Little animated caddie characters for each player that line up the putt, celebrate and sulk.
+- Controls: drag back to shoot with clear power and direction, preview line that fades with distance, fine aim, free camera orbit and zoom, keyboard and gamepad. Same input works on small windows.
+- Party: optional wacky power-ups mode (magnet, sticky ball, giant ball, swap, gust), emotes, hole-in-one cinematic, scorecard animation, awards, ball skins, trails and hats saved per player.
+- Sound: soft putt, wood and stone bounce, cup rattle, sea, gulls, gentle music.
+e2e: after start both players click a button named exactly `Putt`, then `.links .info` must contain `1 / 9` (shot count of the limit). Keep those or tell me the replacement.

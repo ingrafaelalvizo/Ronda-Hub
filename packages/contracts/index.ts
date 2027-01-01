@@ -54,6 +54,7 @@ export interface PublicRoom {
 export interface Room {
   id: string
   leader: string
+  peerHost?: string // present when this player's browser runs the simulation
   game: string
   privacy: Privacy
   phase: Phase
@@ -109,7 +110,15 @@ export type HubAction =
       id: string
       reason?: string
     }
-  | { type: 'create'; game: string; privacy?: Privacy; options?: GameOptions; direct?: boolean; max?: number }
+  | {
+      type: 'create'
+      game: string
+      privacy?: Privacy
+      options?: GameOptions
+      direct?: boolean
+      max?: number
+      peerHosted?: boolean
+    }
   | { type: 'options'; privacy?: Privacy; options?: GameOptions; max?: number }
   | { type: 'join'; code: string; withParty?: boolean } // party code joins group + current room, room code joins just room unless withParty
   | { type: 'public'; room: string }
@@ -132,9 +141,14 @@ export type HubAction =
 
 // JSON WebSocket /ws. game payload is private to the active module.
 export type ClientMessage =
-  HubAction | { type: 'ping'; time: number } | { type: 'game'; matchId: string; data: unknown }
+  | HubAction
+  | { type: 'ping'; time: number }
+  | { type: 'game'; matchId: string; data: unknown }
+  | { type: 'peer'; roomId: string; to: string; data: string }
+  | { type: 'peerFinish'; matchId: string; scores: Score[] }
 export type ServerMessage =
   | { type: 'state'; state: HubState }
+  | { type: 'peer'; roomId: string; from: string; data: string }
   | { type: 'view'; matchId: string; state: unknown }
   | { type: 'pong'; time: number; now: number }
   | { type: 'game'; matchId: string; data: unknown }

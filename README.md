@@ -37,6 +37,14 @@ Cloud access is off by default. [Firebase setup and save behavior](docs/firebase
 
 Choose **Invite → Copy link** from home. Have a second player open that link in a different browser profile or a private window. Two tabs in one profile share a session. With a six-character code, choose **Join with code**. Links from the earlier Spanish version also work until their codes expire.
 
+### Host friends over the internet
+
+1. Open the published website, pick **Create room** on a game and leave **Room host** set to **My browser · invite only**. Share **Invite friends → Copy link** or the room code. Everyone uses the same website. You can play from different networks without installing anything or opening a router port.
+2. Guests choose **Connect directly** for a WebRTC data channel to the host, or **Use relay** to send game data through the website. Only use the direct option with people you trust, since peers can see one another’s network address. The host runs the simulation either way. **Relay** also works if a network blocks a direct connection. Click the connection badge to see the route or change your preference.
+3. The creator presses **Start game** and keeps their tab open. Closing that tab or leaving ends the hosted game. A guest can refresh and rejoin while the lobby is available. The host’s connection and computer affect the whole room. Round scores are temporary, and supported saves use a separate browser slot. Choose **Ronda server** for account progress or if the host has a weak upload connection.
+
+Browser hosting supports the ten games below in multiplayer modes. The website handles invitations, connection setup and optional relay. In serverless deployments, players still need the same live hub instance to join. Established direct players can continue a round if the hub loses the room, but new invitations and relay require a live lobby. For reliable rendezvous, host the site on a persistent Node instance. Direct connections use [Cloudflare’s public STUN service](https://developers.cloudflare.com/realtime/sfu/get-started/connection-patterns/) for network discovery.
+
 ### Solo on this device
 
 Choose **Play → Connection → This device · solo** for a local simulation in GalaxyKeepers, Code Blue Hospital, Car Mechanic, Flight Crew, OceanSurvival, Fifth Line, Rain District, Reef Rescue, Skybreak and Tide Club when the mode supports one player. Once loaded, the game can continue through a network outage. Closing or reloading the page ends the match. Local saves are separate from online progress. Choose **Online room** to use server saves, allow invites or reconnect to an active room.

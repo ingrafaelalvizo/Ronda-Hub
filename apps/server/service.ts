@@ -484,10 +484,13 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
           conflict(ws, 4003)
           return
         }
+        // A browser host may need to upload one filtered view per guest when direct paths fail.
+        // The larger allowance only applies while this authenticated user is hosting a room.
+        const hosting = hub.isPeerHost(id)
         if (
           binary ||
-          !limits.consume('total:' + id, 140) ||
-          !limits.consume('bytes:' + id, 2 * mb, 1000, Buffer.byteLength(raw.toString()))
+          !limits.consume('total:' + id, hosting ? 900 : 160) ||
+          !limits.consume('bytes:' + id, (hosting ? 12 : 2) * mb, 1000, Buffer.byteLength(raw.toString()))
         ) {
           conflict(ws, 1008)
           return
@@ -499,6 +502,8 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
             check(Number.isFinite(m.time))
             ws.send(JSON.stringify({ type: 'pong', time: m.time, now: Date.now() }), { compress: false })
           } else if (m.type === 'game') hub.play(id, m.matchId, m.data)
+          else if (m.type === 'peer') hub.peer(id, m.roomId, m.to, m.data)
+          else if (m.type === 'peerFinish') hub.peerFinish(id, m.matchId, m.scores)
           else {
             check(limits.consume('hub:' + id, 30), 'Please wait.')
             if (sensitive.has(m.type))
@@ -512,13 +517,13 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
       })
       hub.connect(
         id,
-        liveWriter((json, complete) => {
+        liveWriter((json, complete, relay) => {
           if (ws.readyState !== WebSocket.OPEN) return
           if (ws.bufferedAmount > 8 * mb) {
             conflict(ws, 1013)
             return
           }
-          ws.send(json, { compress: !!complete }, (error) => {
+          ws.send(json, { compress: !!complete || relay }, (error) => {
             if (error) ws.terminate()
             else complete?.()
           })

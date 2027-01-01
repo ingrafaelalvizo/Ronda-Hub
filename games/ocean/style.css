@@ -645,6 +645,10 @@
     opacity: 0.52;
   }
 }
+.oc-attacks {
+  display: flex;
+  gap: 8px;
+}
 .oc-power {
   position: relative;
   display: flex;

@@ -12,6 +12,10 @@ During play, the target button at the top shows your next move and flags urgent 
 
 ## Start with friends
 
+**Friends on different networks** can use **Create room → My browser · invite only** on the published website. Share the room link with **Invite friends**. Choose **Connect directly** to play over WebRTC with a trusted host or **Use relay** to keep your network address private from that host. The connection badge shows your current route and round-trip time. A blocked direct link automatically falls back to the website relay. The host should keep the game tab open and active. Leaving ends the room.
+
+Choose **Ronda server** to keep the game on the website server. Public rooms and games without a hosting selector always use the server.
+
 Use **Invite** from home to keep everyone together across games. With **Switch game**, pick a game and its settings, then choose **Suggest to party**. Everyone sees the proposed settings. A majority of the party must agree. In a private match, **Invite → Include party invite** lets guests opt in to staying together. To try this on one desktop, open the link in another browser profile or a private window.
 
 Choose **Create room** for a waiting lobby. **Host’s friends** lets friends join directly from the friends list. In an invite-only room, share the code or approve a request. Friends who arrive during a fixed-roster round keep their place for the next round.

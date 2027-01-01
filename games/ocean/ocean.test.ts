@@ -37,6 +37,8 @@ const world = (o: Partial<Record<string, string>> = {}) => {
   s.byId.clear()
   s.fleet.boats = []
   s.fleet.nets = []
+  s.people.tours = []
+  s.people.bathers = []
   return s
 }
 // Open water, far from ice and boats.
@@ -524,7 +526,7 @@ describe('Steering and wildlife', () => {
     q.y = -0.8
     q.panic = 1
     for (let i = 0; i < q.n; i++) expect(member(q, i, 4).y).toBeLessThan(-0.34)
-    for (const k of ['fish', 'tang', 'lionfish', 'tuna', 'ray', 'shark', 'whaleShark'] as const) {
+    for (const k of ['fish', 'tang', 'lionfish', 'tuna', 'ray', 'whaleShark'] as const) {
       const b = body(k, 1, deep.x, -2, deep.z)
       for (let i = 0; i < 120; i++)
         step(b, { yaw: 0, pitch: 1.2, bits: bits.fwd | bits.run | bits.up }, 1 / 60)

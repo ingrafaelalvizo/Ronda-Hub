@@ -31,6 +31,12 @@ export type Body = {
   lock: number
   slow: number // multiplier from wounds, nets and cold
   camera?: boolean // investigator's selected tool
+  // An investigator's own boat: place, heading, speed, and whether they are at the wheel.
+  bx?: number
+  bz?: number
+  byaw?: number
+  bv?: number
+  helm?: boolean
   held: number // bits of the previous input
 }
 export const bits = {
@@ -140,7 +146,7 @@ export function step(b: Body, i: Input, dt: number) {
     b.yaw = i.yaw
     b.pitch = i.pitch
     if (fresh(bits.pin) || fresh(bits.power)) b.camera = !b.camera
-    if (fresh(bits.bite) && b.cool <= 0) {
+    if (fresh(bits.bite) && b.cool <= 0 && !b.helm) {
       b.casts++
       b.cool = b.camera ? 0.75 : s.cool
     }
@@ -308,12 +314,17 @@ export function step(b: Body, i: Input, dt: number) {
   b.y += b.vy * dt
   b.z += b.vz * dt
   // A surface swimmer stays under the skin of the water unless it arrives with real speed.
-  const submerged = s.land === undefined && !s.flies && k !== 'dolphin' && k !== 'whale' && k !== 'orca'
+  const submerged =
+    s.land === undefined && !s.flies && k !== 'dolphin' && k !== 'whale' && k !== 'orca' && k !== 'shark'
   if (!submerged && under && b.y > -r * 0.35 && !s.flies) {
     if (b.vy < 4.2 && floor(b.x, b.z) < -r) {
       b.y = Math.min(b.y, -r * 0.35)
       b.vy = Math.min(b.vy, 0)
-    } else if (b.y >= 0) b.leaps++
+    } else if (b.y >= 0) {
+      b.leaps++
+      // A charging shark clears the water by about half its length, not by a tower block.
+      if (k === 'shark') b.vy = Math.min(b.vy, 7 + lengthOf(k, b.g) * 0.62)
+    }
   }
   // Large bodies cannot enter thin water.
   const draft = draftOf(k, b.g)
@@ -378,7 +389,7 @@ export function step(b: Body, i: Input, dt: number) {
     if (b.vy < 0) b.vy = 0
     b.land = s.land !== undefined && base > -r * 1.5
   }
-  // Keep fins below the troughs even during a vertical sprint. Cetaceans can breach.
+  // Keep fins below the troughs even during a vertical sprint. Cetaceans and sharks can breach.
   if (submerged) {
     const surface = -0.36 - r - Math.abs(Math.sin(b.pitch)) * lengthOf(k, b.g) * 0.4
     if (b.y > surface) {

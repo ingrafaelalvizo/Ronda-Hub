@@ -59,8 +59,8 @@ import { games, getGame } from '../../packages/contracts/catalog'
 import { dayNumber, featuredFirst } from '../../packages/contracts/rotation'
 import type { GameProps, Manifest } from '../../packages/game-sdk'
 import { useHub } from './network'
-import { Avatar, Icon } from './ui'
-import { Panels, Vote, type Panel, type UI } from './panels'
+import { Avatar, Icon, Modal } from './ui'
+import { HostConnection, Panels, Vote, type Panel, type UI } from './panels'
 import { GoalBar, Guide, roomLabels } from './goals/guide'
 import '@fontsource-variable/outfit'
 import '@fontsource-variable/space-grotesk'
@@ -671,6 +671,9 @@ function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
             : { friends: 'Friends only', private: 'Invite only', public: 'Public' }[r.privacy]}{' '}
           <span className="quiet">·</span> {r.members.length} of {r.max} players
         </div>
+        {!!r.peerHost && !waiting && !final && (host || ui.route?.choice === undefined) && (
+          <HostConnection ui={ui} />
+        )}
         {waiting && (
           <p role="status">
             You’re in the room. This round is already underway. Your seat is saved for the next round.
@@ -736,6 +739,9 @@ function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
                     <Avatar user={m} online={m.online} />
                     {m.name}
                     {m.id === r.leader && <Crown color="#f4c361" />}
+                    {r.peerHost === me.id && m.id !== me.id && m.online && !m.waiting && (
+                      <small>{ui.route?.direct.includes(m.id) ? 'Direct' : 'Relay'}</small>
+                    )}
                   </div>
                   <small>
                     {!m.online
@@ -820,6 +826,8 @@ function Active({ ui }: { ui: UI }) {
     Client = clients.get(game.id)!
   const waiting = r.members.some((m) => m.id === me.id && m.waiting)
   const full = r.phase === 'playing' && !waiting
+  const route = ui.route
+  const chooseRoute = full && !!r.peerHost && r.peerHost !== me.id && route?.choice === undefined && !panel
   return (
     <div className="active">
       <div className="gamebar spread">
@@ -838,13 +846,34 @@ function Active({ ui }: { ui: UI }) {
               {r.members.length}/{r.max}
             </button>
           )}
-          {r.max > 1 && (
+          {route && (
+            <button
+              className="barBtn peerRoute"
+              title={route.route === 'host' ? 'Show player connections' : 'Show connection to the host'}
+              onClick={() => open('members')}
+              data-testid="peer-route"
+              data-route={route.route}
+            >
+              <i className={route.route} />
+              {route.detached
+                ? 'Direct only'
+                : route.route === 'host'
+                  ? 'Hosting'
+                  : route.route === 'direct'
+                    ? 'Direct'
+                    : route.route === 'connecting'
+                      ? 'Connecting'
+                      : 'Relay'}
+              {route.ping !== undefined && !route.detached && ' · ' + route.ping + ' ms'}
+            </button>
+          )}
+          {r.max > 1 && !route?.detached && (
             <button className="barBtn" onClick={() => open('invite', 'room')}>
               <UserPlus />
               Invite
             </button>
           )}
-          {party && (
+          {party && !route?.detached && (
             <button className="barBtn" onClick={() => open('switch')}>
               <Gamepad2 />
               Switch game
@@ -853,8 +882,8 @@ function Active({ ui }: { ui: UI }) {
         </div>
         {!waiting && <GoalBar key={r.matchId ?? r.id} ui={ui} />}
         <div className="row">
-          {ping > 130 && <small>{ping} ms</small>}
-          {!ui.local && (
+          {!route && ping > 130 && <small>{ping} ms</small>}
+          {!ui.local && !route?.detached && (
             <>
               <Icon label="Quick chat" onClick={() => open('quick')}>
                 <MessageCircle />
@@ -899,7 +928,7 @@ function Active({ ui }: { ui: UI }) {
                 notify={notify}
                 subscribe={subscribe}
                 volume={volume}
-                paused={!!panel || !!status}
+                paused={!!panel || !!status || chooseRoute}
                 reducedMotion={reduced}
               />
             ) : (
@@ -909,6 +938,11 @@ function Active({ ui }: { ui: UI }) {
         </GameBoundary>
       ) : (
         <Lounge ui={ui} game={game} />
+      )}
+      {chooseRoute && (
+        <Modal title="Connect to host" close={() => ui.chooseDirect?.(false)}>
+          <HostConnection ui={ui} />
+        </Modal>
       )}
     </div>
   )

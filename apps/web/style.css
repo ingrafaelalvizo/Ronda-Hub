@@ -895,6 +895,35 @@ body:has(.active .regional[data-view='jet']) .toast {
   font-size: 14px;
   border-radius: 8px;
 }
+.gamebar .peerRoute i {
+  width: 8px;
+  height: 8px;
+  background: #ffc568;
+  border-radius: 100%;
+}
+.gamebar .peerRoute :is(.host, .direct) {
+  background: var(--lime);
+}
+.hostConnection {
+  display: grid;
+  gap: 8px;
+  background: #20252a;
+  padding: 14px 16px;
+  border: 1px solid #354442;
+  border-radius: 14px;
+}
+.hostConnection small {
+  line-height: 1.4;
+}
+@media (min-width: 1051px) and (max-height: 840px) {
+  .lobbyPanel:has(.hostConnection) {
+    gap: 10px;
+  }
+  .lobbyPanel .hostConnection {
+    gap: 4px;
+    padding: 10px 14px;
+  }
+}
 .lounge {
   display: grid;
   grid-template-columns: 1.1fr 1fr;
@@ -1234,4 +1263,7 @@ body:has(.active .regional[data-view='jet']) .toast {
   border: 1px solid #ffffff18;
   border-radius: 14px;
 }
-.lobbyBots select { width: auto; max-width: 100%; }
+.lobbyBots select {
+  width: auto;
+  max-width: 100%;
+}

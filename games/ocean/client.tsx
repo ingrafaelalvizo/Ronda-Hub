@@ -46,7 +46,6 @@ import {
 import { markings, paleSpots, pigments } from './coat'
 import { destination, migrationAt, migrationRate, migrationZones, route, stopRadius } from './migration'
 import { Investigator, InvestigatorCard, DiveGuide } from './investigator'
-import { yacht } from './dive'
 import { Lock } from './move'
 import { Game, type Full } from './scene'
 import { half, safe } from './world'
@@ -525,7 +524,10 @@ function Creature({ p, v, g }: { p: GameProps; v: Full; g: Game }) {
         />
       </Slot>
       <Slot at="bottom" className="oc-bottom">
-        <Power g={g} kind={kind} />
+        <div className="oc-attacks">
+          {!filterFeeder(kind) && <Jaws v={v} />}
+          <Power g={g} kind={kind} />
+        </div>
         <Prompts list={prompts} />
       </Slot>
       <Slot at="bottom-right" className="oc-corner">
@@ -840,6 +842,20 @@ function BiteCue({ v, friends }: { v: Full; friends?: string[] }) {
     </div>
   )
 }
+function Jaws({ v }: { v: Full }) {
+  const { wait, waitFull } = v.me!
+  return (
+    <div
+      className={'oc-power' + (wait > 0 ? ' is-wait' : '')}
+      style={{ '--f': 1 - wait / Math.max(0.1, waitFull) } as CSSProperties}
+    >
+      <Key>LMB</Key>
+      <b>Bite</b>
+      <span>{wait > 0.05 ? wait.toFixed(1) : 'Ready'}</span>
+      <i />
+    </div>
+  )
+}
 function Power({ g, kind }: { g: Game; kind: Kind }) {
   const s = species[kind],
     b = g.me,
@@ -1006,7 +1022,8 @@ function sketch(x: CanvasRenderingContext2D, g: Game, v: Full, size: number, zoo
       x.fillText(name, i + r + 4, j + 4)
     }
   }
-  if (v.me?.dive) dot(yacht.x, yacht.z, '#ffb24d', 6, 'Research boat')
+  for (const [, px, pz, , , owner] of v.sea.craft) if (owner !== v.n) dot(px, pz, '#ffe2a8', 3)
+  if (v.me?.dive) dot(b.bx!, b.bz!, '#ffb24d', 6, 'Research boat')
   else if (v.me) {
     const m = v.me.migration,
       path = route(m),

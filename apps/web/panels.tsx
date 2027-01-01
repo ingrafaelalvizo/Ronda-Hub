@@ -512,6 +512,9 @@ function Options({ ui }: { ui: UI }) {
   const [local, setLocal] = useState(
     () => ui.local || !me.registered || ['galaxykeepers', 'distrito', 'fifth-line'].includes(game.id),
   )
+  const [browser, setBrowser] = useState(panel?.name === 'options')
+  const canHost = !current && !propose && limit > 1 && supportsSolo(game.id)
+  const peerHosted = canHost && browser && privacy === 'private'
   const seats = setup || propose ? limit : max
   const canFit = seats >= size
   const settings = roomSettings(game, options)
@@ -523,12 +526,19 @@ function Options({ ui }: { ui: UI }) {
       </div>
       <Guide ui={ui} game={game.id} options={options} />
       <div className="setupFields">
-        {localGame && !ui.local && (
+        {(localGame || canHost) && !ui.local && (
           <label>
-            Connection
-            <select value={local ? 'local' : 'online'} onChange={(e) => setLocal(e.target.value === 'local')}>
-              <option value="local">This device · solo</option>
-              <option value="online">Online room</option>
+            {setup ? 'Connection' : 'Room host'}
+            <select
+              value={peerHosted ? 'browser' : localGame && local ? 'local' : 'online'}
+              onChange={(e) => {
+                setLocal(e.target.value === 'local')
+                setBrowser(e.target.value === 'browser')
+              }}
+            >
+              {localGame && <option value="local">This device · solo</option>}
+              {canHost && privacy === 'private' && <option value="browser">My browser · invite only</option>}
+              <option value="online">{setup ? 'Online room' : 'Ronda server'}</option>
             </select>
           </label>
         )}
@@ -561,7 +571,11 @@ function Options({ ui }: { ui: UI }) {
           <>
             <label>
               Privacy
-              <select value={privacy} onChange={(e) => priv(e.target.value as Privacy)}>
+              <select
+                value={privacy}
+                disabled={!!current?.peerHost}
+                onChange={(e) => priv(e.target.value as Privacy)}
+              >
                 <option value="private">Invite only</option>
                 <option value="friends">Host’s friends</option>
                 <option value="public">Public</option>
@@ -578,7 +592,13 @@ function Options({ ui }: { ui: UI }) {
           </>
         )}
       </div>
-      {localGame && local && (
+      {peerHosted && (
+        <small>
+          You host from this tab. Friends can join over the internet. Direct connections share network
+          addresses. Keep the tab open. Saves stay in your browser.
+        </small>
+      )}
+      {localGame && local && !peerHosted && (
         <small>
           Play without network delay. Saves stay in this browser. Leaving or reloading ends the round.
         </small>
@@ -612,12 +632,12 @@ function Options({ ui }: { ui: UI }) {
             privacy: limit === 1 ? ('private' as const) : privacy,
             max: current ? max : seats,
           }
-          if (localGame && local) ui.startSolo(localGame, options)
+          if (localGame && local && !peerHosted) ui.startSolo(localGame, options)
           else if (propose) send({ type: 'propose', game: game.id, options })
           else if (current) {
             send({ type: 'options', ...values })
             if (setup && start) send({ type: 'start' })
-          } else send({ type: 'create', game: game.id, ...values, direct: start })
+          } else send({ type: 'create', game: game.id, ...values, direct: start, peerHosted })
           close()
         }}
       >
@@ -648,6 +668,7 @@ function Options({ ui }: { ui: UI }) {
               update(next)
               capacity(game.limits(next)[1])
             }
+            setBrowser(true)
             setWaiting(true)
           }}
         >
@@ -835,6 +856,45 @@ function Auth({ ui, login }: { ui: UI; login: boolean }) {
     </form>
   )
 }
+export function HostConnection({ ui }: { ui: UI }) {
+  const { room, me } = ui.state
+  const route = ui.route
+  if (!room?.peerHost || !route) return null
+  const host = room.members.find((p) => p.id === room.peerHost)
+  return (
+    <div className="hostConnection">
+      <strong>
+        {room.peerHost === me.id
+          ? 'You’re hosting from this tab'
+          : (host?.name ?? 'A friend') + ' is hosting'}
+      </strong>
+      {route.detached ? (
+        <small>The lobby disconnected. Direct play continues until the round ends.</small>
+      ) : room.peerHost === me.id ? (
+        <small>Keep this tab open. Closing it ends the game for everyone.</small>
+      ) : (
+        <>
+          <small>
+            Direct play can reduce lag and shares your network address with the host. The website can relay
+            your game if a direct connection fails.
+          </small>
+          <div className="row wrapline">
+            {route.choice !== true && (
+              <button className="primary compact" onClick={() => ui.chooseDirect?.(true)}>
+                Connect directly
+              </button>
+            )}
+            {route.choice !== false && (
+              <button className="soft compact" onClick={() => ui.chooseDirect?.(false)}>
+                Use relay
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
 function Members({ ui, group }: { ui: UI; group: boolean }) {
   const {
     state: { me, room, party },
@@ -861,19 +921,25 @@ function Members({ ui, group }: { ui: UI; group: boolean }) {
     )
   return (
     <>
+      {!group && <HostConnection ui={ui} />}
       {c.members.map((p) => (
         <PlayerLine key={p.id} p={p}>
           {p.id === c.leader && <Crown color="#f8c96e" />}
+          {!group && room?.peerHost === me.id && p.id !== me.id && p.online && !p.waiting && (
+            <small>{ui.route?.direct.includes(p.id) ? 'Direct' : 'Relay'}</small>
+          )}
           {p.id !== me.id && (
             <>
               <Icon label="View profile" onClick={() => open('friend', p.id)}>
                 <Users />
               </Icon>
-              {c.leader === me.id && (
+              {c.leader === me.id && !ui.route?.detached && (
                 <>
-                  <Icon label="Make leader" onClick={() => send({ type: 'transfer', id: p.id, target })}>
-                    <Crown />
-                  </Icon>
+                  {(group || !room?.peerHost) && (
+                    <Icon label="Make leader" onClick={() => send({ type: 'transfer', id: p.id, target })}>
+                      <Crown />
+                    </Icon>
+                  )}
                   <Icon
                     label="Kick"
                     onClick={() => {
@@ -889,10 +955,12 @@ function Members({ ui, group }: { ui: UI; group: boolean }) {
           )}
         </PlayerLine>
       ))}
-      <button className="primary" onClick={() => open('invite', target)}>
-        <UserPlus />
-        Invite
-      </button>
+      {!ui.route?.detached && (
+        <button className="primary" onClick={() => open('invite', target)}>
+          <UserPlus />
+          Invite
+        </button>
+      )}
       {group && (
         <>
           <button className="soft" onClick={() => open('switch')}>
@@ -1152,6 +1220,8 @@ export function Panels({ ui }: { ui: UI }) {
           </p>
           {ui.local ? (
             <small>Running on this device. Return home to start an online room.</small>
+          ) : ui.route?.detached ? (
+            <HostConnection ui={ui} />
           ) : (
             <>
               <button className="soft" onClick={() => open('members')}>
@@ -1182,7 +1252,11 @@ export function Panels({ ui }: { ui: UI }) {
         <>
           <p>
             {party ? 'You will return home and stay in the party.' : 'You will return home.'}{' '}
-            {r.phase === 'playing' && r.members.length > 1 ? 'The others can keep playing if you leave.' : ''}
+            {r.peerHost === me.id
+              ? 'Leaving closes this room for everyone.'
+              : r.phase === 'playing' && r.members.length > 1
+                ? 'The others can keep playing if you leave.'
+                : ''}
           </p>
           {ui.pending && (
             <>
@@ -1202,6 +1276,7 @@ export function Panels({ ui }: { ui: UI }) {
             {ui.pending ? 'Leave anyway' : 'Leave for home'}
           </button>
           {r.phase === 'playing' &&
+            !ui.local &&
             r.leader === me.id &&
             !getGame(r.game)?.capabilities.includes('casino') && (
               <button

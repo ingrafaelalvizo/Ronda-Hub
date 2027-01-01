@@ -1,0 +1,136 @@
+import type { GameServer, Player, Score } from '../../packages/game-sdk'
+import { factories } from './solo-engine'
+import type { HostReply, HostStart } from './host-protocol'
+
+// Never give a game access to the full hub account object.
+function profile({ id, name, avatar, handle }: Player): Player {
+  return { id, name, avatar, handle }
+}
+
+export async function hostEngine(start: HostStart, send: (reply: HostReply) => void) {
+  const { default: create } = await factories[start.game]()
+  const owner = profile(start.player)
+  const members = new Map<string, Player>()
+  const participants = new Set<string>()
+  const pending = new Set<string>()
+  const dirty = new Set<string>()
+  let disposed = false
+  let results: Score[] | undefined
+  let save = start.save
+  const persist = (data: unknown) => {
+    save = structuredClone(data)
+    send({ type: 'save', data: save })
+  }
+  function changed() {
+    for (const id of members.keys()) dirty.add(id)
+  }
+  function roster(players: Player[]) {
+    // Some simulations use players()[0] as the captain.
+    members.clear()
+    members.set(owner.id, owner)
+    for (const p of players) if (!members.has(p.id)) members.set(p.id, profile(p))
+  }
+  roster(start.players)
+  const api: GameServer = create({
+    matchId: start.matchId,
+    ownerId: owner.id,
+    options: start.options,
+    players: () => [...members.values()],
+    now: Date.now,
+    load: () => structuredClone(save),
+    save: persist,
+    loadCreature: (id) => (id === owner.id ? structuredClone(save) : undefined),
+    saveCreature(id, data) {
+      if (id === owner.id) persist(data)
+    },
+    ownsAudio: () => false,
+    hasAudio: () => false,
+    emit(data, to) {
+      if (disposed || results) return
+      for (const id of members.keys()) {
+        if (to === undefined || to === id) send({ type: 'event', id, data })
+      }
+    },
+    changed,
+    finish(scores) {
+      results ??= scores.filter((s) => participants.has(s.id) && Number.isFinite(s.points))
+    },
+  })
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    api.dispose()
+  }
+  function flush() {
+    if (results) {
+      dispose()
+      send({ type: 'finish', scores: results })
+      return
+    }
+    // One unacknowledged view per recipient. While it's pending, retain
+    // just a dirty bit and compute a fresh, private view when they catch up.
+    for (const id of dirty) {
+      if (pending.has(id)) continue
+      pending.add(id)
+      dirty.delete(id)
+      send({ type: 'view', id, json: JSON.stringify(api.view(id)) })
+    }
+  }
+  function joinNew(previous: Set<string>) {
+    for (const p of members.values()) {
+      if (previous.has(p.id)) continue
+      participants.add(p.id)
+      api.join(p)
+    }
+    changed()
+    flush()
+  }
+  joinNew(new Set())
+  let debt = 0
+  return {
+    players(players: Player[]) {
+      if (disposed || results) return
+      const previous = new Set(members.keys())
+      roster(players)
+      for (const id of previous) {
+        if (members.has(id)) continue
+        dirty.delete(id)
+        pending.delete(id)
+        api.leave(id)
+      }
+      joinNew(previous)
+    },
+    received(id: string) {
+      pending.delete(id)
+    },
+    refresh(id: string) {
+      if (disposed || results || !members.has(id)) return
+      // The old connection may have lost its final ACK. Even event-driven
+      // games need a new initial view before a reconnecting client can play.
+      pending.delete(id)
+      dirty.add(id)
+      flush()
+    },
+    action(id: string, data: unknown) {
+      if (disposed || results || !members.has(id) || !data || typeof data !== 'object' || Array.isArray(data))
+        return
+      // As on the hub, let the game's schema validate its own payload. A
+      // rejected command from one guest must not end everyone else's match.
+      try {
+        api.action(id, data)
+      } catch {
+        return
+      }
+    },
+    advance(ms: number) {
+      if (disposed) return
+      debt += Math.min(ms, 125)
+      while (!results && debt >= 1000 / 60) {
+        api.tick?.(1 / 60)
+        debt -= 1000 / 60
+      }
+      flush()
+    },
+    leave: dispose,
+  }
+}

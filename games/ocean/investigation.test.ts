@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Packet } from '../common/net'
 import { hpOf, species, type Kind } from './data'
-import { aboard, canBoard, launch, provisions, tank, yacht } from './dive'
-import { visitors } from './expedition'
+import { aboard, afloat, canBoard, canDrive, launch, tank, toDeck, yacht } from './dive'
 import { bits, Lock, pack } from './move'
 import { Sim } from './sim'
 import { floor, zoneAt } from './world'
@@ -16,6 +15,8 @@ function survey(pvp = 'on') {
   s.byId.clear()
   s.schools = []
   s.fleet.boats = []
+  s.people.tours = []
+  s.people.bathers = []
   const add = (id: string, kind: Kind) => {
     s.join(id, id)
     s.action(id, { type: 'spawn', key: kind, id: species[kind].spawns[0] } as Packet)
@@ -33,7 +34,7 @@ function survey(pvp = 'on') {
 }
 
 describe('Ocean field investigator', () => {
-  it('walks off a tropical boat, dives, surfaces and restocks with no growth', () => {
+  it('walks off a tropical boat, dives, surfaces and climbs back with no growth', () => {
     const { s, a, swim } = survey()
     expect(a.b).toMatchObject({ ...launch, land: true, camera: true, g: 1 })
     expect(zoneAt(a.b.x, a.b.z)).toBe('tropics')
@@ -45,10 +46,6 @@ describe('Ocean field investigator', () => {
     expect(a.b.y).toBeLessThan(-2)
     expect(canBoard(a.b)).toBe(false)
     expect(a.dive!.air).toBeLessThan(tank)
-    const food = a.food
-    swim(bits.rest, 50)
-    expect(a.food).toBeGreaterThan(food)
-    expect(a.dive!.meals).toBe(provisions - 1)
     expect(a.b.g).toBe(1)
     expect(a.prime).toBe(false)
     swim(bits.up, 215)
@@ -56,7 +53,6 @@ describe('Ocean field investigator', () => {
     expect(canBoard(a.b)).toBe(true)
     swim(bits.use)
     expect(aboard(a.b)).toBe(true)
-    expect(a.dive!.meals).toBe(provisions)
     expect(s.view(a.id).me?.mouth).toBeNull()
   })
   it('records visible wildlife only once and resolves harpoons independently of bites', () => {
@@ -104,7 +100,7 @@ describe('Ocean field investigator', () => {
     swim(bits.bite)
     expect(t.hp).toBe(hpOf('dolphin', t.b.g))
   })
-  it('cannot feed on a human or use smell and needs both air and food', () => {
+  it('cannot feed on a human or use smell, needs air and never gets hungry', () => {
     const { s, a, add, swim, events } = survey()
     const b = add('crew', 'human')
     const food = a.food
@@ -119,23 +115,57 @@ describe('Ocean field investigator', () => {
     a.dive!.air = 0.15
     swim(0, 90)
     expect(a.hp).toBeLessThan(hpOf('human', 1))
-    expect(a.food).toBeLessThan(food)
+    expect(a.food).toBe(100)
     a.dive!.air = tank
     a.food = 0
     const hp = a.hp
     swim(0, 90)
-    expect(a.hp).toBeLessThan(hp)
+    expect(a.hp).toBeGreaterThanOrEqual(hp)
     swim(bits.fwd | bits.up, 180, -1.35)
     expect(a.b.y).toBeGreaterThan(0)
   })
-  it('keeps survey visitors occasional, harmless and capped at two tropical divers', () => {
-    const hours = Array.from({ length: 720 }, (_, i) => visitors(i))
-    expect(new Set(hours.map((q) => q.divers))).toEqual(new Set([0, 1, 2]))
-    expect(hours.filter((q) => q.divers > 0).length).toBeLessThan(hours.length / 2)
-    expect(hours.filter((q) => q.icebreaker).length).toBeLessThan(hours.length / 2)
-    expect(hours.some((q) => q.icebreaker)).toBe(true)
-    expect(new Sim(92, { time: '20', life: 'wild', pvp: 'on' }).animals.some((a) => a.kind === 'human')).toBe(
-      false,
-    )
+  it('drives the boat from the wheel, carries its driver and stops before running aground', () => {
+    const { s, a, swim } = survey()
+    expect(canDrive(a.b)).toBe(true)
+    swim(bits.use)
+    expect(a.b.helm).toBe(true)
+    const from = { x: a.b.bx!, z: a.b.bz! }
+    swim(bits.fwd, 180)
+    expect(a.b.bv).toBeGreaterThan(8)
+    expect(from.z - a.b.bz!).toBeGreaterThan(12)
+    const seat = toDeck(a.b, a.b.x, a.b.z)
+    expect(Math.hypot(seat.x, seat.z)).toBeLessThan(2)
+    swim(bits.fwd | bits.right, 90)
+    expect(a.b.byaw).toBeLessThan(-0.5)
+    expect(aboard(a.b)).toBe(true)
+    // Let go, walk about on a boat that is still gliding, then dive and come back to it.
+    swim()
+    swim(bits.use)
+    expect(a.b.helm).toBe(false)
+    swim(0, 240)
+    expect(a.b.bv).toBe(0)
+    expect(aboard(a.b)).toBe(true)
+    const moored = { x: a.b.bx!, z: a.b.bz! }
+    swim(bits.right, 160)
+    expect(aboard(a.b)).toBe(false)
+    expect({ x: a.b.bx, z: a.b.bz }).toEqual(moored)
+    swim(bits.up, 60)
+    expect(canBoard(a.b)).toBe(true)
+    swim(bits.use)
+    expect(aboard(a.b)).toBe(true)
+    // Full throttle at the nearest island never puts the hull on the sand.
+    swim(bits.up)
+    swim(bits.fwd, 40)
+    Object.assign(a.b, { bx: yacht.x, bz: yacht.z, byaw: -Math.PI / 2, bv: 0, helm: true })
+    Object.assign(a.b, { x: yacht.x, z: yacht.z, land: true, y: launch.y })
+    swim(bits.fwd | bits.run, 900)
+    expect(afloat(a.b.bx!, a.b.bz!, a.b.byaw!)).toBe(true)
+    expect(s.view(a.id).sea!.craft).toHaveLength(1)
+  })
+  it('gives every investigator a separate mooring', () => {
+    const { a, add } = survey()
+    const b = add('crew', 'human')
+    expect(Math.hypot(a.b.bx! - b.b.bx!, a.b.bz! - b.b.bz!)).toBeGreaterThan(9)
+    expect(aboard(b.b)).toBe(true)
   })
 })

@@ -390,7 +390,7 @@ export const species: Record<Kind, Species> = {
   shark: {
     name: 'Shark',
     title: 'Blood tracker',
-    line: 'Smells every wounded animal nearby and follows the trail home.',
+    line: 'Smells every wounded animal nearby. Sprint up through the surface to breach.',
     size: 7,
     girth: 0.13,
     hp: 430,
@@ -505,7 +505,7 @@ export const species: Record<Kind, Species> = {
   human: {
     name: 'Human',
     title: 'Field investigator',
-    line: 'Leave the research boat and photograph wildlife through a dive mask. Predators see you first.',
+    line: 'Drive your own research boat anywhere, then dive in and photograph wildlife. Predators see you first.',
     size: 1.82,
     girth: 0.17,
     hp: 94,
@@ -543,9 +543,16 @@ export const rules = {
   grace: 7, // seconds without damage after a spawn
   mercy: 45, // wild hunters ignore newborn players for this long
   haul: 17, // seconds until a net is pulled up
+  biteWait: 0.8, // seconds between attacks, plus a little for large jaws
+  eatWait: 0.5, // the same for a harmless mouthful of food
+  brave: 2.6, // a wounded animal fights anything up to this many times its length
+  mite: 0.12, // and ignores attackers shorter than this share of it
+  rage: 9, // seconds a wounded animal keeps after its attacker
   thrash: 26, // struggle points needed to tear free
   board: 12, // seconds of results before the match closes
 }
+// Pause after a bite at an animal. Large jaws take longer to close and open again.
+export const biteWait = (k: Kind, g: number) => rules.biteWait + Math.min(12, lengthOf(k, g)) * 0.035
 const span = (a: number, b: number, f: number) => a + (b - a) * f
 const old = (g: number) => Math.max(0, Math.min(1, (g - rules.baby) / (1 - rules.baby)))
 // Prime length and strength track growth. Speed and endurance rise more gently.

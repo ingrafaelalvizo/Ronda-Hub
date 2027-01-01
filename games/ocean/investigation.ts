@@ -1,9 +1,14 @@
 import { lengthOf, radiusOf, type Food, type Kind } from './data'
-import { aboard, harpoonRange, provisions, sight, yacht } from './dive'
-import { bits, Lock, look } from './move'
+import { harpoonRange, sight, toDeck, yacht } from './dive'
+import { Lock, look } from './move'
 import type { Animal, Sim, V } from './sim'
 import { alive, blocksAt, floor, member } from './world'
 
+function hull(a: Animal, x: number, z: number) {
+  if (a.b.bx === undefined) return false
+  const p = toDeck(a.b, x, z)
+  return Math.abs(p.x) < yacht.beam && p.z > -yacht.bow && p.z < yacht.stern
+}
 // A shot is resolved on the server, from the diver's eye and current heading.
 // An animal can fill the frame even when its centre is well out of reach.
 function aim(sim: Sim, a: Animal) {
@@ -16,11 +21,7 @@ function aim(sim: Sim, a: Animal) {
       z = b.z + d.z * i
     if (
       y < floor(x, z) ||
-      (y < yacht.deck &&
-        y > -1.3 &&
-        Math.abs(x - yacht.x) < yacht.beam &&
-        z > yacht.z - yacht.bow &&
-        z < yacht.z + yacht.stern) ||
+      (y < yacht.deck && y > -1.3 && hull(a, x, z)) ||
       blocksAt(x, z).some((o) => o.low < y && y < o.top && Math.hypot(o.x - x, o.z - z) < o.r)
     )
       reach = i
@@ -65,21 +66,16 @@ function aim(sim: Sim, a: Animal) {
   return { target, subject, reach }
 }
 
-export function investigate(sim: Sim, a: Animal, fresh: number) {
+export function investigate(sim: Sim, a: Animal) {
   const { b, dive } = a
   if (!dive || b.lock !== Lock.free) return
-  if (fresh & bits.rest && dive.meals > 0 && a.food < 99) {
-    dive.meals--
-    a.food = Math.min(100, a.food + 40)
-    a.ate++
-  }
-  if (aboard(b)) dive.meals = provisions
   if (b.casts === a.casts) return
   a.casts = b.casts
   const { target, subject, reach } = aim(sim, a)
   if (b.camera) {
     const first = !!subject && !dive.record.includes(subject)
     if (subject && first) dive.record.push(subject)
+    sim.emit({ type: 'snap', n: a.n, x: b.x, y: b.y, z: b.z })
     sim.emit({ type: 'photo', seq: a.ack, subject, first, depth: Math.round(Math.max(0, -b.y)) }, a.id)
   } else {
     const d = look(b.yaw, b.pitch)

@@ -10,7 +10,7 @@ const mix = (a: number, b: number, f: number) => a + (b - a) * f
 // Colour from hex values without going through strings.
 export const blend = (a: number, b: number, f: number) =>
   new T.Color(a).lerp(new T.Color(b), clamp(f, 0, 1)).getHex()
-const curve = (p: number[][], f: number) => {
+export const curve = (p: number[][], f: number) => {
   // Catmull-Rom through all columns.
   const n = p.length - 1,
     x = clamp(f, 0, 1) * n,
@@ -243,11 +243,26 @@ export const sea = {
   eye: { value: new T.Vector3() },
   gloom: { value: 0.45 }, // how dark the haze gets when looking down
 }
+// A swimming stroke travels from the nose to the tail. Its height along the body is a + b v + c v²
+// in body lengths, with v from 0 (nose) to 1 (tail). `k` is the phase it covers on the way.
+export type Wave = { k: number; a: number; b: number; c: number; up?: boolean }
+export type Flex = {
+  bend: T.Vector4 // phase, amplitude, steering, flash
+  head: T.Vector2 // lift of the head, spare
+}
+// Side and vertical offset of the body axis at z. The same sum runs in the vertex shader.
+export function flex(f: Flex, w: Wave, z: number): [number, number] {
+  const v = clamp(z + 0.5, 0, 1.15),
+    stroke = (w.a + w.b * v + w.c * v * v) * f.bend.y * Math.sin(f.bend.x - v * w.k),
+    c = v - 0.34,
+    n = Math.max(0, 0.27 - v)
+  return [(w.up ? 0 : stroke) + f.bend.z * c * c, (w.up ? stroke : 0) + (f.head.x * n * n) / (n + 0.08)]
+}
 export type Look = {
   sway?: boolean
-  // Body wave: [z where it starts, exponent, 1 for a vertical (mammal) stroke]
-  wave?: [number, number, number]
-  bend?: { value: T.Vector4 } // phase, amplitude, steering, flash
+  wave?: Wave
+  flex?: Flex
+  detail?: 'scales' | 'hide' // relief in the skin, seen up close
   coat?: { value: T.Vector4 } // linear tint and pattern index shared by one body
   ghost?: { value: number } // camouflage, 0 to 1
   rough?: number
@@ -283,6 +298,21 @@ const markings = `
   }
 `
 
+// Height of the skin in body-length units: overlapping scales, or folds and scratches in a smooth hide.
+const relief = {
+  scales: `float relief(vec3 p){
+    vec2 q = vec2(p.z * 62., p.y * 54. + p.x * 12.);
+    vec2 f = abs(fract(vec2(q.x + q.y, q.x - q.y) * .5) - .5) * 2.;
+    return smoothstep(0., .55, min(1. - f.x, 1. - f.y) + .12) * (.84 + .16 * fract((q.x + q.y) * .5));
+  }`,
+  hide: `float relief(vec3 p){
+    float a = sin(p.z * 120. + sin(p.y * 70.) * 2.) * sin(p.y * 150. + sin(p.z * 60. + p.x * 40.) * 2.);
+    float b = sin(p.z * 310. + p.y * 90.) * sin(p.y * 330. - p.x * 210.);
+    float scratch = smoothstep(.985, 1., sin(p.z * 23. + p.y * 61. + sin(p.z * 9.) * 3.));
+    return .5 + .22 * a + .14 * b - .35 * scratch;
+  }`,
+}
+
 export function skin(o: Look = {}) {
   const m = new T.MeshStandardMaterial({
     vertexColors: true,
@@ -291,9 +321,9 @@ export function skin(o: Look = {}) {
     side: o.side ?? T.FrontSide,
   })
   if (o.ghost) m.transparent = true
-  const wave = o.wave && o.bend ? o.wave : undefined
+  const wave = o.wave && o.flex ? o.wave : undefined
   m.customProgramCacheKey = () =>
-    ['ocean', o.sway, wave?.join(), !!o.coat, !!o.ghost, !!o.glow, o.coarse].join('/')
+    ['ocean', o.sway, wave && Object.values(wave).join(), !!o.coat, !!o.ghost, !!o.glow, !!o.flex, o.detail, o.coarse].join('/')
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
       tide: sea.tide,
@@ -303,7 +333,10 @@ export function skin(o: Look = {}) {
       eye: sea.eye,
       gloom: sea.gloom,
     })
-    if (o.bend) s.uniforms.bend = o.bend
+    if (o.flex) {
+      s.uniforms.bend = { value: o.flex.bend }
+      s.uniforms.head = { value: o.flex.head }
+    }
     if (o.coat) s.uniforms.coat = o.coat
     if (o.ghost) s.uniforms.ghost = o.ghost
     if (o.glow) s.uniforms.glow = o.glow
@@ -312,25 +345,32 @@ export function skin(o: Look = {}) {
         '#include <common>',
         `#include <common>
         varying vec3 vSea; varying vec3 vUp; uniform float tide; uniform vec3 eye;
-        ${o.coat ? 'varying vec3 vSkin;' : ''}
+        ${o.coat || o.detail ? 'varying vec3 vSkin;' : ''}
         ${o.sway ? 'attribute float sway;' : ''}
-        ${wave ? 'uniform vec4 bend;' : ''}`,
+        ${
+          wave
+            ? `uniform vec4 bend; uniform vec2 head;
+        vec2 flex(float z){
+          float v = clamp(z + .5, 0., 1.15), stroke = (${wave.a.toFixed(4)} + ${wave.b.toFixed(4)} * v + ${wave.c.toFixed(4)} * v * v) * bend.y * sin(bend.x - v * ${wave.k.toFixed(3)});
+          float c = v - .34, n = max(0., .27 - v);
+          return vec2(${wave.up ? '0.' : 'stroke'} + bend.z * c * c, ${wave.up ? 'stroke' : '0.'} + head.x * n * n / (n + .08));
+        }`
+            : ''
+        }`,
       )
       .replace(
         '#include <beginnormal_vertex>',
         `#include <beginnormal_vertex>
         ${
           wave
-            ? `{ float b0 = clamp((position.z - (${wave[0].toFixed(3)})) / ${(0.5 - wave[0]).toFixed(3)}, 0., 1.);
-          float slope = cos(bend.x - b0 * 3.4) * bend.y * b0 * 1.6 + bend.z * b0 * 1.4;
-          objectNormal.z -= objectNormal.${wave[2] ? 'y' : 'x'} * slope; }`
+            ? `{ vec2 slope = (flex(position.z + .01) - flex(position.z - .01)) * 50.; objectNormal.z -= dot(objectNormal.xy, slope); }`
             : ''
         }`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        ${o.coat ? 'vSkin = position;' : ''}
+        ${o.coat || o.detail ? 'vSkin = position;' : ''}
         ${
           o.sway
             ? `{ vec4 r = vec4(position, 1.);
@@ -344,10 +384,7 @@ export function skin(o: Look = {}) {
         }
         ${
           wave
-            ? `{ float b1 = clamp((position.z - (${wave[0].toFixed(3)})) / ${(0.5 - wave[0]).toFixed(3)}, 0., 1.3);
-          float k = pow(b1, ${wave[1].toFixed(2)});
-          transformed.${wave[2] ? 'y' : 'x'} += sin(bend.x - b1 * 3.4) * bend.y * k;
-          transformed.x += bend.z * b1 * b1; }`
+            ? `transformed.xy += flex(position.z);`
             : ''
         }`,
       )
@@ -367,8 +404,9 @@ export function skin(o: Look = {}) {
         '#include <common>',
         `#include <common>
         varying vec3 vSea; varying vec3 vUp; uniform float tide, sun, clear, gloom; uniform vec3 gulf, eye;
-        ${o.bend ? 'uniform vec4 bend;' : ''} ${o.ghost ? 'uniform float ghost;' : ''} ${o.glow ? 'uniform float glow;' : ''}
-        ${o.coat ? 'varying vec3 vSkin; uniform vec4 coat;' : ''}
+        ${o.flex ? 'uniform vec4 bend;' : ''} ${o.ghost ? 'uniform float ghost;' : ''} ${o.glow ? 'uniform float glow;' : ''}
+        ${o.coat || o.detail ? 'varying vec3 vSkin;' : ''} ${o.coat ? 'uniform vec4 coat;' : ''}
+        ${o.detail ? relief[o.detail] : ''}
         float web(vec2 p){
           p += .4 * vec2(sin(p.y * 1.2 + tide * .7), cos(p.x * 1.05 - tide * .6));
           float a = abs(sin(p.x * 1.1 + tide * .5) + sin(p.y * 1.27 - tide * .44) + sin((p.x + p.y) * .8 + tide * .37));
@@ -388,6 +426,7 @@ export function skin(o: Look = {}) {
         '#include <color_fragment>',
         `#include <color_fragment>
         ${o.coat ? markings : ''}
+        ${o.detail ? `float sheen = relief(vSkin), crisp = 1. - smoothstep(.0015, .0065, length(fwidth(vSkin))); diffuseColor.rgb *= 1. + (sheen - .6) * ${o.detail === 'scales' ? '.11' : '.2'} * crisp;` : ''}
         float sunk = max(0., -vSea.y);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * gulf * 2.6 + gulf * .1, 1. - exp(-sunk * clear));
         // Broad, slowly drifting pools of shadow in the trench. Keep the same
@@ -400,13 +439,27 @@ export function skin(o: Look = {}) {
         ${o.ghost ? 'diffuseColor.a = 1. - ghost;' : ''}`,
       )
       .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        ${
+          o.detail
+            ? `if (crisp > .01) {
+          vec3 sx = dFdx(vViewPosition), sy = dFdy(vViewPosition);
+          float size = length(sx) / max(length(dFdx(vSkin)), 1e-6), h = sheen * size * ${o.detail === 'scales' ? '.0019' : '.0016'} * crisp;
+          vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
+          normal = normalize(abs(det) * normal - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
+        }`
+            : ''
+        }`,
+      )
+      .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         if (sunk > .02) {
           float shine = web(vSea.xz * .62) + .55 * web(vSea.zx * 1.15 + 3.);
           totalEmissiveRadiance += diffuseColor.rgb * shine * vec3(.9,1.1,1.) * 1.35 * sun * smoothstep(-.25,.7,vUp.y) * smoothstep(.02,.8,sunk) * exp(-sunk * .055);
         }
-        ${o.bend ? 'totalEmissiveRadiance += vec3(1.,.25,.15) * bend.w;' : ''}
+        ${o.flex ? 'totalEmissiveRadiance += vec3(1.,.25,.15) * bend.w;' : ''}
         ${o.glow ? 'totalEmissiveRadiance += diffuseColor.rgb * glow;' : ''}
         ${
           o.ghost

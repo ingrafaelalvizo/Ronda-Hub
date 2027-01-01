@@ -5,25 +5,13 @@ import type { Root, World } from '../common/stage'
 import type { Kind } from './data'
 import { paleSpots, pigments } from './coat'
 import { diver } from './diver'
-import { blend, fin, Forge, loft, skin, tube, type Look, type Vec } from './forge'
+import { blend, fin, flex, Forge, loft, skin, tube, type Vec, type Wave } from './forge'
+import { Form } from './anatomy'
+import { mouthed, speck, swim, type Maker, type Pose, type Rig } from './rig'
+import { swimmers } from './swimmers'
 
-export type Pose = {
-  t: number
-  dt: number
-  speed: number // body lengths per second
-  run: boolean
-  turn: number // steering, -1 to 1
-  land: boolean
-  air: boolean
-  rest: boolean
-  tuck: boolean
-  bite: number // 0 to 1, opens the mouth
-  dash: boolean
-  armed?: boolean
-  flash: number
-  ghost: number
-  climb: number // vertical share of the motion
-}
+export type { Pose, Rig } from './rig'
+
 export type Beast = {
   root: Root
   tilt: Root
@@ -31,503 +19,9 @@ export type Beast = {
   act: (p: Pose) => void
   dispose: () => void
 }
-export type Rig = {
-  w: World
-  tilt: Root
-  bend: T.Vector4
-  ghost: { value: number }
-  material: (o?: Look) => T.MeshStandardMaterial
-  mesh: (parent: Root, g: T.BufferGeometry, m: T.Material) => T.Mesh
-  joint: (parent: Root, p: Vec) => Root
-}
-// Paint helper: back, side and belly tones with a soft edge.
-const shade =
-  (back: number, side: number, belly: number, line = -0.1, soft = 0.28) =>
-  (s: number) =>
-    s > 0.35 ? blend(side, back, (s - 0.35) / 0.4) : blend(belly, side, (s - line + soft) / (soft * 2))
-const speck = (u: number, a: number, n = 1) => {
-  const v = Math.sin(u * 91.7 * n + Math.sin(a * 5) * 3.1) * Math.sin(a * Math.round(11 * n) + u * 57)
-  return v
-}
-type Maker = (r: Rig) => (p: Pose) => void
-let swing = 0
-const tail = (r: Rig, p: Pose, base: number, gain: number, rate: number, lazy = 0.35) => {
-  // One clock per body, so a change of speed never makes the tail jump.
-  const effort = p.land || p.rest ? 0.25 : clamp(p.speed, 0, 5)
-  r.bend.x += p.dt * (rate * (lazy + effort * 0.55) + (p.run ? 3 : 0))
-  r.bend.y +=
-    ((p.rest ? base * 0.3 : base + gain * Math.min(1, effort / 2.4)) - r.bend.y) * Math.min(1, p.dt * 6)
-  r.bend.z += (-p.turn * 0.2 - r.bend.z) * Math.min(1, p.dt * 5)
-  r.bend.w = p.flash
-  swing = r.bend.x
-  return swing
-}
-function sealRig(r: Rig, monk: boolean): ReturnType<Maker> {
-  const finColor = monk ? 0x8b7966 : 0x6d7884,
-    f = new Forge(),
-    coat = (s: number, u: number, a = 0) => {
-      if (monk) return shade(0x736252, 0xb29b80, 0xfff0d5, 0.08, 0.3)(s)
-      const base = shade(0x5b6673, 0x8d99a5, 0xe6e8e4, -0.1, 0.35)(s)
-      return speck(u, a, 1.5) > 0.34 && s < 0.6 && u > 0.12 ? blend(base, 0x3c4650, 0.65) : base
-    }
-  f.shape(
-    loft(
-      [
-        [-0.5, 0.02, 0.018, 0.012, 0.002],
-        [-0.485, 0.042, 0.032, 0.02, 0.004],
-        [-0.44, monk ? 0.071 : 0.058, monk ? 0.064 : 0.046, 0.022, 0.006],
-        [-0.375, monk ? 0.086 : 0.07, monk ? 0.088 : 0.066, 0.036, 0.006],
-        [-0.27, 0.075, 0.07, 0.07, -0.002],
-        [-0.1, 0.12, 0.11, 0.115],
-        [0.08, 0.125, 0.115, 0.12],
-        [0.25, 0.08, 0.075, 0.075],
-        [0.38, 0.034, 0.032, 0.032],
-        [0.42, 0.012, 0.014, 0.014],
-      ],
-      coat,
-      60,
-      26,
-    ),
-  )
-  f.eyes(monk ? 0.063 : 0.05, 0.042, -0.4, monk ? 0.02 : 0.014, 0x3b2a20)
-  f.add('ball', 0x20262c, [0, 0.022, -0.498], [0.036, 0.022, 0.02])
-  for (const s of [1, -1])
-    for (let i = 0; i < 3; i++)
-      f.shape(
-        tube(
-          [
-            [s * 0.03, -0.002 - i * 0.006, -0.478],
-            [s * 0.065, -0.014 - i * 0.012, -0.468],
-          ],
-          0.0016,
-          0.0008,
-          0xf0efe8,
-          4,
-          2,
-        ),
-      )
-  f.pair(
-    () =>
-      fin(
-        [
-          [0, -0.03, 0.035, 0.024],
-          [0.08, 0, 0.055, 0.016],
-          [0.15, 0.05, 0.075, 0.004],
-        ],
-        finColor,
-      ),
-    [0.018, 0, 0.39],
-    [1.35, 0, -0.35],
-  )
-  r.mesh(r.tilt, f.build(), r.material({ wave: [-0.1, 1.6, 0], rough: 0.32 }))
-  const jaw = r.joint(r.tilt, [0, -0.008, -0.37]),
-    g = new Forge()
-  g.shape(
-    loft(
-      [
-        [-0.115, 0.018, 0.004, 0.012],
-        [-0.09, 0.04, 0.006, 0.02],
-        [-0.04, 0.056, 0.008, 0.03],
-        [0.02, 0.058, 0.01, 0.034],
-      ],
-      0xdfe2de,
-      12,
-      14,
-    ),
-  )
-  for (const s of [1, -1])
-    for (let i = 0; !monk && i < 4; i++)
-      g.add('cone', 0xfffdf0, [s * (0.018 + i * 0.008), 0.011, -0.1 + i * 0.02], [0.008, 0.022, 0.008])
-  r.mesh(jaw, g.build(), r.material({ rough: 0.4 }))
-  const fins = [1, -1].map((s) => {
-    const j = r.joint(r.tilt, [s * 0.095, -0.045, -0.14])
-    r.mesh(
-      j,
-      new Forge()
-        .shape(
-          fin(
-            [
-              [0, -0.045, 0.05, 0.03],
-              [0.1, -0.03, 0.075, 0.02],
-              [0.2, 0.03, 0.09, 0.01],
-              [0.24, 0.07, 0.088, 0.003],
-            ],
-            finColor,
-          ),
-          [0, 0, 0],
-          [1, 1, 1],
-          [0, 0, (-s * Math.PI) / 2],
-        )
-        .build(),
-      r.material({ side: T.DoubleSide, rough: 0.45 }),
-    )
-    return j
-  })
-  let k = 0
-  return (p) => {
-    tail(r, p, 0.02, 0.075, 5)
-    k += p.dt * (p.land ? 5 + p.speed * 3 : 3)
-    jaw.rotation.x = p.bite * 0.75
-    const hump = p.land ? Math.sin(k) * Math.min(1, p.speed) : 0
-    r.tilt.scale.y = 1 + hump * 0.08
-    r.tilt.scale.z = 1 - hump * 0.05
-    fins.forEach((j, i) => {
-      const s = i ? -1 : 1
-      j.rotation.y = -s * (p.run ? 0.95 : 0.55) + s * hump * 0.3
-      j.rotation.z = -s * (p.land ? 0.15 : 0.35 + Math.sin(k + i) * 0.1) - p.turn * 0.3
-    })
-  }
-}
 const makers: Record<Kind, Maker> = {
+  ...swimmers,
   human: diver,
-  fish(r) {
-    const f = new Forge()
-    const stripe = (s: number, u: number) => {
-      const band = Math.abs(u - 0.3) < 0.035 || Math.abs(u - 0.58) < 0.045 || Math.abs(u - 0.84) < 0.025
-      const edge = Math.abs(Math.abs(u - 0.3) - 0.047) < 0.012 || Math.abs(Math.abs(u - 0.58) - 0.057) < 0.013
-      if (band) return 0xfff6e6
-      if (edge) return 0x2a1c22
-      return blend(0xffb347, 0xf2601f, 0.5 + s * 0.6)
-    }
-    f.shape(
-      loft(
-        [
-          [-0.5, 0.012, 0.02, 0.02, -0.01],
-          [-0.45, 0.05, 0.075, 0.06, -0.005],
-          [-0.33, 0.093, 0.15, 0.14],
-          [-0.12, 0.112, 0.205, 0.2],
-          [0.08, 0.088, 0.17, 0.165],
-          [0.23, 0.045, 0.09, 0.085],
-          [0.31, 0.024, 0.062, 0.06],
-          [0.35, 0.012, 0.06, 0.06],
-        ],
-        stripe,
-        52,
-        24,
-      ),
-    )
-    const trim = (s: number, u: number) => (u > 0.86 || s < -0.82 ? 0x2a1c22 : blend(0xff8a2c, 0xffb75a, u))
-    f.shape(
-      fin(
-        [
-          [0, -0.2, 0.2, 0.03],
-          [0.07, -0.13, 0.24, 0.02],
-          [0.12, 0, 0.26, 0.012],
-          [0.15, 0.12, 0.25, 0.004],
-        ],
-        trim,
-      ),
-      [0, 0.15, -0.03],
-    )
-    f.shape(
-      fin(
-        [
-          [0, -0.06, 0.14, 0.024],
-          [0.07, 0, 0.17, 0.014],
-          [0.11, 0.08, 0.17, 0.004],
-        ],
-        trim,
-      ),
-      [0, -0.13, 0.05],
-      [1, -1, 1],
-    )
-    f.shape(
-      fin(
-        [
-          [-0.13, 0.09, 0.17, 0.004],
-          [-0.08, 0.02, 0.18, 0.014],
-          [0, -0.03, 0.13, 0.02],
-          [0.08, 0.02, 0.18, 0.014],
-          [0.13, 0.09, 0.17, 0.004],
-        ],
-        (s) => (s < -0.75 ? 0x2a1c22 : 0xff9a3c),
-      ),
-      [0, 0, 0.33],
-    )
-    f.eyes(0.072, 0.045, -0.355, 0.036, 0xffd27a)
-    f.add('ring', 0xb53f16, [0, -0.022, -0.492], [0.05, 0.034, 0.05])
-    r.mesh(r.tilt, f.build(), r.material({ wave: [-0.2, 1.7, 0], rough: 0.34 }))
-    const side = [1, -1].map((s) => {
-      const j = r.joint(r.tilt, [s * 0.1, -0.03, -0.16]),
-        g = new Forge()
-      g.shape(
-        fin(
-          [
-            [0, -0.05, 0.05, 0.02],
-            [0.09, -0.02, 0.09, 0.012],
-            [0.15, 0.03, 0.1, 0.003],
-          ],
-          trim,
-        ),
-        [0, 0, 0],
-        [1, 1, 1],
-        [0, 0, s * -1.9],
-      )
-      r.mesh(j, g.build(), r.material({ side: T.DoubleSide, rough: 0.4 }))
-      return j
-    })
-    return (p) => {
-      tail(r, p, 0.03, 0.075, 9)
-      side.forEach((j, i) => {
-        const s = i ? -1 : 1
-        j.rotation.y = s * (-0.5 + Math.sin(p.t * (p.run ? 4 : 9) + i) * (p.run ? 0.1 : 0.45))
-        j.rotation.z = s * Math.sin(p.t * 7) * 0.2
-      })
-    }
-  },
-  tang(r) {
-    const f = new Forge(),
-      ink = 0x10214e,
-      blue = 0x1277ed,
-      gold = 0xffcc26
-    // A deep, laterally flattened body with a forked dark marking and yellow tail.
-    f.shape(
-      loft(
-        [
-          [-0.5, 0.002, 0.006, 0.005],
-          [-0.44, 0.044, 0.076, 0.05],
-          [-0.33, 0.08, 0.164, 0.118],
-          [-0.16, 0.105, 0.233, 0.195],
-          [0.015, 0.097, 0.213, 0.19],
-          [0.185, 0.059, 0.112, 0.102],
-          [0.295, 0.022, 0.047, 0.05],
-          [0.34, 0.013, 0.03, 0.026],
-        ],
-        (s, u) => {
-          if (
-            s > 0.8 ||
-            (Math.abs(s - (0.54 - u * 0.68)) < 0.18 && u > 0.23) ||
-            (u > 0.46 &&
-              (u - 0.61) ** 2 * 31 + (s - 0.38) ** 2 * 2.8 < 1 &&
-              (u - 0.59) ** 2 * 105 + (s - 0.49) ** 2 * 22 > 1)
-          )
-            return ink
-          return blend(0x2acfff, blue, s + 0.68)
-        },
-        50,
-        28,
-      ),
-    )
-    f.shape(
-      fin(
-        [
-          [-0.147, 0.138, 0.17, 0.003],
-          [-0.08, 0.03, 0.161, 0.011],
-          [0, -0.05, 0.15, 0.019],
-          [0.08, 0.03, 0.161, 0.011],
-          [0.147, 0.138, 0.17, 0.003],
-        ],
-        (s, u) => (Math.abs(s) > 0.85 || u < 0.08 || u > 0.92 ? ink : gold),
-      ),
-      [0, 0, 0.33],
-    )
-    for (const sign of [-1, 1])
-      f.shape(
-        fin(
-          [
-            [0, -0.27, 0.24, 0.024],
-            [0.095, -0.2, 0.207, 0.018],
-            [0.127, -0.07, 0.115, 0.003],
-          ],
-          (s, u) => (u > 0.74 ? ink : blue),
-        ),
-        [0, sign * 0.13, -0.06],
-        [1, sign, 1],
-      )
-    f.eyes(0.077, 0.065, -0.343, 0.028, 0x6ca4d1)
-    r.mesh(r.tilt, f.build(), r.material({ wave: [-0.2, 1.7, 0], rough: 0.31 }))
-    const fins = flippers(
-      r,
-      [0.085, -0.04, -0.21],
-      fin(
-        [
-          [0, -0.036, 0.02, 0.012],
-          [0.07, 0, 0.08, 0.007],
-          [0.114, 0.06, 0.104, 0.003],
-        ],
-        (s, u) => (u > 0.6 ? gold : ink),
-      ),
-      0.62,
-    )
-    return (p) => {
-      tail(r, p, 0.025, 0.07, 10)
-      fins(p)
-    }
-  },
-  tuna(r) {
-    const f = new Forge(),
-      gold = 0xffc832,
-      back = 0x164265
-    f.shape(
-      loft(
-        [
-          [-0.5, 0.001, 0.002, 0.002],
-          [-0.427, 0.05, 0.06, 0.04],
-          [-0.31, 0.102, 0.11, 0.094],
-          [-0.14, 0.118, 0.138, 0.126],
-          [0.056, 0.083, 0.105, 0.085],
-          [0.225, 0.035, 0.048, 0.041],
-          [0.325, 0.022, 0.017, 0.019],
-          [0.36, 0.008, 0.012, 0.012],
-        ],
-        (s, u) => {
-          if (Math.abs(s - 0.09) < 0.08 && u > 0.22) return gold
-          if (s < 0 && Math.sin(u * 88) > 0.9) return 0xb7d2db
-          return shade(back, 0x72b9cb, 0xe9f7fb, 0.13, 0.3)(s)
-        },
-        44,
-        22,
-      ),
-    )
-    f.shape(
-      fin(
-        [
-          [-0.208, 0.138, 0.16, 0.003],
-          [-0.118, 0.06, 0.103, 0.01],
-          [0, -0.02, 0.048, 0.024],
-          [0.118, 0.06, 0.103, 0.01],
-          [0.208, 0.138, 0.16, 0.003],
-        ],
-        (s) => (s < -0.72 ? back : gold),
-        18,
-      ),
-      [0, 0, 0.34],
-    )
-    f.shape(
-      fin(
-        [
-          [0, -0.09, 0.064, 0.02],
-          [0.06, -0.023, 0.035, 0.012],
-          [0.115, 0.031, 0.04, 0.002],
-        ],
-        back,
-      ),
-      [0, 0.112, -0.155],
-    )
-    for (const side of [-1, 1]) {
-      f.shape(
-        fin(
-          [
-            [0, -0.07, 0.023, 0.02],
-            [0.084, -0.01, 0.026, 0.007],
-            [0.183, 0.111, 0.122, 0.003],
-          ],
-          gold,
-        ),
-        [0, side * 0.084, 0.05],
-        [1, side, 1],
-      )
-      for (let i = 0; i < 6; i++)
-        f.shape(
-          fin(
-            [
-              [0, 0, 0.026, 0.01],
-              [0.027, 0.02, 0.024, 0.001],
-            ],
-            gold,
-            4,
-            4,
-          ),
-          [0, side * (0.073 - i * 0.011), 0.117 + i * 0.033],
-          [1, side, 1],
-        )
-    }
-    f.eyes(0.084, 0.026, -0.36, 0.019, 0xffda69)
-    r.mesh(r.tilt, f.build(), r.material({ wave: [-0.15, 1.6, 0], rough: 0.24, metal: 0.22 }))
-    const fins = flippers(
-      r,
-      [0.096, -0.02, -0.23],
-      fin(
-        [
-          [0, -0.015, 0.04, 0.018],
-          [0.065, 0.05, 0.088, 0.01],
-          [0.155, 0.206, 0.222, 0.002],
-        ],
-        back,
-      ),
-      0.32,
-    )
-    return (p) => {
-      tail(r, p, 0.04, 0.075, 6)
-      fins(p)
-    }
-  },
-  lionfish(r) {
-    const f = new Forge(),
-      red = 0x9e342e,
-      ivory = 0xffedcf
-    const bands = (s: number, u: number) =>
-      Math.sin(u * 51 + s * 2.4) > 0.2 ? ivory : blend(red, 0xeb7b47, u)
-    f.shape(
-      loft(
-        [
-          [-0.5, 0.012, 0.012, 0.014, -0.055],
-          [-0.43, 0.085, 0.068, 0.078, -0.036],
-          [-0.33, 0.123, 0.145, 0.125],
-          [-0.145, 0.15, 0.186, 0.152],
-          [0.042, 0.115, 0.142, 0.108],
-          [0.202, 0.063, 0.07, 0.058],
-          [0.305, 0.035, 0.053, 0.034],
-        ],
-        bands,
-        64,
-        24,
-      ),
-    )
-    f.shape(
-      fin(
-        [
-          [-0.13, 0.12, 0.147, 0.003],
-          [-0.075, 0.003, 0.188, 0.012],
-          [0, -0.05, 0.201, 0.02],
-          [0.075, 0.003, 0.188, 0.012],
-          [0.13, 0.12, 0.147, 0.003],
-        ],
-        bands,
-      ),
-      [0, 0, 0.29],
-    )
-    for (let i = 0; i < 11; i++) {
-      const z = -0.26 + i * 0.048,
-        tip = 0.36 - Math.abs(i - 4) * 0.027
-      f.shape(
-        tube(
-          [
-            [0, 0.06, z],
-            [0, tip * 0.74, z + 0.03],
-            [0, tip, z + 0.092],
-          ],
-          0.011,
-          0.002,
-          bands,
-          5,
-          14,
-        ),
-      )
-    }
-    f.eyes(0.112, 0.073, -0.352, 0.03, 0xf68f55)
-    r.mesh(r.tilt, f.build(), r.material({ wave: [-0.2, 1.7, 0], rough: 0.43 }))
-    const fins = flippers(
-      r,
-      [0.095, -0.032, -0.202],
-      fin(
-        [
-          [0, -0.046, 0.075, 0.025],
-          [0.17, -0.005, 0.31, 0.016],
-          [0.29, 0.023, 0.34, 0.01],
-          [0.345, 0.115, 0.268, 0.003],
-        ],
-        (s, u) => (Math.sin(u * 34 + s * 2) > 0.25 ? ivory : red),
-        28,
-        22,
-      ),
-      0.36,
-    )
-    return (p) => {
-      tail(r, p, 0.035, 0.06, 5)
-      fins(p)
-    }
-  },
   turtle(r) {
     const shell = new T.SphereGeometry(0.5, 110, 64),
       at = shell.getAttribute('position'),
@@ -552,46 +46,63 @@ const makers: Record<Kind, Maker> = {
         z = at.getZ(i)
       const d = heart.map(([a, b]) => Math.hypot(x - a, z - b)).sort((a, b) => a - b)
       const seam = clamp((d[1] - d[0]) * 14, 0, 1)
+      // A ring of smaller plates follows the edge, each with a pale border.
+      const rim = Math.hypot(x, z),
+        plate = Math.abs((((Math.atan2(x, z) / Math.PI) * 11 + 22) % 1) - 0.5) * 2,
+        edge = clamp((rim - 0.41) * 40, 0, 1),
+        ring = blend(0xd9b56a, blend(0x6e5327, 0x8a6a34, clamp((0.5 - rim) * 12, 0, 1)), clamp((0.86 - plate) * 9, 0, 1))
       c.setHex(
-        y < -0.06
-          ? 0xe9d59a
-          : Math.hypot(x, z) > 0.445
-            ? 0xa9874a
-            : blend(0x3c2a17, blend(0xa8753a, 0x5f7d3c, clamp(d[0] * 5, 0, 1)), seam),
+        blend(
+          blend(blend(0x3c2a17, blend(0xa8753a, 0x5f7d3c, clamp(d[0] * 5, 0, 1)), seam), ring, edge),
+          blend(0xcdb478, 0xf0e0ac, clamp(seam, 0, 1)),
+          clamp((-0.05 - y) * 30, 0, 1),
+        ),
       )
       tint.set([c.r, c.g, c.b], i * 3)
       at.setXYZ(
         i,
-        x * 0.74,
-        y > 0 ? y * 0.5 + seam * 0.012 : y * 0.24,
+        x * (0.74 + edge * 0.05 * (1 - plate * 0.3)),
+        // A low dome that slopes down to a thin flared lip.
+        y > 0 ? 0.2 * (2 * y) ** 1.75 + seam * 0.01 * (1 - edge) : y * 0.2,
         z * (z > 0 ? 0.82 + 0.12 * (1 - Math.abs(x) * 2) : 0.76),
       )
     }
     shell.setAttribute('color', new T.BufferAttribute(tint, 3))
     shell.computeVertexNormals()
+    // The sphere is sewn together along one meridian. Share the normals there so the stitch is invisible.
+    const normal = shell.getAttribute('normal')
+    for (let row = 0; row <= 64; row++) {
+      const a = row * 111,
+        b = a + 110,
+        n = new T.Vector3()
+          .fromBufferAttribute(normal, a)
+          .add(new T.Vector3().fromBufferAttribute(normal, b))
+          .normalize()
+      normal.setXYZ(a, n.x, n.y, n.z)
+      normal.setXYZ(b, n.x, n.y, n.z)
+    }
     const body = r.joint(r.tilt, [0, 0, 0.04])
     r.mesh(body, new Forge().shape(shell).build(), r.material({ rough: 0.42 }))
     const scale = (s: number, u: number, a = 0) =>
       speck(u, a, 0.8) > 0.12 ? 0x4c6a3a : s < -0.3 ? 0xe4dba6 : 0x9fae6c
-    const head = r.joint(body, [0, 0.03, -0.36]),
-      h = new Forge()
-    h.shape(
-      loft(
-        [
-          [-0.18, 0.008, 0.014, 0.02, -0.015],
-          [-0.165, 0.032, 0.035, 0.034, -0.008],
-          [-0.12, 0.056, 0.058, 0.044, 0.004],
-          [-0.06, 0.058, 0.056, 0.046, 0.004],
-          [0, 0.042, 0.042, 0.04],
-          [0.08, 0.05, 0.045, 0.045],
-        ],
-        scale,
-        26,
-        20,
-      ),
+    const head = r.joint(body, [0, 0.022, -0.43])
+    // A hooked beak without teeth.
+    const jaw = mouthed(
+      r,
+      new Form([
+        [-0.18, 0.002, 0.004, 0.006, -0.012],
+        [-0.172, 0.02, 0.026, 0.026, -0.01],
+        [-0.135, 0.044, 0.05, 0.042, 0],
+        [-0.08, 0.057, 0.059, 0.05, 0.004],
+        [-0.03, 0.05, 0.05, 0.046, 0.002],
+        [0.02, 0.042, 0.041, 0.041],
+        [0.08, 0.05, 0.045, 0.045],
+      ]),
+      (s, v, a) => (v < 0.345 && s < 0.45 && s > -0.5 ? 0x6b5b35 : scale(s, v * 2.2, a)),
+      { from: -0.179, to: -0.105, lip: -0.3, front: -0.35, flesh: 0xc98d84 },
+      { rough: 0.5, detail: 'scales' },
+      { on: head, rows: 44, sides: 26, open: 0.6, extra: (f) => f.eyes(0.041, 0.022, -0.126, 0.0125, 0x6b4a22) },
     )
-    h.eyes(0.043, 0.024, -0.118, 0.014, 0x6b4a22)
-    r.mesh(head, h.build(), r.material({ rough: 0.5 }))
     const flipper = (long: number, wide: number) =>
       fin(
         [
@@ -654,10 +165,11 @@ const makers: Record<Kind, Maker> = {
       k += p.dt * (p.land ? 5 : 2 + p.speed * 2.2 + (p.run ? 2.4 : 0))
       limbs.forEach((q) => q(p, k))
       const tuck = p.tuck ? 1 : 0
-      head.position.z += (-0.36 + tuck * 0.17 - head.position.z) * Math.min(1, p.dt * 12)
-      head.scale.setScalar(1 - (head.position.z + 0.36) * 1.4)
+      head.position.z += (-0.43 + tuck * 0.24 - head.position.z) * Math.min(1, p.dt * 12)
+      head.scale.setScalar(1.12 - (head.position.z + 0.43) * 1.25)
       head.rotation.y = -p.turn * 0.5 + Math.sin(p.t * 0.7) * 0.1
-      head.rotation.x = -p.bite * 0.3 + Math.sin(p.t * 1.1) * 0.05
+      head.rotation.x = p.bite * 0.3 + Math.sin(p.t * 1.1) * 0.05
+      jaw(p)
       body.position.y = p.land ? 0 : Math.sin(k) * 0.014 * Math.min(1.5, p.speed)
     }
   },
@@ -896,10 +408,10 @@ const makers: Record<Kind, Maker> = {
           uniform vec4 pose; // time, stretch, spread on the ground, curl
           vec3 arm(float a, float u){
             float reach = u * .46, wave = sin(pose.x * 2.2 - u * 5. + a * 3.) * u;
-            vec3 open = vec3(sin(a) * (.05 + reach * .85), -.02 - .05 * sin(u * 3.1) + .03 * u * u + max(0., wave) * .05, -cos(a) * (.05 + reach * .85));
+            vec3 open = vec3(sin(a) * (.03 + reach * .85), -.02 - .05 * sin(u * 3.1) + .03 * u * u + max(0., wave) * .05, -cos(a) * (.03 + reach * .85));
             open += vec3(cos(a), 0., sin(a)) * (sin(u * 5. + a * 2. + pose.x * .9) * .07 * u);
             float pulse = .5 + .5 * sin(pose.x * 5.);
-            vec3 jet = vec3(sin(a) * (.05 + .1 * sin(u * 2.6) * (1.1 - pose.y * pulse * .75)), -.01 - cos(a) * (.04 + .08 * sin(u * 2.6) * (1.1 - pose.y * pulse * .75)), -.04 - u * .5);
+            vec3 jet = vec3(sin(a) * (.03 + .1 * sin(u * 2.6) * (1.1 - pose.y * pulse * .75)), -.002 - cos(a) * (.024 + .08 * sin(u * 2.6) * (1.1 - pose.y * pulse * .75)), -.04 - u * .5);
             jet += vec3(sin(pose.x * 3. - u * 6. + a), cos(pose.x * 2.6 - u * 6. + a), 0.) * .03 * u;
             jet.z = -jet.z * -1.;
             return mix(jet, open, pose.z);
@@ -914,7 +426,7 @@ const makers: Record<Kind, Maker> = {
         )
         .replace(
           '#include <begin_vertex>',
-          `vec3 transformed = c0 + objectNormal * (.034 * pow(1. - position.y, .8) + .004);`,
+          `vec3 transformed = c0 + objectNormal * (.034 * pow(1. - position.y, .8) * (.25 + .75 * smoothstep(0., .1, position.y)) + .004);`,
         )
         // The arm geometry stores angles instead of xyz. Unwrap each arm in body-length units.
         .replace(
@@ -945,7 +457,7 @@ const makers: Record<Kind, Maker> = {
       )
       head.rotation.x = -0.35 * pose.value.z
       head.position.y = 0.03 + Math.sin(p.t * 1.6) * 0.008
-      r.bend.w = p.flash
+      r.flex.bend.w = p.flash
     }
   },
   ray(r) {
@@ -1037,10 +549,10 @@ const makers: Record<Kind, Maker> = {
       [0.9, 0, 0],
     )
     f.eyes(0.075, 0.074, -0.245, 0.017, 0xf6d27a)
-    r.mesh(r.tilt, f.build(), r.material({ wave: [0.05, 1.3, 0], rough: 0.4 }))
+    r.mesh(r.tilt, f.build(), r.material({ wave: { k: 4, a: 0, b: -0.06, c: 0.11 }, rough: 0.4 }))
     return (p) => {
-      tail(r, p, 0.03, 0.05, 3)
-      if (p.dash) r.bend.y = 0.3
+      swim(r, p, 4, 0.5, 0.2)
+      if (p.dash) r.flex.bend.y = 3.2
       flap.value.x += p.dt * (p.rest || p.speed < 0.2 ? 1.2 : 2.6 + p.speed * 1.4 + (p.run ? 2 : 0))
       const want = p.rest ? 0.012 : 0.05 + Math.min(0.16, p.speed * 0.07)
       flap.value.y += (want - flap.value.y) * Math.min(1, p.dt * 4)
@@ -1098,27 +610,31 @@ const makers: Record<Kind, Maker> = {
           [-0.125, 0.055, 0.06, 0.055, 0.01],
           [-0.06, 0.088, 0.092, 0.085, 0.01],
           [0, 0.084, 0.086, 0.086],
-          [0.05, 0.075, 0.075, 0.075],
+          [0.05, 0.072, 0.07, 0.07],
+          [0.085, 0.045, 0.043, 0.043],
+          [0.1, 0.002, 0.002, 0.002],
         ],
-        (s, u, a) => (s < 0.4 && Math.abs(Math.sin(a)) > 0.6 && u > 0.42 && u < 0.92 ? 0xffb52e : 0x20242e),
+        (s, u, a) => (s < 0.4 && Math.abs(Math.sin(a)) > 0.6 && u > 0.34 && u < 0.72 ? 0xffb52e : 0x20242e),
         36,
         40,
       ),
     )
-    h.shape(
-      loft(
-        [
-          [-0.25, 0.004, 0.005, 0.005, -0.006],
-          [-0.2, 0.014, 0.016, 0.012, 0],
-          [-0.12, 0.026, 0.026, 0.02, 0.004],
-        ],
-        (s) => (s < 0 ? 0xff8a3c : 0x2b2b33),
-        10,
-        12,
-      ),
-    )
     h.eyes(0.066, 0.034, -0.09, 0.0165, 0x7a3c20)
     r.mesh(head, h.build(), r.material({ rough: 0.4 }))
+    const bill = mouthed(
+      r,
+      new Form([
+        [-0.258, 0.001, 0.002, 0.003, -0.01],
+        [-0.245, 0.007, 0.009, 0.009, -0.003],
+        [-0.2, 0.014, 0.018, 0.014, 0.002],
+        [-0.14, 0.025, 0.029, 0.023, 0.004],
+        [-0.09, 0.03, 0.032, 0.026, 0.004],
+      ]),
+      (s, v) => (s < -0.05 && v < 0.35 ? 0xff8a3c : 0x24242c),
+      { from: -0.257, to: -0.118, lip: -0.1, flesh: 0xe28b7a },
+      { rough: 0.35 },
+      { on: head, rows: 16, sides: 16, open: 0.55 },
+    )
     const wing = [1, -1].map((s) => {
       const j = r.joint(body, [s * 0.125, 0.02, -0.12])
       r.mesh(
@@ -1161,6 +677,7 @@ const makers: Record<Kind, Maker> = {
       head.rotation.x += ((up ? -1.3 : 0) - head.rotation.x) * Math.min(1, p.dt * 9)
       head.rotation.y = -p.turn * 0.4 + (up ? Math.sin(p.t * 0.8) * 0.3 : 0)
       body.rotation.z = up ? 0 : -p.turn * 0.4
+      bill(p)
       body.position.y +=
         ((up ? 0.2 + Math.abs(Math.sin(k)) * 0.018 : slide ? -0.03 : 0) - body.position.y) *
         Math.min(1, p.dt * 12)
@@ -1181,639 +698,6 @@ const makers: Record<Kind, Maker> = {
             ? Math.max(0, Math.sin(k + i * Math.PI)) * 0.35 * Math.min(1, p.speed * 2)
             : 1.45),
       )
-    }
-  },
-  seal: (r) => sealRig(r, false),
-  monkSeal: (r) => sealRig(r, true),
-  dolphin(r) {
-    const f = new Forge(),
-      coat = shade(0x4a6480, 0x8aa7bf, 0xf4f3ee, -0.12, 0.2)
-    f.shape(
-      loft(
-        [
-          [-0.5, 0.008, 0.008, 0.006, -0.018],
-          [-0.49, 0.018, 0.013, 0.01, -0.018],
-          [-0.42, 0.024, 0.017, 0.014, -0.016],
-          [-0.385, 0.045, 0.045, 0.028, -0.008],
-          [-0.32, 0.077, 0.082, 0.064],
-          [-0.17, 0.104, 0.106, 0.11],
-          [0, 0.103, 0.11, 0.108],
-          [0.18, 0.066, 0.074, 0.068],
-          [0.33, 0.026, 0.04, 0.034, 0.004],
-          [0.44, 0.01, 0.017, 0.015, 0.006],
-          [0.47, 0.004, 0.006, 0.006, 0.006],
-        ],
-        (s, u) => (Math.abs(s - 0.1 + u * 0.4) < 0.05 && u < 0.3 && u > 0.13 ? 0x33475c : coat(s)),
-        56,
-        26,
-      ),
-    )
-    f.shape(
-      fin(
-        [
-          [0, -0.07, 0.07, 0.026],
-          [0.05, -0.03, 0.075, 0.018],
-          [0.1, 0.03, 0.09, 0.01],
-          [0.13, 0.085, 0.105, 0.003],
-        ],
-        0x4a6480,
-      ),
-      [0, 0.098, 0.03],
-    )
-    f.pair(
-      () =>
-        fin(
-          [
-            [0, -0.035, 0.035, 0.02],
-            [0.07, -0.01, 0.045, 0.014],
-            [0.14, 0.05, 0.07, 0.003],
-          ],
-          0x4a6480,
-        ),
-      [0.004, 0.006, 0.44],
-      [0, 0, -Math.PI / 2],
-    )
-    f.eyes(0.067, -0.004, -0.335, 0.0125, 0x2b2320)
-    f.shape(
-      tube(
-        [
-          [0.026, -0.022, -0.47],
-          [0.046, -0.024, -0.4],
-          [0.07, -0.008, -0.352],
-        ],
-        0.0022,
-        0.0018,
-        0x33475c,
-        5,
-        8,
-      ),
-    )
-    f.shape(
-      tube(
-        [
-          [-0.026, -0.022, -0.47],
-          [-0.046, -0.024, -0.4],
-          [-0.07, -0.008, -0.352],
-        ],
-        0.0022,
-        0.0018,
-        0x33475c,
-        5,
-        8,
-      ),
-    )
-    f.add('disc', 0x2f4154, [0, 0.078, -0.3], [0.018, 0.004, 0.012])
-    r.mesh(r.tilt, f.build(), r.material({ wave: [-0.15, 1.6, 1], rough: 0.24 }))
-    const jaw = r.joint(r.tilt, [0, -0.022, -0.38])
-    r.mesh(
-      jaw,
-      new Forge()
-        .shape(
-          loft(
-            [
-              [-0.115, 0.008, 0.003, 0.006],
-              [-0.09, 0.02, 0.004, 0.01],
-              [-0.02, 0.026, 0.005, 0.014],
-              [0.02, 0.036, 0.006, 0.022],
-            ],
-            0xf4f3ee,
-            10,
-            12,
-          ),
-        )
-        .build(),
-      r.material({ rough: 0.3 }),
-    )
-    const fins = flippers(
-      r,
-      [0.085, -0.045, -0.17],
-      fin(
-        [
-          [0, -0.04, 0.045, 0.024],
-          [0.07, -0.01, 0.055, 0.016],
-          [0.15, 0.055, 0.08, 0.004],
-        ],
-        0x4a6480,
-      ),
-    )
-    return (p) => {
-      tail(r, p, 0.02, 0.085, 6)
-      jaw.rotation.x = p.bite * 0.5 + Math.max(0, Math.sin(p.t * 0.9)) ** 12 * 0.15
-      fins(p)
-    }
-  },
-  shark(r) {
-    const f = new Forge(),
-      coat = (s: number, u: number) => {
-        if (u > 0.235 && u < 0.33 && s < 0.45 && s > -0.35 && Math.sin(u * 340) > 0.62) return 0x26333d
-        return s < -0.12 + Math.sin(u * 38) * 0.035 ? 0xf0f2f0 : blend(0x6f899c, 0x3d5265, (s + 0.1) * 1.1)
-      }
-    f.shape(
-      loft(
-        [
-          [-0.5, 0.006, 0.005, 0.004, 0.02],
-          [-0.485, 0.03, 0.02, 0.012, 0.02],
-          [-0.44, 0.062, 0.042, 0.016, 0.018],
-          [-0.38, 0.09, 0.07, 0.02, 0.012],
-          [-0.3, 0.112, 0.094, 0.066, 0.004],
-          [-0.17, 0.127, 0.12, 0.112],
-          [-0.02, 0.122, 0.118, 0.106],
-          [0.14, 0.086, 0.088, 0.078],
-          [0.28, 0.044, 0.05, 0.042, 0.004],
-          [0.37, 0.02, 0.028, 0.024, 0.008],
-          [0.4, 0.008, 0.018, 0.016, 0.01],
-        ],
-        coat,
-        84,
-        28,
-      ),
-    )
-    f.shape(
-      fin(
-        [
-          [0, -0.08, 0.075, 0.032],
-          [0.06, -0.03, 0.08, 0.022],
-          [0.12, 0.035, 0.1, 0.012],
-          [0.165, 0.1, 0.125, 0.003],
-        ],
-        0x3d5265,
-      ),
-      [0, 0.105, -0.04],
-    )
-    f.shape(
-      fin(
-        [
-          [0, -0.025, 0.025, 0.012],
-          [0.03, 0.005, 0.04, 0.006],
-          [0.045, 0.03, 0.045, 0.002],
-        ],
-        0x3d5265,
-      ),
-      [0, 0.05, 0.245],
-    )
-    f.shape(
-      fin(
-        [
-          [0, -0.025, 0.025, 0.012],
-          [0.03, 0.005, 0.04, 0.006],
-          [0.045, 0.03, 0.045, 0.002],
-        ],
-        0x8ea4b3,
-      ),
-      [0, -0.038, 0.26],
-      [1, -1, 1],
-    )
-    f.shape(
-      fin(
-        [
-          [-0.125, 0.095, 0.115, 0.002],
-          [-0.06, 0.025, 0.075, 0.012],
-          [0, -0.03, 0.03, 0.026],
-          [0.09, 0.03, 0.08, 0.014],
-          [0.19, 0.115, 0.135, 0.002],
-        ],
-        0x3d5265,
-        18,
-      ),
-      [0, 0.012, 0.385],
-    )
-    f.pair(
-      () =>
-        fin(
-          [
-            [0, -0.03, 0.03, 0.014],
-            [0.05, 0, 0.04, 0.008],
-            [0.08, 0.03, 0.045, 0.002],
-          ],
-          0x8ea4b3,
-        ),
-      [0.045, -0.055, 0.13],
-      [0, 0, -2.2],
-    )
-    f.eyes(0.086, 0.028, -0.395, 0.0135, 0x10141a)
-    for (const s of [1, -1]) f.add('bead', 0x26333d, [s * 0.034, 0.008, -0.475], [0.01, 0.006, 0.012])
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 8 - 0.5) * 2.5
-      f.add(
-        'cone',
-        0xfffdf4,
-        [Math.sin(a) * 0.07, -0.012, -0.355 - Math.cos(a) * 0.068],
-        [0.013, 0.026, 0.008],
-        [Math.PI, 0, 0],
-      )
-    }
-    r.mesh(r.tilt, f.build(), r.material({ wave: [-0.15, 1.6, 0], rough: 0.36 }))
-    const jaw = r.joint(r.tilt, [0, -0.028, -0.31]),
-      g = new Forge()
-    g.shape(
-      loft(
-        [
-          [-0.1, 0.018, 0.004, 0.014],
-          [-0.075, 0.056, 0.006, 0.022],
-          [-0.02, 0.082, 0.008, 0.036],
-          [0.04, 0.095, 0.01, 0.045],
-        ],
-        (s) => (s > 0.3 ? 0xa3343c : 0xf0f2f0),
-        14,
-        18,
-      ),
-    )
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 8 - 0.5) * 2.4
-      g.add(
-        'cone',
-        0xfffdf4,
-        [Math.sin(a) * 0.063, 0.012, -0.022 - Math.cos(a) * 0.063],
-        [0.011, 0.024, 0.007],
-      )
-    }
-    r.mesh(jaw, g.build(), r.material({ rough: 0.4 }))
-    const fins = flippers(
-      r,
-      [0.105, -0.05, -0.13],
-      fin(
-        [
-          [0, -0.055, 0.05, 0.024],
-          [0.09, -0.005, 0.06, 0.016],
-          [0.19, 0.08, 0.105, 0.003],
-        ],
-        0x4a6072,
-      ),
-      0.22,
-    )
-    return (p) => {
-      tail(r, p, 0.025, 0.09, 4.4)
-      jaw.rotation.x = 0.06 + p.bite * 0.72 + Math.sin(p.t * 1.3) * 0.03
-      fins(p)
-    }
-  },
-  orca(r) {
-    const f = new Forge(),
-      coat = (s: number, u: number, a = 0) => {
-        const side = Math.abs(Math.sin(a)),
-          soft = (d: number) => clamp(0.5 - d * 9, 0, 1)
-        // Eye patch, chin, belly and flank blaze. Each returns how far inside the shape a point lies.
-        const eye = soft((((u - 0.225) / 0.05) ** 2 + ((s - 0.34) / 0.17) ** 2 - 1) * 0.12),
-          chin = Math.min(soft((s + 0.3) * 0.5), soft((u - 0.36) * 1.4)),
-          belly = Math.min(soft((s + 0.7) * 0.5), soft((u - 0.74) * 1.4)),
-          flank = Math.min(
-            soft((s - (u - 0.55) * 3.2 + 0.72) * 0.4),
-            soft((u - 0.75) * 1.4),
-            soft((0.54 - u) * 1.4),
-            soft((0.25 - side) * 0.5),
-          ),
-          saddle = Math.min(soft((((u - 0.53) / 0.085) ** 2 + ((s - 0.86) / 0.13) ** 2 - 1) * 0.12), 0.13)
-        const skinTone = blend(0x10141c, 0x232b38, (s + 1) * 0.5)
-        return blend(skinTone, 0xffffff, Math.max(eye, chin, belly, flank, saddle))
-      }
-    f.shape(
-      loft(
-        [
-          [-0.5, 0.01, 0.01, 0.008, -0.006],
-          [-0.485, 0.042, 0.036, 0.024, -0.004],
-          [-0.42, 0.078, 0.068, 0.046],
-          [-0.32, 0.106, 0.103, 0.082],
-          [-0.16, 0.133, 0.135, 0.128],
-          [0, 0.132, 0.138, 0.13],
-          [0.17, 0.09, 0.1, 0.09],
-          [0.32, 0.036, 0.054, 0.046, 0.004],
-          [0.43, 0.014, 0.022, 0.02, 0.006],
-          [0.46, 0.005, 0.008, 0.008, 0.006],
-        ],
-        coat,
-        150,
-        64,
-      ),
-    )
-    f.shape(
-      fin(
-        [
-          [0, -0.07, 0.07, 0.034],
-          [0.09, -0.035, 0.066, 0.026],
-          [0.18, 0.01, 0.065, 0.015],
-          [0.25, 0.05, 0.068, 0.003],
-        ],
-        0x10141c,
-      ),
-      [0, 0.125, -0.02],
-    )
-    f.pair(
-      () =>
-        fin(
-          [
-            [0, -0.045, 0.045, 0.024],
-            [0.09, -0.01, 0.058, 0.016],
-            [0.17, 0.06, 0.085, 0.003],
-          ],
-          (_, u) => (u < 0.1 ? 0x10141c : 0x171c26),
-        ),
-      [0.004, 0.006, 0.43],
-      [0, 0, -Math.PI / 2],
-    )
-    f.eyes(0.094, 0.01, -0.365, 0.0085, 0x2b2320)
-    r.mesh(r.tilt, f.build(), r.material({ wave: [-0.15, 1.6, 1], rough: 0.22 }))
-    const jaw = r.joint(r.tilt, [0, -0.022, -0.34]),
-      g = new Forge()
-    g.shape(
-      loft(
-        [
-          [-0.145, 0.014, 0.004, 0.012],
-          [-0.11, 0.048, 0.006, 0.022],
-          [-0.04, 0.074, 0.008, 0.036],
-          [0.03, 0.09, 0.01, 0.05],
-        ],
-        (s) => (s > 0.3 ? 0xc4565e : 0xffffff),
-        14,
-        18,
-      ),
-    )
-    for (const s of [1, -1])
-      for (let i = 0; i < 7; i++)
-        g.add('cone', 0xfffdf0, [s * (0.026 + i * 0.0068), 0.01, -0.128 + i * 0.018], [0.011, 0.022, 0.011])
-    r.mesh(jaw, g.build(), r.material({ rough: 0.35 }))
-    const fins = flippers(
-      r,
-      [0.105, -0.06, -0.16],
-      fin(
-        [
-          [0, -0.045, 0.055, 0.03],
-          [0.07, -0.06, 0.075, 0.024],
-          [0.14, -0.03, 0.07, 0.014],
-          [0.18, 0.015, 0.035, 0.003],
-        ],
-        0x10141c,
-      ),
-      0.3,
-    )
-    return (p) => {
-      tail(r, p, 0.022, 0.075, 3.6)
-      jaw.rotation.x = 0.02 + p.bite * 0.55
-      fins(p)
-    }
-  },
-  whaleShark(r) {
-    const f = new Forge(),
-      slate = 0x25475b,
-      pearl = 0xd1e9dc
-    // Staggered rows of pale spots and faint transverse bars on the back.
-    const spotted = (s: number, u: number, a: number) => {
-      if (s < -0.24) return pearl
-      const row = (a * 24) / Math.PI,
-        spot = (row - Math.round(row)) ** 2 + Math.sin(u * 17 * Math.PI + Math.round(row) * 1.57) ** 2 * 0.13
-      if (spot < 0.041 && u < 0.88) return 0xd8f2eb
-      const base = blend(0x578394, slate, s + 0.06)
-      return Math.abs(Math.sin(u * 38)) < 0.18 ? blend(base, pearl, 0.23) : base
-    }
-    f.shape(
-      loft(
-        [
-          [-0.5, 0.006, 0.002, 0.002],
-          [-0.492, 0.064, 0.021, 0.006],
-          [-0.462, 0.095, 0.042, 0.013],
-          [-0.381, 0.111, 0.069, 0.033],
-          [-0.268, 0.121, 0.093, 0.087],
-          [-0.11, 0.116, 0.111, 0.107],
-          [0.057, 0.097, 0.096, 0.081],
-          [0.2, 0.063, 0.06, 0.055],
-          [0.321, 0.028, 0.033, 0.022],
-          [0.389, 0.019, 0.02, 0.019],
-          [0.406, 0.003, 0.005, 0.004],
-        ],
-        spotted,
-        102,
-        64,
-      ),
-    )
-    // Raised lateral ridges, five gill openings, a low secondary dorsal fin.
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 5; i++) {
-        const z = -0.294 + i * 0.017
-        f.shape(
-          tube(
-            [
-              [side * 0.111, 0.039, z],
-              [side * 0.121, 0.006, z - 0.008],
-              [side * 0.11, -0.039, z],
-            ],
-            0.0035,
-            0.002,
-            0x163042,
-            6,
-            7,
-          ),
-        )
-      }
-      f.shape(
-        tube(
-          [
-            [side * 0.084, 0.069, -0.174],
-            [side * 0.076, 0.062, 0.058],
-            [side * 0.044, 0.04, 0.198],
-            [side * 0.019, 0.02, 0.336],
-          ],
-          0.006,
-          0.002,
-          0x87acb0,
-          6,
-          20,
-        ),
-      )
-    }
-    f.shape(
-      fin(
-        [
-          [0, -0.085, 0.067, 0.035],
-          [0.047, -0.046, 0.058, 0.023],
-          [0.125, 0.035, 0.085, 0.01],
-          [0.144, 0.078, 0.092, 0.003],
-        ],
-        spotted,
-      ),
-      [0, 0.079, 0.03],
-    )
-    f.shape(
-      fin(
-        [
-          [0, -0.023, 0.026, 0.016],
-          [0.041, 0.024, 0.035, 0.003],
-        ],
-        slate,
-      ),
-      [0, 0.035, 0.26],
-    )
-    f.shape(
-      fin(
-        [
-          [-0.114, 0.086, 0.105, 0.004],
-          [-0.055, 0.028, 0.072, 0.012],
-          [0, -0.018, 0.048, 0.027],
-          [0.083, 0.024, 0.076, 0.014],
-          [0.165, 0.098, 0.116, 0.002],
-        ],
-        spotted,
-        26,
-        16,
-      ),
-      [0, 0.006, 0.38],
-    )
-    f.eyes(0.091, 0.009, -0.449, 0.009, 0x98a9ab)
-    f.add('ball', 0x23303a, [0, -0.012, -0.481], [0.165, 0.016, 0.039])
-    r.mesh(r.tilt, f.build(), r.material({ wave: [-0.15, 1.6, 0], rough: 0.43 }))
-    const jaw = r.joint(r.tilt, [0, -0.016, -0.295]),
-      lip = new Forge()
-    lip.shape(
-      loft(
-        [
-          [-0.201, 0.036, 0.003, 0.004],
-          [-0.19, 0.079, 0.004, 0.016],
-          [-0.14, 0.098, 0.003, 0.034],
-          [-0.051, 0.111, 0.005, 0.055],
-          [0.027, 0.1, 0.011, 0.066],
-        ],
-        (s) => (s > 0.31 ? 0x683f52 : pearl),
-        27,
-        24,
-      ),
-    )
-    r.mesh(jaw, lip.build(), r.material({ rough: 0.56 }))
-    const fins = flippers(
-      r,
-      [0.088, -0.044, -0.16],
-      fin(
-        [
-          [0, -0.05, 0.072, 0.025],
-          [0.105, -0.017, 0.091, 0.019],
-          [0.195, 0.047, 0.104, 0.011],
-          [0.246, 0.104, 0.125, 0.004],
-        ],
-        spotted,
-        25,
-        16,
-      ),
-      0.26,
-    )
-    return (p) => {
-      tail(r, p, 0.042, 0.086, 2.7, 0.65)
-      if (p.dash) r.bend.y = 0.21
-      jaw.rotation.x += (-p.bite * 0.42 - jaw.rotation.x) * Math.min(1, p.dt * 5)
-      fins(p)
-    }
-  },
-  whale(r) {
-    const f = new Forge(),
-      coat = (s: number, u: number, a = 0) => {
-        if (s < -0.2 && u < 0.56) return Math.sin(a * 46) > 0.1 ? 0xe6e9e6 : 0x8b99a4
-        const spots = speck(u, a, 1.3) > 0.5 ? 0.35 : 0
-        return blend(blend(0x5b7890, 0x2c4259, (s + 0.3) * 0.9), 0xa9c0cf, spots * 0.6)
-      }
-    f.shape(
-      loft(
-        [
-          [-0.5, 0.01, 0.006, 0.006, -0.012],
-          [-0.48, 0.045, 0.022, 0.012, -0.012],
-          [-0.42, 0.078, 0.046, 0.016, -0.01],
-          [-0.32, 0.105, 0.075, 0.03, -0.006],
-          [-0.2, 0.128, 0.105, 0.11],
-          [-0.04, 0.135, 0.12, 0.13],
-          [0.13, 0.1, 0.1, 0.096],
-          [0.29, 0.048, 0.06, 0.05, 0.004],
-          [0.41, 0.018, 0.03, 0.026, 0.008],
-          [0.45, 0.006, 0.01, 0.01, 0.008],
-        ],
-        coat,
-        72,
-        72,
-      ),
-    )
-    f.shape(
-      fin(
-        [
-          [0, -0.035, 0.04, 0.02],
-          [0.03, 0, 0.045, 0.012],
-          [0.05, 0.035, 0.055, 0.003],
-        ],
-        0x2c4259,
-      ),
-      [0, 0.095, 0.13],
-    )
-    f.pair(
-      () =>
-        fin(
-          [
-            [0, -0.045, 0.045, 0.022],
-            [0.08, -0.02, 0.055, 0.016],
-            [0.16, 0.03, 0.07, 0.008],
-            [0.2, 0.075, 0.088, 0.002],
-          ],
-          0x2c4259,
-        ),
-      [0.003, 0.008, 0.42],
-      [0, 0, -Math.PI / 2],
-    )
-    f.eyes(0.1, -0.012, -0.29, 0.0068, 0x2b2320)
-    // Knobs along the snout.
-    for (let i = 0; i < 9; i++)
-      f.add(
-        'bead',
-        0x41596f,
-        [Math.sin(i * 2.1) * 0.05, 0.02 + (i / 9) * 0.045, -0.46 + i * 0.022],
-        [0.011, 0.011, 0.013],
-      )
-    f.add('ball', 0x33495f, [0, 0.082, -0.255], [0.03, 0.022, 0.045])
-    r.mesh(r.tilt, f.build(), r.material({ wave: [-0.1, 1.7, 1], rough: 0.42 }))
-    const jaw = r.joint(r.tilt, [0, -0.018, -0.23]),
-      pouch = new Forge()
-    pouch.shape(
-      loft(
-        [
-          [-0.262, 0.02, 0.006, 0.012],
-          [-0.22, 0.07, 0.01, 0.028],
-          [-0.13, 0.1, 0.012, 0.06],
-          [-0.03, 0.115, 0.014, 0.088],
-          [0.05, 0.1, 0.014, 0.088],
-        ],
-        (s, _u, a) => (s > 0.2 ? 0x9d6a72 : Math.sin(a * 40) > 0.1 ? 0xe6e9e6 : 0x8b99a4),
-        24,
-        64,
-      ),
-    )
-    r.mesh(jaw, pouch.build(), r.material({ rough: 0.5 }))
-    const baleen = new Forge()
-    for (let i = 0; i < 26; i++) {
-      const s = i % 2 ? 1 : -1,
-        v = Math.floor(i / 2) / 12
-      baleen.add(
-        'box',
-        0xd8cfae,
-        [s * (0.05 + v * 0.05), -0.03, -0.44 + v * 0.17],
-        [0.003, 0.04, 0.012],
-        [0, s * 0.3, s * 0.12],
-      )
-    }
-    const comb = r.mesh(r.tilt, baleen.build(), r.material({ rough: 0.8 }))
-    const fins = flippers(
-      r,
-      [0.115, -0.065, -0.13],
-      fin(
-        [
-          [0, -0.035, 0.04, 0.026],
-          [0.1, -0.03, 0.045, 0.02],
-          [0.22, 0.01, 0.055, 0.012],
-          [0.3, 0.05, 0.07, 0.003],
-        ],
-        (s, u) => (s > 0.6 || u > 0.8 ? 0xdfe6e8 : 0x3a5269),
-      ),
-      0.35,
-    )
-    let open = 0
-    return (p) => {
-      tail(r, p, 0.02, 0.05, 1.7, 0.5)
-      if (p.dash) r.bend.y = 0.16
-      open += (p.bite - open) * Math.min(1, p.dt * 3)
-      jaw.rotation.x = open * 0.5
-      jaw.scale.set(1 + open * 0.16, 1 + open * 0.5, 1)
-      comb.visible = open > 0.05
-      fins(p)
     }
   },
   gull(r) {
@@ -1837,19 +721,6 @@ const makers: Record<Kind, Maker> = {
       ),
     )
     f.shape(
-      loft(
-        [
-          [-0.5, 0.005, 0.004, 0.014, 0.03],
-          [-0.485, 0.012, 0.012, 0.018, 0.04],
-          [-0.44, 0.016, 0.017, 0.016, 0.047],
-          [-0.38, 0.024, 0.024, 0.02, 0.05],
-        ],
-        (s, u) => (s < -0.3 && u < 0.5 && u > 0.12 ? 0xe2452c : 0xffc83a),
-        14,
-        12,
-      ),
-    )
-    f.shape(
       fin(
         [
           [-0.11, 0.1, 0.2, 0.003],
@@ -1866,6 +737,20 @@ const makers: Record<Kind, Maker> = {
     )
     f.eyes(0.055, 0.078, -0.365, 0.0125, 0xffd95e)
     r.mesh(body, f.build(), r.material({ rough: 0.62 }))
+    const bill = mouthed(
+      r,
+      new Form([
+        [-0.505, 0.001, 0.002, 0.004, 0.03],
+        [-0.497, 0.006, 0.01, 0.012, 0.036],
+        [-0.465, 0.012, 0.015, 0.016, 0.044],
+        [-0.42, 0.017, 0.019, 0.017, 0.049],
+        [-0.37, 0.025, 0.026, 0.022, 0.05],
+      ]),
+      (s, v) => (s < -0.25 && v > 0.012 && v < 0.05 ? 0xe2452c : 0xffc83a),
+      { from: -0.504, to: -0.39, lip: -0.15, flesh: 0xe07a5a },
+      { rough: 0.35 },
+      { on: body, rows: 16, sides: 16, open: 0.75 },
+    )
     const wing = [1, -1].map((s) => {
       const a = r.joint(body, [s * 0.075, 0.055, -0.08]),
         b = r.joint(a, [s * 0.32, 0, 0])
@@ -1956,32 +841,15 @@ const makers: Record<Kind, Maker> = {
           (j.rotation.x = p.land ? Math.sin(p.t * 9 + i * Math.PI) * 0.6 * Math.min(1, p.speed) : 1.4),
       )
       body.rotation.x = p.bite * -0.3
+      bill(p)
     }
   },
-}
-function flippers(r: Rig, at: Vec, g: T.BufferGeometry, droop = 0.4) {
-  const list = [1, -1].map((s) => {
-    const j = r.joint(r.tilt, [at[0] * s, at[1], at[2]])
-    r.mesh(
-      j,
-      new Forge().shape(g.clone(), [0, 0, 0], [1, 1, 1], [0, 0, (-s * Math.PI) / 2]).build(),
-      r.material({ side: T.DoubleSide, rough: 0.4 }),
-    )
-    return { j, s }
-  })
-  g.dispose()
-  return (p: Pose) => {
-    for (const { j, s } of list) {
-      j.rotation.z = -s * droop - p.turn * 0.3 + s * Math.sin(p.t * 1.4) * 0.06
-      j.rotation.y = -s * (p.run ? 0.35 : 0.08)
-      j.rotation.x = -p.climb * 0.3
-    }
-  }
 }
 export function beast(w: World, parent: Root, kind: Kind): Beast {
   const root = w.group(parent),
     tilt = w.group(root),
-    bend = new T.Vector4(0, 0, 0, 0),
+    shape = { bend: new T.Vector4(0, 0, 0, 0), head: new T.Vector2(0, 0) },
+    riders: { o: Root; at: Vec }[] = [],
     coat = { value: new T.Vector4(0, 0, 0, 0) },
     ghost = { value: 0 },
     owned: { dispose: () => void }[] = [],
@@ -1989,11 +857,16 @@ export function beast(w: World, parent: Root, kind: Kind): Beast {
   let current = 0
   tilt.rotation.order = 'YXZ'
   const cache = new Map<string, T.MeshStandardMaterial>()
-  const act = makers[kind]({
+  const r: Rig = {
     w,
     tilt,
-    bend,
+    flex: shape,
     ghost,
+    hold(at) {
+      const o = w.group(tilt, ...at)
+      riders.push({ o, at })
+      return o
+    },
     material: (o = {}) => {
       const key = JSON.stringify(o)
       let m = cache.get(key)
@@ -2001,7 +874,7 @@ export function beast(w: World, parent: Root, kind: Kind): Beast {
         m = skin({
           ...o,
           coat: kind === 'human' ? undefined : coat,
-          bend: { value: bend },
+          flex: shape,
           ghost: kind === 'octopus' ? ghost : undefined,
         })
         cache.set(key, m)
@@ -2021,7 +894,17 @@ export function beast(w: World, parent: Root, kind: Kind): Beast {
       return o
     },
     joint: (p, at) => w.group(p, ...at),
-  })
+  }
+  const act = makers[kind](r)
+  // Jaws and fins follow the bend of the body at their own root.
+  const ride = (wave: Wave) => {
+    for (const { o, at } of riders) {
+      const [x, y] = flex(shape, wave, at[2]),
+        [x1, y1] = flex(shape, wave, at[2] + 0.02)
+      o.position.set(at[0] + x, at[1] + y, at[2])
+      o.rotation.set(-Math.atan2(y1 - y, 0.02), Math.atan2(x1 - x, 0.02), 0)
+    }
+  }
   return {
     root,
     tilt,
@@ -2039,6 +922,7 @@ export function beast(w: World, parent: Root, kind: Kind): Beast {
       ghost.value = p.ghost
       for (const m of list) m.depthWrite = p.ghost < 0.5
       act(p)
+      if (r.wave) ride(r.wave)
     },
     dispose() {
       owned.forEach((o) => o.dispose())

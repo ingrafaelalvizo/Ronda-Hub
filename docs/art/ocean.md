@@ -9,7 +9,7 @@ Survival in one large ocean for 1 to 12 players. Choose from 17 species and hatc
 1. Pick an animal and where to hatch. The swatches above the preview pair six natural tones with four markings. Each species remembers its own selection for this session. Press **Hatch**.
 2. Click the water. The mouse steers, **W** swims forward and **S** turns you around. **Shift** sprints, **Space** rises and **Ctrl** dives. Toggle **V** or click **Free look** to move the camera independently of your heading.
 3. Tap **Q** to track foods on your growth diet and the next migration zone. Tap again to turn tracking off. Other food fills your stomach without increasing your size.
-4. When the bite cue lights up, left-click to bite or eat. Right-click for your ability, including the shark’s ram.
+4. When the bite cue lights up, left-click to bite or eat. Right-click for your ability, including the shark’s ram. The jaws need about a second between bites, longer for big animals. The **Bite** gauge shows when they are ready.
 5. Press **R** somewhere quiet. Stamina returns slowly as you swim and faster while resting. Resting takes you from nearly dead to full health in about 12 seconds.
 
 Press **F** to pin a target in reach when you’re at least 20% longer. A pin holds prey for up to 2.4 seconds and deals less damage than a quick bite. **E** releases your catch. When free, crabs and octopuses can use **E** to hide inside bottles, crates and shells.
@@ -62,7 +62,7 @@ Nets fade in and out of view. Once caught you have 17 seconds to tear free by ma
 
 Adult whales reach 32 m, whale sharks 18 m, orcas 11.9 m and sharks 7 m. Whales and whale sharks filter-feed by holding **left mouse** while swimming through krill. After the last bite, the school needs a minute to begin recovering. Krill then return one at a time.
 
-Look for solitary octopuses, small fish and crabs among the tropical coral. Dive down at open-sea migration stops to find hunting sharks above rays, crabs and octopuses on the seafloor. Watch for both sardine schools and individual fish. A much larger hunter swallows its prey whole. Animals of similar size have to fight. Fish stay peaceful even on Fierce. Leopard seals hunt their own kind too. Orcas travel in pods of up to three, including calves. Some orcas, dolphins and whales swim with their young and turn back when a calf falls behind. Monk seals alternate between resting on tropical beaches and diving for fish. Antarctic penguins take turns leaving the colony to feed in the water. Grown hunters need deep water, so the shallows protect newborns.
+Look for solitary octopuses, small fish and crabs among the tropical coral. Dive down at open-sea migration stops to find hunting sharks above rays, crabs and octopuses on the seafloor. Watch for both sardine schools and individual fish. A much larger hunter swallows its prey whole. Animals of similar size have to fight, and a wounded animal turns on its attacker unless the attacker is far bigger. Penguins flee from leopard seals and other hunters. Sharks, like dolphins and orcas, can leap: sprint up at a steep angle and break the surface. Fish stay peaceful even on Fierce. Leopard seals hunt their own kind too. Orcas travel in pods of up to three, including calves. Some orcas, dolphins and whales swim with their young and turn back when a calf falls behind. Monk seals alternate between resting on tropical beaches and diving for fish. Antarctic penguins take turns leaving the colony to feed in the water. Grown hunters need deep water, so the shallows protect newborns.
 
 ## Settings
 
@@ -70,13 +70,18 @@ Session of 10, 20 or 40 minutes, or endless. Wild animals can be calm, normal or
 
 ## Under the hood
 
-`world.ts` describes the 1.8 km map as a pure function, so server and browser agree without sending terrain. `move.ts` is one movement step shared by the server and the local prediction. `sim.ts` holds the rules, `wild.ts` the animals' behaviour and `fleet.ts` the boats. In the browser, `beasts.ts` builds the seventeen animated models, `sea.ts` the terrain, water and light, and `flora.ts` everything else in the water.
+`world.ts` describes the 1.8 km map as a pure function, so server and browser agree without sending terrain. `move.ts` is one movement step shared by the server and the local prediction. `sim.ts` holds the rules, `wild.ts` the animals' behaviour, `people.ts` the tour boats and their divers, `dive.ts` the drivable boat and `fleet.ts` the fishing boats. In the browser, `anatomy.ts` sculpts a body with a hinged jaw, teeth, tongue and throat from a list of cross-sections. `swimmers.ts` and `beasts.ts` use it to build the animated models, `rig.ts` bends them with a wave that travels from head to tail, `boats.ts` draws the boats, `sound.ts` plays the recordings, `sea.ts` the terrain, water and light, and `flora.ts` everything else in the water.
 
 ## Human investigator
 
 Choose **Human** and **Board research boat** to start in first person on a tropical survey boat. Follow the arrows with **W** to step off the bow. Swim with **WASD**, look with the mouse, dive with **Ctrl** or **C** and hold **Space** to surface. The mask cuts visibility to about 9–14 metres. The only soundtrack underwater is the sea, with breath and wildlife sounds. Humans stay the same size and cannot eat other humans.
 
-- The tank holds 150 seconds of air and refills at the surface. **R** uses one of three rations and restores up to 40% of the food gauge. Follow the compass arrow or check **M** for the boat. Press **E** beside the hull near the surface to climb aboard and restock.
+- The tank holds 150 seconds of air and refills at the surface. Humans never get hungry. Follow the compass arrow or check **M** for the boat. Press **E** beside the hull near the surface to climb aboard.
+- Press **E** at the wheel to drive. **W** and **S** work the throttle, **A** and **D** steer and **Shift** gives full speed. Press **E** again to let go. The boat stays where you leave it.
 - Click once to capture the mouse. Aim with the viewfinder and left-click to photograph. Each new species earns 100 points. **Tab** opens the field journal. Click a photo to download its JPEG. Only the 12 most recent frames stay in the browser and they disappear when you leave the game.
 - **F** or right-click switches between the camera and harpoon. Left-click fires up to 12 metres. Reloading takes 2.6 seconds. The harpoon respects the room’s player combat setting.
-- Up to two visiting divers occasionally photograph the reef. Along the Antarctic shoreline, researchers from a large orange vessel photograph penguins. These visitors carry cameras and cannot attack or trap wildlife.
+- Seven tour boats sail every zone. They look for player animals, drop divers who swim over, follow and take flash photographs, then pick them up and move on. Swimmers also float off the tropical beaches. Along the Antarctic shoreline, researchers from a large orange vessel photograph penguins. These visitors cannot attack or trap wildlife, but hunters can attack them.
+
+## Sound
+
+Swimming, splashes, bites, waves, breathing, the boat engine and the calls of whales, orcas, dolphins, seals, penguins and gulls are real recordings. Animals call from where they are, and water dulls them with distance. All are CC0 or public domain. [Sources and authors](../../apps/web/public/ocean/CREDITS.md).

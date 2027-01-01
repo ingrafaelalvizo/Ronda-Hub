@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type { World } from '../common/stage'
 import { foodInfo, isKind, kinds, species, type Kind, type Food } from './data'
-import { sight, yacht } from './dive'
+import { sight } from './dive'
 import { divingSuit, leg, maskCamera } from './diver'
 import { skin } from './forge'
 import type { Body } from './move'
@@ -18,34 +18,22 @@ type Print = Shot & { image: string; id: number }
 const baseX = 60,
   baseZ = snowLine(baseX)
 
-// These harmless visitors share a clock in every client. None are members of
-// the server food chain or fishing fleet. Their cameras have no hit events.
-export function visitors(t: number) {
-  const dive = t % 216,
-    polar = t % 348
-  return { divers: dive > 72 ? 0 : dive > 53 ? 1 : 2, icebreaker: polar < 104, polar, dive }
-}
-
-function observer(w: World, polar: boolean) {
+// Researchers on the ice shelf beside their ship. Divers and boats at sea are real
+// bodies in the simulation, see `people.ts`.
+function observer(w: World) {
   const root = w.group(w.scene),
     body = w.group(root),
     paint = skin()
-  body.rotation.x = polar ? 0 : -1.32
-  w.mesh(body, divingSuit(polar).build(), paint)
-  const head = w.mesh(root, maskCamera(polar).build(), paint)
-  const legs = [-1, 1].map((i) => {
-    const o = w.mesh(body, leg(!polar).build(), paint)
-    o.position.set(i * 0.1, -0.73, 0)
-    return o
-  })
+  w.mesh(body, divingSuit(true).build(), paint)
+  const head = w.mesh(root, maskCamera(true).build(), paint)
+  for (const i of [-1, 1]) w.mesh(body, leg(false).build(), paint).position.set(i * 0.1, -0.73, 0)
   const flash = w.mesh(head, new T.SphereGeometry(0.045, 6, 5), new T.MeshBasicMaterial({ color: 0xd8f6ff }))
   flash.position.set(-0.147, 0.066, -0.49)
   flash.castShadow = false
-  return { root, legs, head, flash }
+  return { root, head, flash }
 }
 
 export class Expedition {
-  private yacht?: T.Mesh
   private icebreaker?: T.Mesh
   private gun?: T.Mesh
   private guests = new Map<number, ReturnType<typeof observer>>()
@@ -93,21 +81,21 @@ export class Expedition {
   }
 
   // Camera and tool are head relative. No third-person orbit, even on deck.
-  firstPerson(b: Body, yaw: number, pitch: number, t: number) {
+  firstPerson(b: Body, yaw: number, pitch: number, t: number, lift = 0) {
     const w = this.w,
       c = w.camera
     const bob = w.props.reducedMotion
       ? 0
-      : Math.sin(t * (b.land ? 8 : 2.55)) * Math.min(0.023, 0.006 + Math.hypot(b.vx, b.vz) * 0.009)
-    c.position.set(b.x, b.y + bob, b.z)
+      : (b.helm ? 0 : 1) * Math.sin(t * (b.land ? 8 : 2.55)) * Math.min(0.023, 0.006 + Math.hypot(b.vx, b.vz) * 0.009)
+    c.position.set(b.x, b.y + bob + lift, b.z)
     c.rotation.set(pitch, yaw, 0, 'YXZ')
     c.fov = b.camera ? 61 : 69
     c.updateProjectionMatrix()
     w.focus = c.position
     w.shadowRadius = 32
     w.look.rush = 0
-    if (b.camera && this.gun) this.gun.visible = false
-    if (!b.camera) {
+    if ((b.camera || b.helm) && this.gun) this.gun.visible = false
+    if (!b.camera && !b.helm) {
       const gun = (this.gun ??= w.mesh(w.scene, harpoon(), skin({ metal: 0.25 })))
       gun.visible = true
       gun.castShadow = false
@@ -147,50 +135,31 @@ export class Expedition {
       this.pending = undefined
       if (investigator) queueMicrotask(() => this.develop(shot))
     }
-    const visit = visitors(t),
-      reef = Math.hypot(eye.x - yacht.x, eye.z - yacht.z)
     const polar = Math.hypot(eye.x - baseX, eye.z - baseZ)
-    if (this.yacht) this.yacht.visible = false
-    if (this.icebreaker) this.icebreaker.visible = false
+    if (this.icebreaker) this.icebreaker.visible = polar < 410
     for (const guest of this.guests.values()) guest.root.visible = false
-    if (reef < 250 && v.board.some((q) => q.kind === 'human' && q.up)) {
-      const boat = (this.yacht ??= w.mesh(w.scene, researchBoat(), skin()))
-      boat.visible = true
-      boat.position.set(yacht.x, 0, yacht.z)
-    }
-    if (reef < 95) for (let i = 0; i < visit.divers; i++) this.observe(i, t, v, false)
-    if (polar < 410 && visit.icebreaker) {
+    if (polar < 410) {
       const ship = (this.icebreaker ??= w.mesh(w.scene, researchBoat(true), skin()))
-      ship.visible = true
       ship.scale.set(2.5, 2.1, 2.9)
-      const leave = Math.max(0, visit.polar - 70)
-      ship.position.set(baseX + 18, Math.sin(t * 0.45) * 0.13, baseZ + 39 + 0.36 * leave * leave)
-      ship.rotation.set(0, Math.min(Math.PI, 1.85 + leave * 0.09), 0.018 * Math.sin(t * 0.52))
-      if (polar < 115 && !leave) for (let i = 0; i < 2; i++) this.observe(i + 2, t, v, true)
+      ship.position.set(baseX + 18, Math.sin(t * 0.45) * 0.13, baseZ + 39)
+      ship.rotation.set(0, 1.85, 0.018 * Math.sin(t * 0.52))
+      if (polar < 115) for (let i = 0; i < 2; i++) this.observe(i, t, v)
     }
   }
-  private observe(i: number, t: number, v: Full, polar: boolean) {
+  private observe(i: number, t: number, v: Full) {
     let g = this.guests.get(i)
-    if (!g) this.guests.set(i, (g = observer(this.w, polar)))
+    if (!g) this.guests.set(i, (g = observer(this.w)))
     g.root.visible = true
     const p = g.root.position,
-      phase = t * 0.23 + i * 2.7
-    if (polar) {
-      const x = baseX + (i === 2 ? -8 : 9)
-      const z = snowLine(x) - 4
-      p.set(x, floor(x, z) + 1.65, z)
-    } else {
-      const x = yacht.x + Math.cos(phase) * 5,
-        z = yacht.z - 13 + Math.sin(phase) * 4
-      p.set(x, Math.max(floor(x, z) + 1.45, -3.4 + Math.cos(t * 0.54 + i)), z)
-      for (const [n, o] of g.legs.entries()) o.rotation.x = 0.24 * Math.sin(phase * 13 + n * Math.PI)
-    }
-    let distance = polar ? 33 : 9
-    let heading = polar ? 0 : -phase,
-      tilt = polar ? -0.14 : -0.19
+      x = baseX + (i ? 9 : -8),
+      z = snowLine(x) - 4
+    p.set(x, floor(x, z) + 1.65, z)
+    let distance = 33,
+      heading = 0,
+      tilt = -0.14
     for (const q of v.a) {
       const k = kinds[q.k]
-      if (k === 'human' || (polar && k !== 'penguin') || q.f & 1) continue
+      if (k === 'human' || q.f & 1) continue
       const dx = q.x - p.x,
         dy = q.y - p.y,
         dz = q.z - p.z,

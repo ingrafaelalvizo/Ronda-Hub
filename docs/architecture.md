@@ -8,6 +8,8 @@ En las salas en línea, el servidor negocia la compresión de vistas grandes por
 
 ## Flujo
 
+En las salas privadas alojadas por un jugador, el hub comprueba la identidad, la lista de participantes y los permisos. Solo el creador ejecuta la simulación en `apps/web/host.worker.ts`. Cada invitado recibe su propia vista y puede activar un canal WebRTC directo con el anfitrión. La conexión WebSocket retransmite mensajes cuando el canal directo no está disponible. El hub asigna la identidad de origen, comprueba que cada par incluya al anfitrión y mantiene las puntuaciones de la partida fuera de las estadísticas de cuenta. Al cerrar la sala se descartan las conexiones y el trabajador.
+
 1. El cliente consulta la sesión y crea un invitado cuando hace falta. Las operaciones de acceso, audio e historial usan HTTP de mismo origen. La cookie HttpOnly identifica la conexión WebSocket. Los controles y mensajes de la sala viajan por `/ws`. Los perfiles, relaciones y favoritos se persisten desde acciones del servidor.
 2. El grupo y la sala tienen líderes y permisos independientes. El servidor verifica plazas sin ceder el turno entre comprobar y reservar. Las personas con acceso a una sala pueden compartirla. Su capacidad y privacidad se comprueban de nuevo al recibir el código.
 3. El inicio asigna una partida nueva y un reloj del servidor. Los mensajes del juego llevan su identificador. El servidor entrega vistas filtradas por jugador y eventos públicos o dirigidos. La simulación avanza en pasos de 1/60 s. El estudio modifica el proyecto por eventos. La arena replica estados a 15 Hz y reconcilia los controles de 30 Hz.

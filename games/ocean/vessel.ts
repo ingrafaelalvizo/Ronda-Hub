@@ -1,20 +1,23 @@
 import { Forge } from './forge'
-import { yacht } from './dive'
+import { helm, yacht } from './dive'
 
 const hull = 0x17435c,
   white = 0xe4ebdf,
   orange = 0xf0631f,
   dark = 0x162730,
   rail = 0xacbbc0,
-  glass = 0x2b5c67
+  glass = 0x2b5c67,
+  steel = 0xdfe9ec
 const across: [number, number, number] = [0, 0, Math.PI / 2],
   along: [number, number, number] = [Math.PI / 2, 0, 0]
 
 // An open foredeck with gaps in the rail for diving. The polar vessel uses
 // the same hull at expedition scale but has a bridge, funnel and rescue boat.
-export function researchBoat(polar = false) {
+const liveries = [hull, 0xb8402f, 0x1f7a70, 0xe0a22c, 0x5a3f7d]
+export const wheelAt = { x: helm.x, y: yacht.deck + 1.06, z: helm.z - 0.6 }
+export function researchBoat(polar = false, livery = 0) {
   const f = new Forge(),
-    paint = polar ? orange : hull
+    paint = polar ? orange : liveries[livery]
   const length = yacht.stern + yacht.bow
   f.add('ball', dark, [0, -0.35, 0.5], [4.46, 2.03, length])
     .add('box', paint, [0, 0.33, 0.5], [4.5, 1.5, length])
@@ -57,6 +60,25 @@ export function researchBoat(polar = false) {
   for (let i = 0; i < 3; i++)
     for (const side of [-1, 1])
       f.add('box', white, [side * 0.28, 1.126, -3.5 - i * 0.46], [0.67, 0.014, 0.099], [0, -0.52 * side, 0])
+  if (!polar) {
+    // Steering console on the port side, and two outboard engines.
+    const { x, z } = wheelAt
+    f.add('box', white, [x, yacht.deck + 0.43, z - 0.24], [0.82, 0.86, 0.36])
+      .add('box', dark, [x, yacht.deck + 0.95, z - 0.2], [0.84, 0.07, 0.5], [0.45, 0, 0])
+      // An open frame, so the driver sees the water ahead.
+      .add('pole', rail, [x - 0.4, yacht.deck + 1.08, z - 0.4], [0.03, 0.26, 0.03])
+      .add('pole', rail, [x + 0.4, yacht.deck + 1.08, z - 0.4], [0.03, 0.26, 0.03])
+      .add('pole', rail, [x, yacht.deck + 1.21, z - 0.4], [0.03, 0.83, 0.03], [0, 0, Math.PI / 2])
+      .add('pole', rail, [x, yacht.deck + 0.95, z - 0.06], [0.06, 0.24, 0.06], [Math.PI / 2 - 0.5, 0, 0])
+      .add('pole', rail, [x + 0.33, yacht.deck + 1.06, z - 0.12], [0.035, 0.24, 0.035], [-0.3, 0, 0])
+      .add('ball', orange, [x + 0.33, yacht.deck + 1.19, z - 0.16], [0.09, 0.09, 0.09])
+    for (let i = 0; i < 3; i++)
+      f.add('pole', i === 1 ? orange : steel, [x - 0.22 + i * 0.22, yacht.deck + 1.0, z - 0.19], [0.14, 0.03, 0.14], [0.45, 0, 0])
+    for (const i of [-1, 1])
+      f.add('box', dark, [i * 0.72, 1.05, yacht.stern + 0.42], [0.55, 0.72, 0.6])
+        .add('box', paint, [i * 0.72, 1.42, yacht.stern + 0.42], [0.57, 0.12, 0.62])
+        .add('box', rail, [i * 0.72, 0.15, yacht.stern + 0.45], [0.16, 1.5, 0.24])
+  }
   if (polar) {
     f.add('box', white, [0, 2.03, -0.2], [3.75, 1.85, 3.76])
       .add('box', glass, [0, 2.36, -0.2], [3.8, 0.47, 3.8])
@@ -65,6 +87,13 @@ export function researchBoat(polar = false) {
       .add('ball', orange, [0, 1.82, -3.64], [2.64, 1.17, 1.67])
       .add('box', white, [0, 2.31, -3.64], [1.45, 0.39, 1.14])
   }
+  return f.build()
+}
+
+export function boatWheel() {
+  const f = new Forge().add('ring', dark, [0, 0, 0], [0.52, 0.52, 0.52]).add('ball', orange, [0, 0, 0], [0.1, 0.1, 0.07])
+  for (const a of [0, 2.094, 4.189])
+    f.add('box', rail, [Math.sin(a) * 0.11, Math.cos(a) * 0.11, 0], [0.03, 0.22, 0.02], [0, 0, -a])
   return f.build()
 }
 

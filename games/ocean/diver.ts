@@ -1,5 +1,5 @@
 import { harpoon } from './vessel'
-import type { Pose, Rig } from './beasts'
+import type { Pose, Rig } from './rig'
 import { Forge, tube } from './forge'
 
 const rubber = 0x152332,
@@ -138,6 +138,6 @@ export function diver(r: Rig) {
       legRoot.rotation.x = i * Math.sin(phase) * Math.min(0.55, (p.land ? 0 : 0.095) + p.speed * 0.26)
       blade.visible = !p.land
     }
-    r.bend.w = p.flash
+    r.flex.bend.w = p.flash
   }
 }
