@@ -26,7 +26,7 @@ describe('Galaxy Keepers sound', () => {
     const calls = [huntCalls.brute, huntCalls.listener, huntCalls.skitter]
     expect(calls).not.toContain(undefined)
     expect(new Set(calls).size).toBe(calls.length)
-    for (const kind of ['shade', 'mimic', 'skinner', 'hart', 'widow', 'bearer'] as const)
+    for (const kind of ['shade', 'mimic', 'skinner', 'hart', 'bearer'] as const)
       expect(huntCalls[kind]).toBeUndefined()
   })
 })

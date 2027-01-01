@@ -1,7 +1,7 @@
 // Shared rules and tuning. Everything here is read by the server, the client and the tests.
-export type HeroId = 'tech' | 'medic' | 'scout' | 'quill' | 'gamory' | 'daxer' | 'rocky' | 'root'
+export type HeroId = 'tech' | 'scout' | 'soldier' | 'quill' | 'gamory' | 'daxer' | 'rocky' | 'root'
 export type WeaponId =
-  'bat' | 'stick' | 'blasters' | 'sword' | 'knife' | 'zapper' | 'none' | 'scatter' | 'arc' | 'axe'
+  'bat' | 'stick' | 'blasters' | 'sword' | 'knife' | 'pistol' | 'none' | 'scatter' | 'smg' | 'rifle'
 export type Hero = {
   id: HeroId
   name: string
@@ -16,12 +16,11 @@ export type Hero = {
   radius: number
   slots: number
   stamina: number // seconds of sprint
-  skill: string
-  skillNote: string
-  cool: number
+  unlock: number // seconds to force a lock
+  sight: number // flashlight reach and how far the eyes cut through fog and darkness
   color: number
 }
-export const labIds: HeroId[] = ['tech', 'medic', 'scout']
+export const labIds: HeroId[] = ['tech', 'scout', 'soldier']
 export const isLab = (id: HeroId) => labIds.includes(id)
 export const emotes = ['wave', 'salute', 'stretch', 'dance'] as const
 const standardSuit = {
@@ -33,48 +32,45 @@ const standardSuit = {
   slots: 4,
   stamina: 7,
   hp: 88,
+  unlock: 6,
+  sight: 1,
 }
 export const heroes: Record<HeroId, Hero> = {
   tech: {
     ...standardSuit,
     id: 'tech',
-    name: 'Technician',
-    role: 'Equipment specialist',
-    line: 'Keep the crew supplied.',
-    perks: ['Refills nearby weapon cells', 'Five bag slots', 'Can pilot as crew lead'],
-    slots: 5,
-    skill: 'Power link',
-    skillNote: 'Refill weapon packs within 5 m',
-    cool: 32,
+    name: 'Tech',
+    role: 'Systems specialist',
+    line: 'Every door is a suggestion.',
+    perks: [
+      'Opens locked doors in 1.5 s',
+      'Extra commands on the computer',
+      'Uses the computer from anywhere',
+    ],
+    unlock: 1.5,
     color: 0x69b8ce,
-  },
-  medic: {
-    ...standardSuit,
-    id: 'medic',
-    name: 'Medic',
-    role: 'First responder',
-    line: 'Get everyone home.',
-    perks: ['Restore 24 health within 4 m', 'Treats you and nearby crew', 'Extra suit protection'],
-    hp: 98,
-    skill: 'First aid',
-    skillNote: 'Heal your team within 4 m',
-    cool: 45,
-    color: 0xef836e,
   },
   scout: {
     ...standardSuit,
     id: 'scout',
-    name: 'Scout',
+    name: 'Exploration',
     role: 'Field surveyor',
-    line: 'Map a way out before you need it.',
-    perks: ['Second wind restores stamina', 'Faster sprint', 'Lighter suit'],
-    run: 7.4,
-    hp: 80,
-    stamina: 9,
-    skill: 'Second wind',
-    skillNote: 'Restore sprint stamina',
-    cool: 26,
+    line: 'First one in, last one lost.',
+    perks: ['Sprints almost twice as long', 'Sees further in fog and darkness', 'Brighter flashlight'],
+    run: 6.9,
+    stamina: 13,
+    sight: 1.5,
     color: 0x95ca74,
+  },
+  soldier: {
+    ...standardSuit,
+    id: 'soldier',
+    name: 'Soldier',
+    role: 'Security',
+    line: 'Paid by the hour. Armored by the kilo.',
+    perks: ['Half again as much health', 'Steadier aim', 'Less knockback from hits'],
+    hp: 135,
+    color: 0xd0784a,
   },
   quill: {
     id: 'quill',
@@ -82,7 +78,7 @@ export const heroes: Record<HeroId, Hero> = {
     role: 'Captain and pilot',
     line: 'Picks the course and flies the ship.',
     perks: [
-      'Overcharges any equipped weapon',
+      'Boot boosters for a second jump',
       'Hold jump to boost in your movement direction',
       'Sets the course and hands over the helm',
     ],
@@ -94,9 +90,8 @@ export const heroes: Record<HeroId, Hero> = {
     radius: 0.36,
     slots: 4,
     stamina: 7,
-    skill: 'Overcharge',
-    skillNote: 'Press Q to fire a piercing blast with an equipped weapon',
-    cool: 7,
+    unlock: 6,
+    sight: 1,
     color: 0xd8433b,
   },
   gamory: {
@@ -104,7 +99,7 @@ export const heroes: Record<HeroId, Hero> = {
     name: 'Gamory',
     role: 'Blade',
     line: 'Green, fast and very sharp.',
-    perks: ['Lunge through enemies with an equipped weapon', 'Fastest runner', 'Very high jump'],
+    perks: ['Fastest runner', 'Long sprint', 'Very high jump'],
     hp: 85,
     walk: 4.8,
     run: 9.4,
@@ -113,9 +108,8 @@ export const heroes: Record<HeroId, Hero> = {
     radius: 0.34,
     slots: 4,
     stamina: 11,
-    skill: 'Lunge',
-    skillNote: 'Dash forward and cut everything on the way',
-    cool: 4,
+    unlock: 6,
+    sight: 1,
     color: 0x4fc26b,
   },
   daxer: {
@@ -123,7 +117,7 @@ export const heroes: Record<HeroId, Hero> = {
     name: 'Daxer',
     role: 'Tank',
     line: 'Stands in front so nobody else has to.',
-    perks: ['Heavy armor', 'Draws enemies away from teammates', 'Slow on his feet'],
+    perks: ['Heavy armor', 'Highest health', 'Slow on his feet'],
     hp: 185,
     walk: 3.7,
     run: 5.4,
@@ -132,9 +126,8 @@ export const heroes: Record<HeroId, Hero> = {
     radius: 0.46,
     slots: 4,
     stamina: 7,
-    skill: 'Taunt',
-    skillNote: 'Every creature nearby attacks you, and you take 60% less damage for 5 s',
-    cool: 13,
+    unlock: 6,
+    sight: 1,
     color: 0x6d8f9b,
   },
   rocky: {
@@ -155,9 +148,8 @@ export const heroes: Record<HeroId, Hero> = {
     radius: 0.27,
     slots: 3,
     stamina: 10,
-    skill: 'Shock mine',
-    skillNote: 'Deploy a shock mine with an equipped weapon',
-    cool: 9,
+    unlock: 1,
+    sight: 1,
     color: 0xb8753a,
   },
   root: {
@@ -174,9 +166,8 @@ export const heroes: Record<HeroId, Hero> = {
     radius: 0.42,
     slots: 6,
     stamina: 9,
-    skill: 'Deep sense',
-    skillNote: 'Shows creatures through walls to the whole crew for 7 s',
-    cool: 16,
+    unlock: 6,
+    sight: 1,
     color: 0x8a6a3c,
   },
 }
@@ -193,6 +184,8 @@ export type Weapon = {
   arc: number // melee: minimum cosine to the aim direction. Ranged: spread in radians
   pellets: number
   noise: number // metres a Listener can hear it
+  zoom?: number // field of view divisor while aiming down the sights
+  light?: number // mounted flashlight: reach multiplier. It never runs out
   note: string
 }
 export const improvised = (id: string): id is 'bat' | 'stick' => id === 'bat' || id === 'stick'
@@ -231,6 +224,8 @@ export const weapons: Record<WeaponId, Weapon> = {
     arc: 0.012,
     pellets: 1,
     noise: 26,
+    zoom: 1.25,
+    light: 1,
     note: 'Fast and accurate',
   },
   sword: {
@@ -255,17 +250,19 @@ export const weapons: Record<WeaponId, Weapon> = {
     noise: 7,
     note: 'Quiet and quick',
   },
-  zapper: {
-    name: 'Pocket zapper',
+  pistol: {
+    name: 'Service pistol',
     melee: false,
     pack: { cells: 10, seconds: 1.3 },
-    damage: 7,
-    delay: 0.27,
-    range: 28,
-    arc: 0.02,
+    damage: 12,
+    delay: 0.24,
+    range: 36,
+    arc: 0.014,
     pellets: 1,
-    noise: 18,
-    note: 'Slows what it hits',
+    noise: 24,
+    zoom: 1.25,
+    light: 0.9,
+    note: 'Cheap, light and honest',
   },
   none: {
     name: 'Unarmed',
@@ -279,39 +276,46 @@ export const weapons: Record<WeaponId, Weapon> = {
     note: 'Buy equipment at the ship’s weapon bench',
   },
   scatter: {
-    name: 'Scatter cannon',
+    name: 'Pump shotgun',
     melee: false,
-    pack: { cells: 4, seconds: 2.1 },
+    pack: { cells: 5, seconds: 2.1 },
     damage: 6,
     delay: 0.85,
     range: 18,
     arc: 0.1,
     pellets: 9,
-    noise: 34,
+    noise: 38,
+    zoom: 1.15,
+    light: 0.85,
     note: 'Huge damage up close',
   },
-  arc: {
-    name: 'Arc rifle',
+  smg: {
+    name: 'Compact SMG',
     melee: false,
-    pack: { cells: 6, seconds: 1.85 },
-    damage: 18,
-    delay: 0.42,
+    pack: { cells: 28, seconds: 1.9 },
+    damage: 6,
+    delay: 0.085,
     range: 34,
-    arc: 0.01,
+    arc: 0.03,
     pellets: 1,
-    noise: 22,
-    note: 'Lightning jumps to two more creatures',
+    noise: 28,
+    zoom: 1.3,
+    light: 0.95,
+    note: 'Hold the trigger and pray',
   },
-  axe: {
-    name: 'Plasma axe',
-    melee: true,
-    damage: 54,
-    delay: 0.8,
-    range: 3.3,
-    arc: 0.3,
+  rifle: {
+    name: 'Marksman rifle',
+    melee: false,
+    pack: { cells: 8, seconds: 2.2 },
+    damage: 42,
+    delay: 0.62,
+    range: 120,
+    arc: 0.022,
     pellets: 1,
-    noise: 12,
-    note: 'Slow and brutal',
+    noise: 46,
+    zoom: 3.6,
+    light: 1.3,
+    note: 'Scope on right click. One shot, one problem',
   },
 }
 export const maxLevel = 4
@@ -326,18 +330,18 @@ export const upgradeCost = (level: number): Cost =>
 // Credits buy equipment per crew member for the expedition. Materials pay for tools and upgrades.
 export const armory = [
   { id: 'knife', price: 54 },
-  { id: 'zapper', price: 76 },
+  { id: 'pistol', price: 76 },
   { id: 'sword', price: 100 },
   { id: 'blasters', price: 128 },
-  { id: 'axe', price: 150 },
+  { id: 'smg', price: 150 },
   { id: 'scatter', price: 185 },
-  { id: 'arc', price: 240 },
+  { id: 'rifle', price: 240 },
 ] as const satisfies readonly { id: Exclude<WeaponId, 'none'>; price: number }[]
-export const needsWeapon = (hero: HeroId) => hero === 'quill' || hero === 'gamory' || hero === 'rocky'
 export type Recipe = Cost & { id: string; name: string; note: string }
 export const recipes: Recipe[] = [
   { id: 'medkit', name: 'Medkit', note: 'Heals 70 health', alloy: 2, crystal: 0 },
   { id: 'stun', name: 'Stun bomb', note: 'Freezes creatures for 5 s', alloy: 2, crystal: 1 },
+  { id: 'mine', name: 'Shock mine', note: 'Goes off under the next creature', alloy: 3, crystal: 0 },
   { id: 'dome', name: 'Shield dome', note: 'Keeps creatures out for 9 s', alloy: 3, crystal: 2 },
 ]
 
@@ -361,6 +365,7 @@ export const items: Record<string, Item> = {
   tag: { name: 'Crew tag', value: [0, 0], tint: 0xff5d5d },
   medkit: { name: 'Medkit', value: [0, 0], use: true, tint: 0xff6d6d },
   stun: { name: 'Stun bomb', value: [0, 0], use: true, tint: 0x67d8ff },
+  mine: { name: 'Shock mine', value: [0, 0], use: true, tint: 0xffb347 },
   dome: { name: 'Shield dome', value: [0, 0], use: true, tint: 0x8d9bff },
 }
 export const small = ['tape', 'coil', 'idol', 'orb', 'head', 'mug', 'gem', 'lamp']
@@ -394,7 +399,6 @@ export type MobId =
   | 'skinner'
   | 'moth'
   | 'hart'
-  | 'widow'
   | 'bearer'
 export type Mob = {
   name: string
@@ -566,19 +570,6 @@ export const mobs: Record<MobId, Mob> = {
     radius: 0.65,
     height: 2.7,
   },
-  widow: {
-    name: 'Glass Widow',
-    tip: 'Drawn to flashlight beams. Sidestep when it folds its legs',
-    hp: 155,
-    speed: 3.9,
-    damage: 35,
-    range: 1.9,
-    wind: 0.95,
-    rest: 2.1,
-    sight: 19,
-    radius: 0.66,
-    height: 1.15,
-  },
   bearer: {
     name: 'Pallbearer',
     tip: 'Tracks movement. Stand still and it walks on to your last position',
@@ -595,7 +586,19 @@ export const mobs: Record<MobId, Mob> = {
 }
 export const mobIds = Object.keys(mobs) as MobId[]
 
-export type Biome = 'jungle' | 'frost' | 'cinder' | 'violet' | 'bones' | 'market' | 'moon'
+export type Biome =
+  | 'jungle'
+  | 'frost'
+  | 'cinder'
+  | 'violet'
+  | 'bones'
+  | 'pines'
+  | 'rust'
+  | 'storm'
+  | 'flesh'
+  | 'void'
+  | 'market'
+  | 'moon'
 export type Place = {
   id: string
   name: string
@@ -628,7 +631,7 @@ const orbits: Place[] = [
     kind: 'mine',
     biome: 'moon',
     tier: 0,
-    note: 'Mine alloy and crystal for Rocky',
+    note: 'Mine alloy and crystal for tools',
     at: [560, -70, -260],
     size: 46,
     mobs: [],
@@ -719,7 +722,6 @@ const orbits: Place[] = [
     at: [-300, -110, -1360],
     size: 96,
     mobs: [
-      ['widow', 5],
       ['stalker', 2],
       ['lurker', 3],
       ['brute', 1],
@@ -747,6 +749,94 @@ const orbits: Place[] = [
     ],
     hazard: 'Bone dust chokes',
   },
+  {
+    id: 'ashwood',
+    name: 'Ashwood',
+    kind: 'danger',
+    biome: 'pines',
+    tier: 1,
+    note: 'A grey forest. The fog has not lifted in forty years',
+    at: [250, 90, 900],
+    size: 78,
+    mobs: [
+      ['skitter', 4],
+      ['mimic', 2],
+      ['lurker', 2],
+      ['stalker', 1],
+    ],
+    hazard: 'Fog hides the treeline',
+  },
+  {
+    id: 'rustfall',
+    name: 'Rustfall',
+    kind: 'danger',
+    biome: 'rust',
+    tier: 2,
+    note: 'A scrapyard moon inside a dust storm',
+    at: [1250, 40, -380],
+    size: 84,
+    mobs: [
+      ['brute', 3],
+      ['skitter', 4],
+      ['mimic', 2],
+      ['lurker', 2],
+    ],
+    hazard: 'Oil pits slow you',
+  },
+  {
+    id: 'blacktide',
+    name: 'Black Tide',
+    kind: 'danger',
+    biome: 'storm',
+    tier: 2,
+    note: 'A drowned pumping station. It never stops raining',
+    at: [-1180, -60, -640],
+    size: 90,
+    mobs: [
+      ['listener', 3],
+      ['lurker', 3],
+      ['skitter', 3],
+      ['spitter', 2],
+      ['mimic', 1],
+    ],
+    hazard: 'Flood water is freezing',
+  },
+  {
+    id: 'vesper',
+    name: 'Red Vesper',
+    kind: 'danger',
+    biome: 'flesh',
+    tier: 3,
+    note: 'Survey says the ground has a pulse',
+    at: [420, 130, -1640],
+    size: 94,
+    mobs: [
+      ['bearer', 3],
+      ['spitter', 4],
+      ['brute', 2],
+      ['lurker', 3],
+      ['skitter', 3],
+    ],
+    hazard: 'The pools digest',
+  },
+  {
+    id: 'null',
+    name: 'Eventide',
+    kind: 'danger',
+    biome: 'void',
+    tier: 4,
+    note: 'Permanent eclipse. Nobody has filed a second report',
+    at: [-1180, 160, -1560],
+    size: 104,
+    mobs: [
+      ['stalker', 4],
+      ['bearer', 4],
+      ['listener', 3],
+      ['mimic', 2],
+      ['lurker', 2],
+    ],
+    hazard: 'There is no daylight',
+  },
 ]
 export const places: Place[] = orbits.map(({ at: [x, y, z], ...p }) => ({
   ...p,
@@ -772,10 +862,10 @@ export const store = [
 ]
 export const rules = {
   cycles: 3,
-  quota: [220, 480, 850, 1300, 1900],
-  day: 350, // seconds until the ship must leave
-  dusk: 165, // giants show on the horizon
-  night: 205,
+  quota: [220, 520, 950, 1480, 2150],
+  day: 480, // seconds until the ship must leave
+  dusk: 225, // giants show on the horizon
+  night: 285,
   bleed: 30,
   revive: 2.6,
   tank: 100,
@@ -785,11 +875,13 @@ export const rules = {
   cloneFee: 67,
   battery: 150, // seconds of continuous light
   chargeTime: 12,
+  teleport: 60, // the ship teleporter moves one person, then recharges
+  charge: 2.4, // seconds between pressing the button and leaving
 }
 export const canReviveAtStation = ({ recovery }: { recovery?: string }) =>
   recovery === 'aboard' || recovery === 'field' || recovery === 'lost'
 export const quotaFor = (term: number, crew: number) => {
-  const base = rules.quota[term] ?? 1900 + (term - 4) * 750
+  const base = rules.quota[term] ?? 2150 + (term - 4) * 850
   // Somebody who flies without any crew gets a smaller contract that also grows slower.
   const alone = [0.64, 0.48][term] ?? 0.42
   return Math.round((base * (crew < 2 ? alone : 0.72 + 0.09 * Math.min(8, crew))) / 10) * 10

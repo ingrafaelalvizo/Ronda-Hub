@@ -133,8 +133,8 @@ export function choose(s: Scene, id: string, b: Body): Option | undefined {
       offer(
         {
           id: 'door:' + n,
-          label: b.hero === 'rocky' ? 'Hotwire the lock' : 'Force the lock. Rocky is faster',
-          hold: b.hero === 'rocky' ? 1 : 6,
+          label: heroes[b.hero].unlock < 2 ? 'Bypass the lock' : 'Force the lock. Tech is faster',
+          hold: heroes[b.hero].unlock,
           x: d.x,
           y: d.y + 1.2,
           z: d.z,

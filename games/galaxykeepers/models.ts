@@ -1,9 +1,10 @@
 // Creatures, weapons and loot. Geometry is built once per kind and shared by every copy.
 import * as T from 'three'
 import { Clay, clayMaterial, solid, type ClayMaterial, type Finish } from './clay'
-import { loft, sweep } from './sculpt'
-import { beast, stir } from './beasts'
+import { sweep } from './sculpt'
+import { beast, stir, viewer } from './beasts'
 import { makeHunter, moveHunter } from './hunters'
+import { calm, moveQuiet, shapeQuiet } from './quiet'
 import { items, type MobId, type WeaponId } from './data'
 
 const cache = new Map<string, T.BufferGeometry>()
@@ -80,21 +81,378 @@ export const joint = (parent: T.Object3D, x: number, y: number, z: number) => {
   return g
 }
 const metal: Finish = { metal: 0.85, rough: 0.35 },
-  cloth: Finish = { rough: 0.9 },
-  skinny: Finish = { rough: 0.55 }
+  cloth: Finish = { rough: 0.9 }
 
 // ---- Weapons ---- Grip at the origin, muzzle toward -z.
 export const muzzle: Record<WeaponId, number> = {
   bat: 0,
   stick: 0,
   blasters: 0.42,
-  zapper: 0.34,
-  scatter: 0.72,
-  arc: 0.86,
+  pistol: 0.225,
+  scatter: 0.725,
+  smg: 0.42,
+  rifle: 0.965,
   sword: 0,
   knife: 0,
-  axe: 0,
   none: 0,
+}
+// Where the lamp of each gun sits. It shines along -z. Blasters have the same one in each hand.
+export const lamp: Partial<Record<WeaponId, [number, number, number]>> = {
+  blasters: [0, -0.012, -0.262],
+  pistol: [0, 0.006, -0.205],
+  smg: [0.046, 0.075, -0.372],
+  scatter: [0.05, 0.068, -0.585],
+  rifle: [-0.052, 0.062, -0.575],
+}
+// Height of the line of sight above the grip.
+export const sight: Partial<Record<WeaponId, number>> = {
+  blasters: 0.15,
+  pistol: 0.115,
+  smg: 0.152,
+  scatter: 0.128,
+  rifle: 0.165,
+}
+const along: [number, number, number] = [Math.PI / 2, 0, 0]
+// Flashlight on a rail: knurled body, flared head and a hot lens that faces forward.
+function torch(c: Clay, [x, y, z]: [number, number, number], r: number, l: number) {
+  const shell: Finish = { metal: 0.3, rough: 0.6 }
+  c.tube(0x1c1f22, x, y, z + l * 0.58, r * 1.5, l * 0.8, r * 1.5, { ...shell, rot: along })
+  for (let i = 0; i < 4; i++)
+    c.tube(0x2b3034, x, y, z + l * (0.5 + i * 0.13), r * 1.66, l * 0.05, r * 1.66, {
+      ...shell,
+      rot: along,
+      bevel: 0.001,
+    })
+  c.tube(0x23272b, x, y, z + l * 0.13, r * 2.15, l * 0.26, r * 2.15, { ...shell, rot: along, bevel: 0.002 })
+  c.tube(0x8c9196, x, y, z + 0.004, r * 2.0, 0.008, r * 2.0, {
+    metal: 0.9,
+    rough: 0.2,
+    rot: along,
+    bevel: 0.001,
+  })
+  c.tube(0xfff0cf, x, y, z + 0.001, r * 1.62, 0.006, r * 1.62, {
+    glow: 3.2,
+    rough: 0.05,
+    rot: along,
+    bevel: 0.001,
+  })
+  c.ball(0xffffff, x, y, z - 0.001, r * 0.7, r * 0.7, 0.006, { glow: 5 })
+  c.tube(0x3a3f43, x, y, z + l * 1.01, r * 1.1, 0.012, r * 1.1, { ...shell, rot: along, bevel: 0.002 })
+}
+// A tube that is open at both ends and shows its inner wall.
+function pipe(
+  c: Clay,
+  color: number,
+  x: number,
+  y: number,
+  z0: number,
+  z1: number,
+  r0: number,
+  r1: number,
+  o: Finish,
+) {
+  const g = new T.CylinderGeometry(r0, r1, Math.abs(z1 - z0), 22, 1, true)
+  const place: Finish = { ...o, rot: along }
+  // The cylinder's top ends up at the +z side.
+  c.mesh(g, color, x, y, (z0 + z1) / 2, 1, 1, 1, place)
+  const n = g.getAttribute('normal')
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i))
+  const ix = g.index!
+  for (let i = 0; i < ix.count; i += 3) {
+    const a = ix.getX(i)
+    ix.setX(i, ix.getX(i + 1))
+    ix.setX(i + 1, a)
+  }
+  c.mesh(g, 0x08090a, x, y, (z0 + z1) / 2, 0.93, 1, 0.93, { rough: 0.9, rot: along })
+  g.dispose()
+}
+// A pane that only shows from one side, so it never blocks the view through a sight.
+function pane(c: Clay, color: number, x: number, y: number, z: number, r: number, back: boolean, o: Finish) {
+  const g = new T.CircleGeometry(r, 24)
+  c.mesh(g, color, x, y, z, 1, 1, 1, { ...o, rot: [0, back ? 0 : Math.PI, 0] })
+  g.dispose()
+}
+const gunmetal: Finish = { metal: 0.3, rough: 0.76, bevel: 0.006 },
+  worn: Finish = { metal: 0.5, rough: 0.5, bevel: 0.002 },
+  polymer: Finish = { rough: 0.88, metal: 0, bevel: 0.008 }
+// Bright edges where the finish has rubbed off.
+const scuff = (c: Clay, x: number, y: number, z: number, w: number, h: number, d: number) =>
+  c.box(0x8a8f92, x, y, z, w, h, d, { ...worn, bevel: 0.0008 })
+function rail(c: Clay, y: number, z0: number, z1: number, w = 0.026) {
+  const n = Math.round(Math.abs(z1 - z0) / 0.022)
+  c.box(0x1d2023, 0, y, (z0 + z1) / 2, w * 0.72, 0.008, Math.abs(z1 - z0), gunmetal)
+  for (let i = 0; i < n; i++)
+    c.box(0x1a1d1f, 0, y + 0.007, z0 + ((z1 - z0) * (i + 0.5)) / n, w, 0.008, 0.012, {
+      ...gunmetal,
+      bevel: 0.0015,
+    })
+}
+// Grip with a raked back, side panels and a trigger in its guard.
+function handle(c: Clay, color: number, y: number, h: number, w = 0.044, rake = 0.24) {
+  c.at(0, y, 0.01, rake, 0, 0, () => {
+    c.box(color, 0, -h / 2, 0, w, h, 0.064, { ...polymer, bevel: 0.014 })
+    for (const s of [-1, 1])
+      for (let i = 0; i < 6; i++)
+        c.box(0x141516, s * w * 0.5, -h * 0.22 - i * h * 0.105, 0.0, 0.004, h * 0.05, 0.042, {
+          rough: 0.95,
+          bevel: 0.001,
+        })
+    c.box(0x17181a, 0, -h - 0.002, 0.0, w * 1.06, 0.012, 0.068, { ...polymer, bevel: 0.004 })
+  })
+}
+function trigger(c: Clay, y: number, z: number) {
+  c.limb(0x52565a, [0, y, z + 0.012], [0, y - 0.03, z + 0.004], 0.005, 0.004, { ...worn, plain: true })
+  const g: [number, number, number][] = [
+    [0, y, z - 0.034],
+    [0, y - 0.034, z - 0.034],
+    [0, y - 0.046, z - 0.014],
+    [0, y - 0.045, z + 0.026],
+  ]
+  sweep(c, g, [0.0055, 0.0055, 0.0055, 0.0055], 0x17191c, {
+    metal: 0.6,
+    rough: 0.5,
+    seg: 6,
+    sub: 3,
+    up: [1, 0, 0],
+  })
+}
+function firearm(c: Clay, kind: WeaponId, glow: number, level: number) {
+  const mark = { glow: 1.5 + level * 0.4, rough: 0.2 },
+    at = lamp[kind]!
+  if (kind === 'pistol') {
+    // Slide, frame, hammer and three-dot sights.
+    c.box(0x383d41, 0, 0.082, -0.09, 0.041, 0.044, 0.25, { ...gunmetal, bevel: 0.007 })
+    c.box(0x1f2225, 0, 0.049, -0.078, 0.037, 0.028, 0.222, polymer)
+    c.box(0x101113, 0.0205, 0.088, -0.07, 0.002, 0.024, 0.058, { rough: 0.5, metal: 0.5, bevel: 0.001 })
+    c.box(0xa0834a, 0.0212, 0.088, -0.07, 0.002, 0.016, 0.046, { metal: 0.95, rough: 0.3, bevel: 0.001 })
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 6; i++)
+        c.box(0x191b1e, s * 0.0207, 0.082, 0.024 - i * 0.008, 0.002, 0.034, 0.0035, {
+          rough: 0.8,
+          bevel: 0.0005,
+        })
+      for (let i = 0; i < 3; i++)
+        c.box(0x191b1e, s * 0.0207, 0.082, -0.178 - i * 0.008, 0.002, 0.03, 0.0035, {
+          rough: 0.8,
+          bevel: 0.0005,
+        })
+      scuff(c, s * 0.0185, 0.1035, -0.1, 0.0025, 0.0018, 0.2)
+      c.box(0x4a4e52, s * 0.02, 0.052, 0.008, 0.004, 0.007, 0.034, worn)
+    }
+    c.tube(0x8c9196, 0, 0.083, -0.2165, 0.021, 0.008, 0.021, { ...worn, rot: along, bevel: 0.001 })
+    c.tube(0x050505, 0, 0.083, -0.2185, 0.0135, 0.008, 0.0135, { rough: 1, rot: along, bevel: 0.001 })
+    c.box(0x1b1d1f, 0, 0.109, -0.2, 0.0045, 0.012, 0.012, { ...gunmetal, bevel: 0.001 })
+    c.ball(glow, 0, 0.111, -0.1935, 0.0042, 0.0042, 0.003, mark)
+    for (const s of [-1, 1]) {
+      c.box(0x1b1d1f, s * 0.0085, 0.109, 0.02, 0.01, 0.012, 0.012, { ...gunmetal, bevel: 0.001 })
+      c.ball(glow, s * 0.0085, 0.111, 0.027, 0.004, 0.004, 0.003, mark)
+    }
+    c.box(0x2e3336, 0, 0.088, 0.041, 0.01, 0.026, 0.014, { ...gunmetal, bevel: 0.003, rot: [0.5, 0, 0] })
+    handle(c, 0x222526, 0.045, 0.118, 0.038, 0.26)
+    trigger(c, 0.037, -0.05)
+    c.box(0x1f2225, at[0], 0.03, -0.16, 0.022, 0.014, 0.05, gunmetal)
+    torch(c, at, 0.0135, 0.075)
+  } else if (kind === 'smg') {
+    c.box(0x32373a, 0, 0.072, -0.09, 0.052, 0.072, 0.3, { ...gunmetal, bevel: 0.01 })
+    c.box(0x232628, 0, 0.032, -0.062, 0.044, 0.036, 0.17, polymer)
+    // Shroud with cooling holes around a stubby barrel.
+    c.tube(0x2a2e32, 0, 0.075, -0.3, 0.046, 0.15, 0.046, { ...gunmetal, rot: along })
+    for (let i = 0; i < 4; i++)
+      for (let k = 0; k < 4; k++) {
+        const a = k * 1.571 + 0.785
+        c.ball(
+          0x060607,
+          Math.cos(a) * 0.0215,
+          0.075 + Math.sin(a) * 0.0215,
+          -0.25 - i * 0.032,
+          0.013,
+          0.013,
+          0.017,
+          { rough: 1 },
+        )
+      }
+    c.tube(0x3d4144, 0, 0.075, -0.392, 0.028, 0.045, 0.028, { ...worn, rot: along, bevel: 0.003 })
+    c.tube(0x050505, 0, 0.075, -0.4135, 0.015, 0.006, 0.015, { rough: 1, rot: along, bevel: 0.001 })
+    // Curved magazine.
+    for (let i = 0; i < 6; i++)
+      c.at(0, 0.012 - i * 0.032, -0.108 - i * i * 0.0018, i * 0.055, 0, 0, () => {
+        c.box(i % 2 ? 0x282d30 : 0x303538, 0, -0.016, 0, 0.029, 0.036, 0.05, { ...gunmetal, bevel: 0.004 })
+      })
+    c.at(0, -0.184, -0.165, 0.34, 0, 0, () => c.box(0x1b1d1f, 0, 0, 0, 0.034, 0.012, 0.056, polymer))
+    c.box(0x232628, 0, 0.025, -0.106, 0.038, 0.04, 0.062, gunmetal)
+    handle(c, 0x1f2223, 0.03, 0.115, 0.038, 0.2)
+    trigger(c, 0.018, -0.042)
+    // Folding stock in wire.
+    for (const s of [-1, 1]) {
+      c.limb(0x41464a, [s * 0.022, 0.09, 0.05], [s * 0.022, 0.082, 0.235], 0.0058, 0.0058, {
+        ...worn,
+        plain: true,
+      })
+      c.limb(0x41464a, [s * 0.022, 0.082, 0.235], [s * 0.019, 0.002, 0.245], 0.0058, 0.0058, {
+        ...worn,
+        plain: true,
+      })
+      scuff(c, s * 0.0265, 0.106, -0.09, 0.002, 0.002, 0.27)
+    }
+    c.box(0x1b1d1f, 0, 0.04, 0.247, 0.05, 0.1, 0.014, polymer)
+    c.box(0x272b2e, 0, 0.082, 0.055, 0.052, 0.044, 0.022, gunmetal)
+    // Bolt handle, ejection port and sights.
+    c.box(0x0c0d0e, 0.0262, 0.084, -0.08, 0.002, 0.026, 0.07, { rough: 0.7, bevel: 0.001 })
+    c.limb(0x52565a, [-0.026, 0.092, -0.14], [-0.052, 0.096, -0.143], 0.006, 0.007, { ...worn, plain: true })
+    rail(c, 0.111, -0.2, 0.02)
+    c.ring(0x202325, 0, 0.14, 0.012, 0.015, 0.0035, gunmetal)
+    c.box(0x202325, 0, 0.125, 0.012, 0.012, 0.014, 0.01, gunmetal)
+    for (const s of [-1, 1])
+      c.box(0x202325, s * 0.0115, 0.118, -0.345, 0.0035, 0.042, 0.012, { ...gunmetal, bevel: 0.001 })
+    c.box(0x202325, 0, 0.113, -0.345, 0.003, 0.034, 0.006, { ...gunmetal, bevel: 0.001 })
+    c.ball(glow, 0, 0.132, -0.342, 0.0045, 0.0045, 0.0045, mark)
+    c.box(0x202325, 0.033, 0.075, -0.325, 0.022, 0.02, 0.05, gunmetal)
+    torch(c, at, 0.0145, 0.085)
+  } else if (kind === 'scatter') {
+    const wood = 0x4a2f1f,
+      oil: Finish = { rough: 0.5, bevel: 0.012 }
+    c.box(0x33373a, 0, 0.066, -0.1, 0.056, 0.078, 0.25, { ...gunmetal, bevel: 0.012 })
+    // Barrel over magazine tube.
+    c.tube(0x3f4448, 0, 0.09, -0.47, 0.036, 0.5, 0.036, { ...gunmetal, rot: along, metal: 0.5 })
+    c.tube(0x3f4346, 0, 0.09, -0.712, 0.041, 0.022, 0.041, { ...worn, rot: along })
+    c.tube(0x050505, 0, 0.09, -0.7215, 0.026, 0.006, 0.026, { rough: 1, rot: along, bevel: 0.001 })
+    c.tube(0x2e3336, 0, 0.048, -0.43, 0.034, 0.42, 0.034, { ...gunmetal, rot: along })
+    c.tube(0x383b3e, 0, 0.048, -0.645, 0.037, 0.026, 0.037, { ...worn, rot: along })
+    c.box(0x272b2e, 0, 0.07, -0.6, 0.046, 0.086, 0.022, gunmetal)
+    // Ribbed pump, darkened by years of hands.
+    c.box(wood, 0, 0.044, -0.37, 0.062, 0.056, 0.17, { ...oil, bevel: 0.018 })
+    for (let i = 0; i < 8; i++)
+      c.box(0x24150d, 0, 0.04, -0.304 - i * 0.019, 0.065, 0.05, 0.006, { rough: 0.8, bevel: 0.016 })
+    // Stock.
+    c.at(0, 0.055, 0.03, 0.13, 0, 0, () => {
+      c.box(wood, 0, -0.01, 0.06, 0.042, 0.06, 0.12, { ...oil, bevel: 0.018 })
+      c.box(wood, 0, -0.022, 0.2, 0.045, 0.1, 0.2, { ...oil, bevel: 0.018 })
+      c.box(0x181818, 0, -0.022, 0.308, 0.046, 0.108, 0.022, { rough: 0.95, bevel: 0.008 })
+      c.box(0x6d4a30, 0.0215, 0.02, 0.19, 0.002, 0.004, 0.16, { rough: 0.6, bevel: 0.001 })
+    })
+    handle(c, wood, 0.035, 0.098, 0.04, 0.5)
+    trigger(c, 0.03, -0.048)
+    // Shells ready on the side saddle.
+    c.box(0x1a1c1e, -0.0305, 0.07, -0.1, 0.006, 0.052, 0.17, { rough: 0.9, bevel: 0.002 })
+    for (let i = 0; i < 5; i++) {
+      const z = -0.036 - i * 0.032
+      c.tube(i === 3 ? 0x3c4a2c : 0x7a2018, -0.0445, 0.082, z, 0.0215, 0.056, 0.0215, {
+        rough: 0.55,
+        bevel: 0.002,
+        sides: 12,
+      })
+      c.tube(0xa98644, -0.0445, 0.046, z, 0.0225, 0.018, 0.0225, {
+        metal: 0.95,
+        rough: 0.3,
+        bevel: 0.002,
+        sides: 12,
+      })
+    }
+    c.box(0x0b0c0d, 0.0283, 0.078, -0.095, 0.002, 0.032, 0.085, { rough: 0.7, bevel: 0.001 })
+    c.box(0x8c9196, 0.029, 0.078, -0.088, 0.002, 0.02, 0.055, worn)
+    for (const s of [-1, 1]) scuff(c, s * 0.024, 0.1045, -0.1, 0.002, 0.002, 0.21)
+    rail(c, 0.107, -0.19, -0.02, 0.022)
+    c.box(0x202325, 0, 0.113, -0.69, 0.005, 0.014, 0.014, { ...gunmetal, bevel: 0.001 })
+    c.ball(glow, 0, 0.121, -0.688, 0.007, 0.007, 0.007, mark)
+    c.box(0x202325, 0.026, 0.06, -0.535, 0.03, 0.022, 0.04, gunmetal)
+    torch(c, at, 0.0165, 0.1)
+  } else if (kind === 'rifle') {
+    const olive = 0x27281f
+    c.box(0x303337, 0, 0.066, -0.11, 0.05, 0.068, 0.32, { ...gunmetal, bevel: 0.009 })
+    c.box(0x25272a, 0, 0.03, -0.09, 0.044, 0.034, 0.2, gunmetal)
+    // Free-floating barrel inside a slotted handguard.
+    c.tube(0x41464a, 0, 0.07, -0.66, 0.027, 0.5, 0.027, { ...gunmetal, rot: along })
+    c.box(olive, 0, 0.066, -0.4, 0.05, 0.056, 0.28, { ...polymer, bevel: 0.014 })
+    for (const s of [-1, 1])
+      for (let i = 0; i < 5; i++)
+        c.box(0x08090a, s * 0.0245, 0.07, -0.295 - i * 0.05, 0.004, 0.016, 0.034, { rough: 1, bevel: 0.0015 })
+    // Muzzle brake.
+    c.tube(0x383d40, 0, 0.07, -0.905, 0.042, 0.1, 0.042, { ...gunmetal, rot: along })
+    for (let i = 0; i < 3; i++)
+      for (const s of [-1, 1])
+        c.box(0x050505, s * 0.017, 0.07, -0.878 - i * 0.026, 0.014, 0.018, 0.012, { rough: 1, bevel: 0.001 })
+    c.tube(0x52565a, 0, 0.07, -0.9575, 0.038, 0.008, 0.038, { ...worn, rot: along })
+    c.tube(0x050505, 0, 0.07, -0.9605, 0.018, 0.006, 0.018, { rough: 1, rot: along, bevel: 0.001 })
+    // Magazine.
+    c.at(0, 0.02, -0.15, 0.1, 0, 0, () => {
+      c.box(0x2a2d30, 0, -0.062, 0, 0.031, 0.13, 0.074, { ...gunmetal, bevel: 0.006 })
+      for (const z of [-0.018, 0.0, 0.018])
+        c.box(0x1d1f22, 0, -0.062, z, 0.0335, 0.1, 0.005, { ...gunmetal, bevel: 0.001 })
+      c.box(0x18191b, 0, -0.131, 0, 0.036, 0.012, 0.08, polymer)
+    })
+    handle(c, 0x222325, 0.026, 0.118, 0.04, 0.24)
+    trigger(c, 0.014, -0.042)
+    // Skeleton stock with a cheek rest.
+    c.box(olive, 0, 0.078, 0.15, 0.036, 0.034, 0.21, { ...polymer, bevel: 0.012 })
+    c.box(olive, 0, 0.106, 0.16, 0.034, 0.018, 0.13, { ...polymer, bevel: 0.007 })
+    c.limb(olive, [0, 0.03, 0.06], [0, -0.018, 0.24], 0.017, 0.015, { ...polymer, plain: true })
+    c.box(olive, 0, 0.03, 0.262, 0.038, 0.13, 0.032, { ...polymer, bevel: 0.01 })
+    c.box(0x121212, 0, 0.03, 0.286, 0.04, 0.136, 0.018, { rough: 0.95, bevel: 0.006 })
+    rail(c, 0.1045, -0.52, 0.03)
+    // Scope: the tube is hollow, so the crew can look through it.
+    const y = sight.rifle!,
+      tube: Finish = { metal: 0.3, rough: 0.55 }
+    pipe(c, 0x1b1d1f, 0, y, 0.03, -0.015, 0.0255, 0.0225, tube)
+    pipe(c, 0x222526, 0, y, -0.015, -0.17, 0.0185, 0.0185, tube)
+    pipe(c, 0x1b1d1f, 0, y, -0.17, -0.215, 0.0185, 0.031, tube)
+    pipe(c, 0x1b1d1f, 0, y, -0.215, -0.28, 0.031, 0.031, tube)
+    for (const [z, r] of [
+      [0.03, 0.0245],
+      [-0.28, 0.0298],
+    ])
+      c.ring(0x303337, 0, y, z, r, 0.0026, gunmetal)
+    c.ring(0x303337, 0, y, -0.004, 0.0245, 0.0032, { rough: 0.9 })
+    pane(c, 0x4a2a78, 0, y, -0.272, 0.029, false, { rough: 0.03, metal: 0.9, glow: 0.16 })
+    pane(c, 0x1f6a78, 0.006, y + 0.008, -0.2735, 0.014, false, { rough: 0.03, metal: 0.8, glow: 0.4 })
+    for (const r of [0, 1.571])
+      c.box(glow, 0, y, -0.16, 0.036, 0.0007, 0.0007, { glow: 2.2, rot: [0, 0, r], bevel: 0.0001 })
+    for (const [x, h] of [
+      [0, 1],
+      [0.03, 0],
+    ])
+      c.tube(0x2a2d30, x, y + h * 0.028, -0.092, 0.021, 0.02, 0.021, {
+        ...gunmetal,
+        rot: h ? [0, 0, 0] : [0, 0, Math.PI / 2],
+      })
+    for (const z of [-0.045, -0.142]) {
+      c.ring(0x25272a, 0, y, z, 0.0205, 0.0042, gunmetal)
+      c.box(0x25272a, 0, y - 0.034, z, 0.024, 0.032, 0.02, gunmetal)
+    }
+    c.limb(0x52565a, [0.024, 0.08, -0.03], [0.058, 0.064, -0.014], 0.0052, 0.0052, { ...worn, plain: true })
+    c.ball(0x202325, 0.061, 0.062, -0.012, 0.02, 0.02, 0.02, gunmetal)
+    c.box(0x0b0c0d, 0.0254, 0.078, -0.1, 0.002, 0.024, 0.08, { rough: 0.7, bevel: 0.001 })
+    for (const s of [-1, 1]) scuff(c, s * 0.0215, 0.0995, -0.12, 0.002, 0.002, 0.28)
+    c.box(glow, 0.0252, 0.046, -0.05, 0.002, 0.005, 0.03, { ...mark, bevel: 0.001 })
+    c.box(0x202325, at[0] * 0.62, at[1], -0.525, 0.024, 0.02, 0.045, gunmetal)
+    torch(c, at, 0.0165, 0.1)
+  } else {
+    // Sidearms of the star crew: heavier plates, caged emitters and heat scars.
+    c.box(0x383d43, 0, 0.055, -0.1, 0.062, 0.082, 0.3, { ...gunmetal, bevel: 0.014 })
+    c.box(0x6e241c, 0, 0.105, -0.085, 0.05, 0.03, 0.235, { rough: 0.52, metal: 0.35, bevel: 0.01 })
+    for (const s of [-1, 1]) {
+      c.box(0x262a2e, s * 0.033, 0.05, -0.14, 0.01, 0.05, 0.16, { ...gunmetal, bevel: 0.004 })
+      for (let i = 0; i < 4; i++)
+        c.box(0x0a0b0c, s * 0.0385, 0.05, -0.09 - i * 0.032, 0.003, 0.032, 0.012, { rough: 1, bevel: 0.001 })
+      c.tube(0x44494c, s * 0.0185, 0.066, -0.32, 0.027, 0.17, 0.027, { ...worn, rot: along })
+      c.tube(0x222527, s * 0.0185, 0.066, -0.39, 0.035, 0.05, 0.035, { ...gunmetal, rot: along })
+      c.tube(0x060606, s * 0.0185, 0.066, -0.414, 0.017, 0.006, 0.017, { rough: 1, rot: along, bevel: 0.001 })
+      c.tube(glow, s * 0.0185, 0.066, -0.355, 0.0285, 0.007, 0.0285, { ...mark, rot: along, bevel: 0.001 })
+      scuff(c, s * 0.024, 0.1185, -0.085, 0.002, 0.002, 0.2)
+      c.box(0x202325, s * 0.0125, 0.128, 0.018, 0.008, 0.02, 0.014, gunmetal)
+    }
+    c.box(0x2e3338, 0, 0.066, -0.275, 0.078, 0.034, 0.05, { ...gunmetal, bevel: 0.008 })
+    c.box(glow, 0, 0.1215, -0.1, 0.011, 0.005, 0.13, mark)
+    c.box(0x202325, 0, 0.128, -0.2, 0.006, 0.018, 0.012, gunmetal)
+    c.limb(0x8a4a2a, [0.036, 0.085, 0.02], [0.04, 0.045, -0.24], 0.005, 0.005, {
+      rough: 0.5,
+      metal: 0.6,
+      plain: true,
+    })
+    handle(c, 0x261f1c, 0.025, 0.125, 0.044, 0.28)
+    trigger(c, 0.018, -0.045)
+    c.box(0x202325, 0, 0.01, -0.215, 0.022, 0.02, 0.05, gunmetal)
+    torch(c, at, 0.014, 0.08)
+  }
 }
 export function weapon(kind: WeaponId, level: number, material: T.Material) {
   const glow = [0x67d8ff, 0x67d8ff, 0x8dff8a, 0xffc94d, 0xff6bd6][level] ?? 0x67d8ff
@@ -116,35 +474,8 @@ export function weapon(kind: WeaponId, level: number, material: T.Material) {
       }
       for (let j = 0; j < 8; j++)
         c.tube(j % 2 ? 0x303639 : 0x454b50, 0, 0, 0.11 - 0.033 * j, 0.058, 0.033, 0.058, { rot: axis })
-    } else if (kind === 'blasters') {
-      c.box(0x4b4f59, 0, 0.05, -0.12, 0.07, 0.1, 0.34, metal)
-      c.box(0xb9402f, 0, 0.115, -0.1, 0.055, 0.035, 0.26, { rough: 0.4, metal: 0.4 })
-      for (const x of [-0.022, 0.022])
-        c.tube(0x8d939f, x, 0.055, -0.34, 0.034, 0.16, 0.034, { ...metal, rot: [Math.PI / 2, 0, 0] })
-      c.box(glow, 0, 0.06, -0.24, 0.076, 0.022, 0.1, lit)
-      c.box(0x2c2421, 0, -0.06, 0, 0.05, 0.16, 0.07, { rot: [0.25, 0, 0], ...cloth })
-      c.ring(0x4b4f59, 0, -0.02, -0.08, 0.035, 0.008, { ...metal, rot: [0, Math.PI / 2, 0] })
-    } else if (kind === 'zapper') {
-      c.box(0x7c6a4d, 0, 0.05, -0.08, 0.08, 0.1, 0.24, { rough: 0.6, metal: 0.3 })
-      c.tube(0xc98a3d, 0, 0.06, -0.26, 0.05, 0.16, 0.05, { ...metal, rot: [Math.PI / 2, 0, 0] })
-      for (let i = 0; i < 3; i++) c.ring(glow, 0, 0.06, -0.21 - i * 0.05, 0.036, 0.007, lit)
-      c.box(0x2c2421, 0, -0.05, 0, 0.05, 0.13, 0.06, cloth)
-      c.limb(0xd6533b, [0.03, 0.1, 0], [0.04, 0.09, -0.18], 0.008)
-    } else if (kind === 'scatter') {
-      c.box(0x5a4632, 0, 0, 0.14, 0.07, 0.12, 0.3, { rot: [0.2, 0, 0], ...cloth })
-      c.box(0x3c4149, 0, 0.06, -0.12, 0.13, 0.14, 0.36, metal)
-      for (const x of [-0.045, 0.045])
-        c.tube(0x7b8089, x, 0.07, -0.5, 0.075, 0.46, 0.075, { ...metal, rot: [Math.PI / 2, 0, 0] })
-      c.box(0xd88a2e, 0, -0.02, -0.42, 0.12, 0.07, 0.2, { rough: 0.5 })
-      c.box(glow, 0, 0.135, -0.14, 0.05, 0.015, 0.24, lit)
-    } else if (kind === 'arc') {
-      c.box(0x39414f, 0, 0.04, -0.06, 0.09, 0.13, 0.5, metal)
-      c.box(0x2a2d35, 0, -0.02, 0.24, 0.06, 0.13, 0.2, cloth)
-      for (const s of [-1, 1])
-        c.limb(0x9aa3b2, [s * 0.05, 0.05, -0.3], [s * 0.035, 0.07, -0.84], 0.014, 0.008, metal)
-      for (let i = 0; i < 4; i++) c.ring(glow, 0, 0.06, -0.38 - i * 0.11, 0.05 - i * 0.004, 0.009, lit)
-      c.ball(glow, 0, 0.12, 0.02, 0.09, 0.09, 0.15, lit)
-    } else if (kind === 'sword') {
+    } else if (lamp[kind]) firearm(c, kind, glow, level)
+    else if (kind === 'sword') {
       c.tube(0x2b2320, 0, 0, 0.02, 0.036, 0.2, 0.036, { rot: [Math.PI / 2, 0, 0], ...cloth })
       c.box(0xc8a24c, 0, 0, -0.1, 0.17, 0.035, 0.05, metal)
       c.box(0xd5dbe6, 0, 0, -0.52, 0.07, 0.014, 0.8, { metal: 0.9, rough: 0.18, bevel: 0.006 })
@@ -162,11 +493,6 @@ export function weapon(kind: WeaponId, level: number, material: T.Material) {
       c.box(0xcfd5df, 0, 0.01, -0.22, 0.016, 0.06, 0.3, { metal: 0.9, rough: 0.2, bevel: 0.006 })
       c.box(0xcfd5df, 0, 0.0, -0.385, 0.012, 0.035, 0.07, { metal: 0.9, rough: 0.2, bevel: 0.004 })
       if (level > 1) c.box(glow, 0, 0.034, -0.22, 0.018, 0.01, 0.27, lit)
-    } else if (kind === 'axe') {
-      c.tube(0x54402f, 0, 0, -0.26, 0.045, 0.95, 0.045, { rot: [Math.PI / 2, 0, 0], ...cloth })
-      c.box(0x474d59, 0, 0.02, -0.66, 0.06, 0.16, 0.16, metal)
-      c.box(glow, 0, 0.17, -0.67, 0.03, 0.18, 0.28, { ...lit, bevel: 0.012 })
-      c.box(0x474d59, 0, -0.1, -0.66, 0.05, 0.1, 0.09, metal)
     }
   })
   const m = new T.Mesh(g, material)
@@ -186,16 +512,29 @@ export type Monster = {
   kind: MobId
   elite: boolean
   ghost: T.Mesh[]
-  a: { phase: number; x: number; z: number; speed: number; flash: number; last: number }
+  a: {
+    phase: number
+    x: number
+    z: number
+    speed: number
+    flash: number
+    last: number
+    next: number // when it twitches or changes its mind, twitches left and two random targets
+    burst: number
+    frame: number // last stop-motion frame
+    jx: number
+    jy: number
+    seed: number
+  }
 }
 const gilt: [number, number, number] = [1.35, 1.1, 0.72]
 export const part = (m: { material: T.Material }, parent: T.Object3D, key: string, draw: (c: Clay) => void) =>
   solid(parent, shape('m/' + key, draw), m.material)
 export function monster(kind: MobId, elite: boolean): Monster {
   const material = clayMaterial({
-    rim: elite ? 1.1 : 0.3,
+    rim: elite ? 0.9 : 0.1,
     rimColor: elite ? 0xffc34d : 0x9fb7ff,
-    detail: 0.7,
+    detail: 0.9,
   })
   if (elite) material.userData.tint.value.setRGB(...gilt)
   const root = new T.Group(),
@@ -211,668 +550,36 @@ export function monster(kind: MobId, elite: boolean): Monster {
       kind,
       elite,
       ghost: [],
-      a: { phase: Math.random() * 9, x: 0, z: 0, speed: 0, flash: 0, last: 1 },
+      a: {
+        phase: Math.random() * 9,
+        x: 0,
+        z: 0,
+        speed: 0,
+        flash: 0,
+        last: 1,
+        next: 0,
+        burst: 0,
+        frame: -1,
+        jx: 0,
+        jy: 0,
+        seed: Math.random(),
+      },
     }
   if (elite) size.scale.setScalar(1.35)
-  const { body } = m
-  const wet: Finish = { rough: 0.28 }
-  if (kind === 'shade' || kind === 'skinner' || kind === 'moth') beast(m)
-  else if (kind === 'hart' || kind === 'bearer' || kind === 'widow') makeHunter(m)
-  else if (kind === 'skitter') {
-    body.position.y = 0.42
-    part(m, body, 'skit/body', (c) => {
-      c.ball(0x3b2f3d, 0, 0.02, 0.18, 0.5, 0.38, 0.66, wet)
-      for (let i = 0; i < 4; i++)
-        c.ball(0x5b4356, 0, 0.17 - i * 0.02, 0.02 + i * 0.14, 0.32 - i * 0.04, 0.12, 0.13, { rough: 0.4 })
-      for (let i = 0; i < 5; i++)
-        c.cone(0xc98f64, (i - 2) * 0.07, 0.24 - Math.abs(i - 2) * 0.03, 0.2, 0.05, 0.18, 0.05, {
-          rot: [0.5, 0, (i - 2) * -0.25],
-        })
-    })
-    m.head = joint(body, 0, 0.02, -0.18)
-    part(m, m.head, 'skit/head', (c) => {
-      c.ball(0x4a3848, 0, 0, -0.08, 0.32, 0.25, 0.34, wet)
-      for (const [x, y, r] of [
-        [0.07, 0.07, 0.07],
-        [-0.07, 0.07, 0.07],
-        [0.12, 0.02, 0.045],
-        [-0.12, 0.02, 0.045],
-      ])
-        c.ball(0xff5a2e, x, y, -0.21, r, r, r, { glow: 3.2 })
-      for (const s of [-1, 1])
-        c.limb(0xc98f64, [s * 0.08, -0.05, -0.2], [s * 0.025, -0.12, -0.34], 0.03, 0.006)
-    })
-    for (let i = 0; i < 6; i++) {
-      const s = i % 2 ? 1 : -1,
-        up = joint(body, s * 0.16, 0.02, -0.12 + Math.floor(i / 2) * 0.2)
-      part(m, up, 'skit/up' + s, (c) => c.limb(0x4a3848, [0, 0, 0], [s * 0.32, 0.24, 0], 0.045, 0.03, wet))
-      const low = joint(up, s * 0.32, 0.24, 0)
-      part(m, low, 'skit/low' + s, (c) => c.limb(0x2c222d, [0, 0, 0], [s * 0.2, -0.66, 0], 0.032, 0.008, wet))
-      m.limbs.push(up)
-      m.lows.push(low)
-    }
-  } else if (kind === 'brute') {
-    const fur: Finish = { rough: 0.92 },
-      horn: Finish = { rough: 0.4 },
-      coat = (a: number, y: number) =>
-        Math.sin(a * 9 + y * 13) + Math.sin(a * 4 - y * 21) > 1.1
-          ? 0x35241d
-          : Math.cos(a) > 0.55
-            ? 0x7d6152
-            : 0x4d362c,
-      shaggy = (a: number, y: number) => Math.sin(a * 13 + y * 17) * 0.018 + Math.sin(a * 5 - y * 9) * 0.03
-    body.position.y = 1.25
-    part(m, body, 'brute/body', (c) => {
-      // Knuckle walker: huge shoulders falling to narrow hips.
-      loft(
-        c,
-        [
-          { y: -0.62, w: 0.36, d: 0.34 },
-          { y: -0.3, w: 0.52, d: 0.47 },
-          { y: 0.1, w: 0.62, d: 0.55 },
-          { y: 0.55, w: 0.86, d: 0.62 },
-          { y: 0.9, w: 0.7, d: 0.52 },
-          { y: 1.12, w: 0.36, d: 0.32 },
-        ],
-        { color: coat, ...fur, seg: 38, sub: 6, round: [0.8, 0.8], bump: shaggy },
-        [0, -0.02, 0.3],
-        [-0.72, 0, 0],
-      )
-      // Chipped plates along the back and a mane between them.
-      for (let i = 0; i < 6; i++)
-        loft(
-          c,
-          [
-            { y: 0, w: 0.36 - i * 0.03, d: 0.15 },
-            { y: 0.12, w: 0.27 - i * 0.025, d: 0.1 },
-            { y: 0.25, w: 0.07, d: 0.03 },
-          ],
-          {
-            color: 0x55504a,
-            rough: 0.5,
-            seg: 14,
-            round: [0.2, 1],
-            bump: (a, y) => Math.sin(a * 5 + y * 30 + i) * 0.014,
-          },
-          [0, 0.93 - i * 0.17, -0.22 + i * 0.2],
-          [0.5 + i * 0.14, 0, Math.sin(i * 2) * 0.08],
-        )
-      for (let i = 0; i < 26; i++) {
-        const u = (i % 13) / 12 - 0.5,
-          q = i > 12 ? 1 : 0
-        sweep(
-          c,
-          [
-            [u * 1.05, 0.86 - Math.abs(u) * 0.5 - q * 0.2, -0.42 + q * 0.12],
-            [u * 1.35, 0.72 - Math.abs(u) * 0.6 - q * 0.24, -0.64 + q * 0.1],
-            [u * 1.3, 0.34 - Math.abs(u) * 0.5 - q * 0.26, -0.68 + q * 0.12],
-          ],
-          [0.09, 0.07, 0.004],
-          i % 3 ? 0x2c1d18 : 0x3d2a22,
-          { ...fur, flat: 0.45, seg: 6 },
-        )
-      }
-      for (const [x, y, r] of [
-        [0.32, 0.12, 0.2],
-        [-0.2, 0.0, -0.3],
-      ])
-        for (let i = 0; i < 3; i++)
-          sweep(
-            c,
-            [
-              [x + i * 0.07, y + 0.18, -0.42],
-              [x + i * 0.07 + r * 0.2, y, -0.46],
-              [x + i * 0.07 + r * 0.3, y - 0.18, -0.38],
-            ],
-            [0.004, 0.016, 0.004],
-            0xa8564a,
-            { rough: 0.35, seg: 5 },
-          )
-    })
-    m.head = joint(body, 0, 0.3, -0.72)
-    part(m, m.head, 'brute/head', (c) => {
-      // Long heavy muzzle, brow like a shelf, small eyes in deep sockets.
-      loft(
-        c,
-        [
-          { y: -0.12, w: 0.27, d: 0.24, z: 0.02 },
-          { y: 0.1, w: 0.29, d: 0.27 },
-          { y: 0.28, w: 0.2, d: 0.2, z: 0.03 },
-          { y: 0.46, w: 0.17, d: 0.16, z: 0.04 },
-          { y: 0.56, w: 0.15, d: 0.12, z: 0.05 },
-        ],
-        {
-          color: (a, y) => (y > 0.4 ? 0x2b1f1c : coat(a, y)),
-          rough: 0.8,
-          seg: 30,
-          sub: 6,
-          round: [0.7, 0.7],
-          bump: (a, y) =>
-            shaggy(a, y) * 0.4 -
-            0.05 *
-              Math.exp(-(((y - 0.2) / 0.05) ** 2)) *
-              Math.max(0, Math.cos(a - 2.35), Math.cos(a - 3.93)) ** 6,
-        },
-        [0, 0.02, 0],
-        [-1.35, 0, 0],
-      )
-      sweep(
-        c,
-        [
-          [-0.27, 0.13, -0.12],
-          [-0.13, 0.22, -0.24],
-          [0, 0.17, -0.29],
-          [0.13, 0.22, -0.24],
-          [0.27, 0.13, -0.12],
-        ],
-        [0.05, 0.075, 0.055, 0.075, 0.05],
-        0x3a2a24,
-        { rough: 0.7 },
-      )
-      loft(
-        c,
-        [
-          { y: -0.05, w: 0.2, d: 0.06 },
-          { y: 0.22, w: 0.17, d: 0.065 },
-          { y: 0.42, w: 0.12, d: 0.04 },
-        ],
-        { color: 0x45302a, rough: 0.7, round: [0.6, 1] },
-        [0, -0.24, -0.08],
-        [-1.62, 0, 0],
-      )
-      c.box(0x1c0b0c, 0, -0.17, -0.28, 0.26, 0.05, 0.3, { rough: 0.3 })
-      for (const s of [-1, 1]) {
-        c.ball(0xffb03a, s * 0.135, 0.115, -0.265, 0.052, 0.04, 0.04, { glow: 3 })
-        c.ball(0x0d0809, s * 0.065, 0.03, -0.555, 0.055, 0.045, 0.04, { rough: 0.2 })
-        // Ram horns that turn forward.
-        sweep(
-          c,
-          [
-            [s * 0.2, 0.16, 0],
-            [s * 0.44, 0.3, 0.1],
-            [s * 0.62, 0.18, -0.06],
-            [s * 0.6, 0.06, -0.36],
-            [s * 0.47, 0.22, -0.66],
-          ],
-          [0.11, 0.105, 0.085, 0.055, 0.004],
-          (t) => (t > 0.7 ? 0x4b4036 : Math.sin(t * 60) > 0.2 ? 0xc9b48c : 0xa8936c),
-          { ...horn, sub: 7 },
-        )
-        sweep(
-          c,
-          [
-            [s * 0.13, -0.24, -0.42],
-            [s * 0.19, -0.16, -0.5],
-            [s * 0.16, 0.02, -0.53],
-          ],
-          [0.036, 0.03, 0.003],
-          0xe3d2b0,
-          horn,
-        )
-        sweep(
-          c,
-          [
-            [s * 0.22, 0.14, 0.06],
-            [s * 0.36, 0.1, 0.16],
-            [s * 0.42, -0.02, 0.18],
-          ],
-          [0.07, 0.05, 0.005],
-          0x4d362c,
-          { ...fur, flat: 0.35 },
-        )
-        for (let i = 0; i < 3; i++)
-          c.cone(0xe3d2b0, s * (0.05 + i * 0.045), -0.15, -0.48 + i * 0.05, 0.03, 0.07, 0.03, {
-            ...horn,
-            rot: [Math.PI, 0, 0],
-          })
-      }
-    })
-    for (const s of [-1, 1]) {
-      const arm = joint(body, s * 0.78, 0.45, -0.18)
-      part(m, arm, 'brute/arm' + s, (c) => {
-        const x = s * 0.12
-        sweep(
-          c,
-          [
-            [-s * 0.12, 0.14, 0.08],
-            [x, -0.28, 0.06],
-            [x + s * 0.03, -0.68, 0.05],
-            [x, -1.04, -0.04],
-            [s * 0.06, -1.42, -0.14],
-          ],
-          [0.33, 0.27, 0.18, 0.235, 0.18],
-          (t) => (Math.sin(t * 47) > 0.5 ? 0x3a2821 : 0x4d362c),
-          { ...fur, seg: 16, sub: 7 },
-        )
-        for (let i = 0; i < 9; i++)
-          sweep(
-            c,
-            [
-              [x + Math.cos(i * 0.7) * 0.19, -0.92, Math.sin(i * 0.7) * 0.19],
-              [x + Math.cos(i * 0.7) * 0.29, -1.12, Math.sin(i * 0.7) * 0.28],
-              [x + Math.cos(i * 0.7) * 0.25, -1.36, Math.sin(i * 0.7) * 0.25 - 0.08],
-            ],
-            [0.07, 0.055, 0.004],
-            i % 2 ? 0x2c1d18 : 0x3d2a22,
-            { ...fur, flat: 0.4, seg: 5 },
-          )
-        for (let i = 0; i < 4; i++) {
-          const k = (i - 1.5) * 0.105
-          sweep(
-            c,
-            [
-              [s * 0.06 + k * 0.8, -1.42, -0.18],
-              [s * 0.06 + k, -1.5, -0.34],
-              [s * 0.06 + k, -1.64, -0.36],
-            ],
-            [0.085, 0.072, 0.055],
-            0x2f2521,
-            { rough: 0.7, seg: 8 },
-          )
-          sweep(
-            c,
-            [
-              [s * 0.06 + k, -1.62, -0.38],
-              [s * 0.06 + k, -1.68, -0.46],
-              [s * 0.06 + k, -1.74, -0.48],
-            ],
-            [0.04, 0.03, 0.002],
-            0xb9a47e,
-            { ...horn, seg: 6 },
-          )
-        }
-      })
-      const leg = joint(body, s * 0.36, -0.35, 0.35)
-      part(m, leg, 'brute/leg' + s, (c) => {
-        sweep(
-          c,
-          [
-            [0, 0.12, 0],
-            [s * 0.05, -0.26, -0.16],
-            [s * 0.04, -0.5, 0.02],
-            [s * 0.04, -0.8, 0],
-          ],
-          [0.32, 0.25, 0.16, 0.14],
-          (t) => (Math.sin(t * 40) > 0.6 ? 0x3a2821 : 0x4d362c),
-          { ...fur, seg: 14, sub: 6 },
-        )
-        loft(
-          c,
-          [
-            { y: 0, w: 0.19, d: 0.27, z: -0.08 },
-            { y: 0.12, w: 0.15, d: 0.18, z: -0.02 },
-          ],
-          { color: 0x2f2521, rough: 0.7, round: [0.3, 0.8] },
-          [s * 0.04, -0.89, 0],
-        )
-        for (let i = 0; i < 3; i++)
-          c.cone(0xb9a47e, s * 0.04 + (i - 1) * 0.11, -0.86, -0.37, 0.07, 0.14, 0.07, {
-            ...horn,
-            rot: [-1.7, 0, 0],
-          })
-      })
-      m.limbs.push(arm, leg)
-    }
-  } else if (kind === 'stalker') {
-    const pale: Finish = { rough: 0.42 },
-      bone = 0x99938b,
-      vein = (a: number, y: number) =>
-        Math.sin(a * 5 + y * 23) * Math.sin(a * 2 - y * 11) > 0.62 ? 0x5f5359 : bone
-    body.position.y = 1.2
-    part(m, body, 'stalk/body', (c) => {
-      loft(
-        c,
-        [
-          { y: -0.08, w: 0.13, d: 0.1 },
-          { y: 0.08, w: 0.095, d: 0.075 },
-          { y: 0.24, w: 0.12, d: 0.095 },
-          { y: 0.44, w: 0.185, d: 0.125, z: -0.01 },
-          { y: 0.58, w: 0.15, d: 0.09, z: 0.01 },
-          { y: 0.68, w: 0.05, d: 0.05 },
-          { y: 0.8, w: 0.042, d: 0.045, z: -0.02 },
-        ],
-        {
-          color: vein,
-          ...pale,
-          seg: 34,
-          sub: 9,
-          round: [0.7, 0.3],
-          bump: (a, y) =>
-            y > 0.16 && y < 0.55 ? Math.sin(y * 74) * 0.009 * Math.abs(Math.sin(a * 0.5 + 0.8)) : 0,
-        },
-      )
-      for (const s of [-1, 1])
-        sweep(
-          c,
-          [
-            [0, 0.6, -0.07],
-            [s * 0.1, 0.63, -0.06],
-            [s * 0.2, 0.58, 0],
-          ],
-          [0.014, 0.018, 0.016],
-          bone,
-          pale,
-        )
-      for (let i = 0; i < 9; i++)
-        c.ball(0x827c76, 0, 0.02 + i * 0.07, 0.095 + Math.sin(i * 0.4) * 0.02, 0.034, 0.04, 0.04, pale)
-      // The heart shows through the chest.
-      c.ball(0x8b1f2a, 0.02, 0.36, -0.1, 0.09, 0.12, 0.05, { glow: 0.9 })
-      for (let i = 0; i < 5; i++)
-        sweep(
-          c,
-          [
-            [0.02, 0.36, -0.115],
-            [0.02 + Math.cos(i * 1.26) * 0.07, 0.36 + Math.sin(i * 1.26) * 0.08, -0.12],
-            [0.02 + Math.cos(i * 1.26 + 0.4) * 0.13, 0.36 + Math.sin(i * 1.26 + 0.4) * 0.15, -0.1],
-          ],
-          [0.009, 0.007, 0.002],
-          0x7a2a35,
-          { rough: 0.3, glow: 0.3, seg: 5 },
-        )
-    })
-    m.head = joint(body, 0, 0.72, -0.06)
-    part(m, m.head, 'stalk/head', (c) => {
-      loft(
-        c,
-        [
-          { y: -0.1, w: 0.055, d: 0.06, z: -0.05 },
-          { y: 0, w: 0.105, d: 0.105, z: -0.02 },
-          { y: 0.14, w: 0.15, d: 0.15 },
-          { y: 0.28, w: 0.155, d: 0.17, z: 0.03 },
-          { y: 0.42, w: 0.07, d: 0.09, z: 0.06 },
-        ],
-        {
-          color: vein,
-          ...pale,
-          seg: 36,
-          sub: 7,
-          round: [0.9, 0.9],
-          bump: (a, y) =>
-            -0.075 *
-            Math.exp(-(((y - 0.17) / 0.085) ** 2)) *
-            Math.exp(-(((a > Math.PI ? a - Math.PI * 2 : a) / 0.62) ** 2)),
-        },
-      )
-      // A single huge eye.
-      c.ball(0xe9e2d8, 0, 0.17, -0.085, 0.2, 0.2, 0.15, { rough: 0.12 })
-        .ball(0x8d1420, 0, 0.17, -0.142, 0.115, 0.115, 0.05, { glow: 1.1 })
-        .ball(0x080406, 0, 0.17, -0.158, 0.05, 0.065, 0.03, { rough: 0.05 })
-      for (let i = 0; i < 9; i++)
-        sweep(
-          c,
-          [
-            [Math.cos(i * 0.7) * 0.092, 0.17 + Math.sin(i * 0.7) * 0.092, -0.125],
-            [Math.cos(i * 0.7 + 0.2) * 0.07, 0.17 + Math.sin(i * 0.7 + 0.2) * 0.07, -0.152],
-          ],
-          [0.003, 0.0012],
-          0xa83a40,
-          { rough: 0.3, seg: 4 },
-        )
-      c.ball(0x1d0a0d, 0, -0.045, -0.115, 0.12, 0.05, 0.04, { rough: 0.3 })
-      for (let i = 0; i < 9; i++)
-        for (const s of [-1, 1])
-          c.cone(0xeee6d2, (i - 4) * 0.013, -0.045 + s * 0.018, -0.133, 0.011, 0.036, 0.011, {
-            rot: [s > 0 ? Math.PI : 0, 0, 0],
-            rough: 0.3,
-          })
-    })
-    for (const s of [-1, 1]) {
-      const arm = joint(body, s * 0.2, 0.52, -0.02)
-      part(m, arm, 'stalk/arm' + s, (c) => {
-        sweep(
-          c,
-          [
-            [-s * 0.03, 0.03, 0],
-            [s * 0.01, -0.26, 0.03],
-            [0, -0.55, 0.06],
-            [0, -0.84, 0],
-            [0, -1.1, -0.08],
-          ],
-          [0.052, 0.036, 0.037, 0.03, 0.022],
-          (t) => (t > 0.72 ? 0x7d7378 : bone),
-          { ...pale, seg: 9 },
-        )
-        for (let i = 0; i < 4; i++)
-          sweep(
-            c,
-            [
-              [(i - 1.5) * 0.016, -1.08, -0.08],
-              [(i - 1.5) * 0.042, -1.24, -0.14],
-              [(i - 1.5) * 0.046, -1.46 + Math.abs(i - 1.5) * 0.04, -0.12],
-            ],
-            [0.017, 0.012, 0.001],
-            0x3a3034,
-            { ...pale, seg: 6 },
-          )
-      })
-      const leg = joint(body, s * 0.09, 0, 0)
-      part(m, leg, 'stalk/leg' + s, (c) => {
-        sweep(
-          c,
-          [
-            [0, 0.02, 0],
-            [s * 0.015, -0.3, -0.09],
-            [s * 0.01, -0.58, -0.1],
-            [0, -0.88, 0.02],
-            [0, -1.14, 0.05],
-          ],
-          [0.075, 0.056, 0.042, 0.04, 0.026],
-          (t) => (t > 0.8 ? 0x7d7378 : bone),
-          { ...pale, seg: 9 },
-        )
-        sweep(
-          c,
-          [
-            [0, -1.13, 0.07],
-            [0, -1.16, -0.04],
-            [0, -1.18, -0.2],
-          ],
-          [0.036, 0.034, 0.014],
-          0x6d6368,
-          { ...pale, flat: 0.6 },
-        )
-      })
-      m.limbs.push(arm, leg)
-    }
-  } else if (kind === 'spitter') {
-    part(m, body, 'spit/base', (c) => {
-      for (let i = 0; i < 8; i++) {
-        const a = i * 0.785
-        c.limb(0x3f5a33, [0, 0.12, 0], [Math.cos(a) * 0.8, 0.02, Math.sin(a) * 0.8], 0.13, 0.03, {
-          rough: 0.8,
-        })
-      }
-      c.limb(0x4b6b3a, [0, 0, 0], [0.05, 0.6, 0.08], 0.2, 0.14, { rough: 0.7 })
-      c.limb(0x4b6b3a, [0.05, 0.6, 0.08], [0, 1.15, 0], 0.14, 0.12, { rough: 0.7 })
-    })
-    m.head = joint(body, 0, 1.3, 0)
-    part(m, m.head, 'spit/head', (c) => {
-      c.ball(0x7b3f73, 0, 0, 0.06, 0.62, 0.6, 0.62, wet)
-      c.ball(0xa8ff4a, 0, -0.02, -0.2, 0.32, 0.32, 0.2, { glow: 1.8 })
-      c.ring(0x4b2347, 0, -0.02, -0.25, 0.19, 0.05, wet)
-      for (let i = 0; i < 9; i++) {
-        const a = i * 0.698
-        c.cone(0xf0e6c9, Math.cos(a) * 0.17, -0.02 + Math.sin(a) * 0.17, -0.3, 0.05, 0.12, 0.05, {
-          rot: [-Math.PI / 2, 0, 0],
-        })
-      }
-    })
-    for (let i = 0; i < 6; i++) {
-      const petal = joint(m.head, 0, 0, 0.05)
-      petal.rotation.z = i * 1.047
-      const lid = joint(petal, 0, 0.26, 0)
-      part(m, lid, 'spit/petal', (c) => {
-        c.ball(0xc64f8e, 0, 0.24, 0, 0.36, 0.56, 0.08, { rough: 0.5 })
-        c.ball(0xf5a4c7, 0, 0.2, -0.03, 0.16, 0.4, 0.05, { rough: 0.5 })
-      })
-      m.bits.push(lid)
-    }
-  } else if (kind === 'mimic') {
-    part(m, body, 'mimic/body', (c) => {
-      c.box(0x9b6b43, 0, 0.24, 0, 0.8, 0.4, 0.56, { rough: 0.7 })
-      for (const x of [-0.3, 0.3]) c.box(0x6d727d, x, 0.24, 0, 0.09, 0.43, 0.6, metal)
-      c.box(0x3b0f18, 0, 0.44, 0, 0.7, 0.04, 0.46, wet)
-      for (let i = 0; i < 7; i++) c.cone(0xf5ecd4, (i - 3) * 0.105, 0.5, -0.25, 0.08, 0.16, 0.06)
-    })
-    m.head = joint(body, 0, 0.45, 0.26)
-    part(m, m.head, 'mimic/lid', (c) => {
-      c.box(0x9b6b43, 0, 0.1, -0.26, 0.82, 0.2, 0.58, { rough: 0.7, bevel: 0.07 })
-      for (const x of [-0.3, 0.3]) c.box(0x6d727d, x, 0.1, -0.26, 0.09, 0.23, 0.62, metal)
-      c.box(0xe9b949, 0, 0.02, -0.56, 0.12, 0.14, 0.05, metal)
-      for (let i = 0; i < 6; i++)
-        c.cone(0xf5ecd4, (i - 2.5) * 0.11, -0.05, -0.5, 0.08, 0.14, 0.06, { rot: [Math.PI, 0, 0] })
-      for (const s of [-1, 1]) c.ball(0xffe04a, s * 0.16, -0.01, -0.2, 0.12, 0.09, 0.12, { glow: 3 })
-    })
-    const tongue = joint(body, 0, 0.46, -0.1)
-    part(m, tongue, 'mimic/tongue', (c) => {
-      c.limb(0xd4506a, [0, 0, 0], [0, 0.04, -0.4], 0.09, 0.07, wet)
-      c.limb(0xd4506a, [0, 0.04, -0.4], [0.06, -0.14, -0.62], 0.07, 0.03, wet)
-    })
-    m.bits.push(tongue)
-    for (let i = 0; i < 4; i++) {
-      const s = i % 2 ? 1 : -1,
-        leg = joint(body, s * 0.34, 0.1, i < 2 ? -0.2 : 0.2)
-      part(m, leg, 'mimic/leg' + s, (c) => {
-        c.limb(0x5c2f3c, [0, 0, 0], [s * 0.26, 0.16, 0], 0.05, 0.04, wet)
-        c.limb(0x5c2f3c, [s * 0.26, 0.16, 0], [s * 0.36, -0.4, 0], 0.04, 0.012, wet)
-      })
-      m.limbs.push(leg)
-    }
-  } else if (kind === 'lurker') {
-    part(m, body, 'lurk/body', (c) => {
-      c.ball(0x54414f, 0, -0.1, 0, 0.9, 0.42, 0.9, wet)
-      for (let i = 0; i < 7; i++)
-        c.limb(
-          0x43333f,
-          [0, -0.06, 0],
-          [Math.cos(i * 0.9) * 0.85, 0, Math.sin(i * 0.9) * 0.85],
-          0.1,
-          0.03,
-          wet,
-        )
-      c.ball(0x2a1a24, 0, -0.27, 0, 0.42, 0.18, 0.42, wet)
-      for (let i = 0; i < 8; i++)
-        c.cone(0xe9dfc9, Math.cos(i * 0.785) * 0.18, -0.34, Math.sin(i * 0.785) * 0.18, 0.05, 0.14, 0.05, {
-          rot: [Math.PI, 0, 0],
-        })
-      for (let i = 0; i < 5; i++)
-        c.ball(0x9dff5c, Math.cos(i * 1.256) * 0.34, -0.2, Math.sin(i * 1.256) * 0.34, 0.07, 0.07, 0.07, {
-          glow: 2,
-        })
-    })
-    m.head = joint(body, 0, -0.32, 0)
-    // The rope is scaled to reach the victim.
-    part(m, m.head, 'lurk/rope', (c) => {
-      c.tube(0x9a5566, 0, -0.5, 0, 0.055, 1, 0.055, { ...wet, sides: 7 })
-      c.ball(0xb86a7c, 0, -1, 0, 0.13, 0.05, 0.13, wet)
-    })
-  } else if (kind === 'listener') {
-    body.position.y = 1.3
-    part(m, body, 'list/body', (c) => {
-      c.limb(0x6d6670, [0, 0, 0.1], [0, 0.55, -0.12], 0.3, 0.36, { rough: 0.6 })
-      for (let i = 0; i < 6; i++)
-        c.cone(0x5b5561, 0, 0.7 - i * 0.14, 0.24 + i * 0.02, 0.1, 0.24, 0.1, { rot: [1.9, 0, 0] })
-      for (let i = 0; i < 4; i++) c.box(0x6f6974, 0, 0.12 + i * 0.15, -0.3, 0.48, 0.04, 0.12, { rough: 0.6 })
-    })
-    m.head = joint(body, 0, 0.72, -0.24)
-    part(m, m.head, 'list/head', (c) => {
-      c.ball(0x857c88, 0, 0.02, -0.14, 0.34, 0.34, 0.6, { rough: 0.55 })
-      c.box(0x2a1a22, 0, -0.1, -0.36, 0.22, 0.05, 0.14)
-      for (let i = 0; i < 6; i++)
-        c.cone(0xf0e9da, (i - 2.5) * 0.036, -0.13, -0.41, 0.025, 0.08, 0.025, { rot: [Math.PI, 0, 0] })
-      for (const s of [-1, 1])
-        c.box(0x5c5560, s * 0.09, 0.1, -0.34, 0.09, 0.03, 0.06, { rough: 0.7, rot: [0, 0, s * 0.4] }) // sealed eyes
-    })
-    for (const s of [-1, 1]) {
-      const ear = joint(m.head, s * 0.15, 0.1, -0.02)
-      part(m, ear, 'list/ear' + s, (c) => {
-        c.ball(0x6f646f, s * 0.36, 0.4, 0.03, 0.46, 1.02, 0.08, { rough: 0.6, rot: [0, 0, s * -0.62] })
-        c.ball(0x9c4a55, s * 0.36, 0.38, -0.012, 0.3, 0.8, 0.07, {
-          rough: 0.5,
-          rot: [0, 0, s * -0.62],
-          glow: 0.18,
-        })
-        for (let i = 0; i < 4; i++)
-          c.limb(
-            0x57303a,
-            [s * 0.1, 0.1, -0.03],
-            [s * (0.24 + i * 0.09), 0.62 - i * 0.1, -0.045],
-            0.012,
-            0.004,
-          )
-      })
-      m.bits.push(ear)
-      const arm = joint(body, s * 0.38, 0.55, -0.1)
-      part(m, arm, 'list/arm' + s, (c) => {
-        c.limb(0x6d6670, [0, 0, 0], [s * 0.1, -0.7, 0.08], 0.11, 0.075, { rough: 0.6 })
-        c.limb(0x5c5560, [s * 0.1, -0.7, 0.08], [s * 0.04, -1.4, -0.16], 0.08, 0.06, { rough: 0.6 })
-        for (const k of [-1, 0, 1])
-          c.limb(
-            0x2d2730,
-            [s * 0.04 + k * 0.05, -1.42, -0.18],
-            [s * 0.04 + k * 0.09, -1.72, -0.34],
-            0.035,
-            0.006,
-          )
-      })
-      const leg = joint(body, s * 0.18, -0.02, 0.1)
-      part(m, leg, 'list/leg', (c) => {
-        c.limb(0x6d6670, [0, 0, 0], [0, -0.55, -0.2], 0.15, 0.09, { rough: 0.6 })
-        c.limb(0x5c5560, [0, -0.55, -0.2], [0, -1.05, 0.14], 0.085, 0.06, { rough: 0.6 })
-        c.limb(0x5c5560, [0, -1.05, 0.14], [0, -1.24, -0.12], 0.06, 0.05, { rough: 0.6 })
-      })
-      m.limbs.push(arm, leg)
-    }
-  } else {
-    part(m, body, 'maw/body', (c) => {
-      for (let i = 0; i < 6; i++)
-        c.tube(
-          i % 2 ? 0x6b4a56 : 0x5a3c49,
-          Math.sin(i * 0.5) * 0.12,
-          i * 0.42 - 0.3,
-          0,
-          1.9 - i * 0.12,
-          0.46,
-          1.9 - i * 0.12,
-          { rough: 0.6, sides: 14, bevel: 0.1 },
-        )
-    })
-    m.head = joint(body, 0.05, 2.3, 0)
-    part(m, m.head, 'maw/mouth', (c) => {
-      c.ball(0xb82f4a, 0, 0.05, 0, 1.15, 0.5, 1.15, { glow: 0.5, rough: 0.3 })
-      for (let k = 0; k < 2; k++)
-        for (let i = 0; i < 12; i++) {
-          const a = i * 0.524 + k * 0.26,
-            r = 0.52 - k * 0.17
-          c.cone(0xf3e8cf, Math.cos(a) * r, 0.3 - k * 0.05, Math.sin(a) * r, 0.1, 0.3, 0.1, {
-            rot: [Math.sin(a) * -0.5, 0, Math.cos(a) * 0.5],
-          })
-        }
-    })
-    for (let i = 0; i < 4; i++) {
-      const turn = joint(m.head, 0, 0, 0)
-      turn.rotation.y = i * 1.571
-      const jaw = joint(turn, 0, 0, -0.55)
-      part(m, jaw, 'maw/jaw', (c) => {
-        c.ball(0x7a5361, 0, 0.42, 0, 0.7, 1.05, 0.2, { rough: 0.6 })
-        c.ball(0xc65a70, 0, 0.42, 0.06, 0.46, 0.8, 0.14, { rough: 0.35 })
-        c.cone(0xf3e8cf, 0, 1, 0.03, 0.14, 0.34, 0.14)
-      })
-      m.bits.push(jaw)
-    }
-  }
+  if (calm.has(kind)) shapeQuiet(m)
+  else if (kind === 'hart' || kind === 'bearer') makeHunter(m)
+  else beast(m)
+  root.traverse((o) => {
+    if (o instanceof T.Mesh)
+      o.onBeforeRender = (_r, _s, camera) => void viewer.setFromMatrixPosition(camera.matrixWorld)
+  })
   return m
 }
-const idle = 0,
-  chase = 2,
+const chase = 2,
   wind = 3,
   strike = 4,
   rest = 5,
   stun = 6,
-  grab = 7,
-  hide = 8,
-  dig = 9,
-  charge = 10,
   freeze = 11
 export function crawl(
   m: Monster,
@@ -891,14 +598,14 @@ export function crawl(
   a.last = o.hp
   a.flash = Math.max(0, a.flash - dt * 7)
   m.material.userData.flash.value = a.flash * 0.65
-  // Rage shows as heat under the skin.
+  // Anger shows as a faint warmth.
   if (m.kind === 'brute' || m.kind === 'stalker') {
-    const hot = o.extra ? 0.75 + Math.sin(t * 11) * 0.25 : 0,
+    const hot = o.extra ? 0.3 : 0,
       c = m.material.userData.tint.value,
       [r, g, b] = m.elite ? gilt : [1, 1, 1]
-    c.r += (r + hot * 0.9 - c.r) * k
-    c.g += (g - hot * 0.5 - c.g) * k
-    c.b += (b - hot * 0.55 - c.b) * k
+    c.r += (r + hot - c.r) * k
+    c.g += (g - hot * 0.3 - c.g) * k
+    c.b += (b - hot * 0.5 - c.b) * k
   }
   const s = o.state,
     run = Math.min(1.2, a.speed / 5)
@@ -906,106 +613,13 @@ export function crawl(
   const ph = a.phase,
     wound = s === wind ? Math.min(1, o.st * 3.2) : 0,
     hit = s === rest || s === strike ? Math.max(0, 1 - o.st * 3.5) : 0
-  if (s === freeze) return
-  const wobble = s === stun ? Math.sin(t * 34) * 0.09 : 0
+  if (s === freeze && m.kind !== 'stalker') return
+  const wobble = s === stun ? Math.sin(t * 12) * 0.08 : 0
   m.body.rotation.z = wobble
-  if (m.kind === 'shade' || m.kind === 'skinner' || m.kind === 'moth')
-    return stir(m, { s, run, ph, wound, hit, k, bold: o.extra ?? 0, high: !!o.high }, t)
-  if (m.kind === 'hart' || m.kind === 'bearer' || m.kind === 'widow')
-    return moveHunter(m, ph, run, wound, hit, t, s === chase, k)
-  switch (m.kind) {
-    case 'skitter':
-      m.limbs.forEach((l, i) => {
-        const f = Math.sin(ph * 3 + (i % 2) * Math.PI + Math.floor(i / 2) * 2.1)
-        l.rotation.y = f * 0.5 * Math.min(1, run + 0.08)
-        l.rotation.z =
-          (i % 2 ? 1 : -1) *
-          Math.max(0, Math.cos(ph * 3 + (i % 2) * Math.PI + Math.floor(i / 2) * 2.1)) *
-          0.35 *
-          run
-      })
-      m.body.position.y = 0.42 + Math.sin(ph * 6) * 0.03 * run - wound * 0.14 + hit * 0.25
-      m.body.rotation.x = wound * 0.35 - hit * 0.5
-      m.head.rotation.x = Math.sin(t * 3 + a.phase * 0.2) * 0.1 - wound * 0.4
-      break
-    case 'brute': {
-      const step = ph * 1.1
-      m.limbs.forEach((l, i) => {
-        const arm = i % 2 === 0,
-          f = Math.sin(step + (Math.floor(i / 2) + (arm ? 1 : 0)) * Math.PI)
-        l.rotation.x +=
-          ((arm ? f * 0.5 * run + wound * 1.7 - hit * 1.1 : f * 0.6 * run) - l.rotation.x) * k * 1.6
-      })
-      m.body.rotation.x += ((s === charge ? -0.45 : wound * 0.28 - hit * 0.4) - m.body.rotation.x) * k
-      m.body.position.y = 1.25 + Math.abs(Math.sin(step)) * 0.08 * run + Math.sin(t * 1.6) * 0.02
-      m.head.rotation.x = s === charge ? 0.55 : Math.sin(t * 1.3) * 0.08 - wound * 0.3
-      break
-    }
-    case 'stalker':
-      m.limbs.forEach((l, i) => {
-        const arm = i % 2 === 0,
-          f = Math.sin(ph * 1.8 + (Math.floor(i / 2) + (arm ? 1 : 0)) * Math.PI)
-        l.rotation.x = arm ? (s === chase ? 1.35 : 0.2) + f * 0.4 * run + wound * 0.8 - hit : f * 0.75 * run
-        l.rotation.z = arm ? (Math.floor(i / 2) ? 1 : -1) * 0.12 : 0
-      })
-      m.head.rotation.z = Math.sin(t * 0.9 + ph * 0.1) * 0.3
-      m.body.rotation.x = -0.2 * run
-      break
-    case 'spitter':
-      m.head.rotation.x = -0.1 + Math.sin(t * 1.4) * 0.08 - wound * 0.5 + hit * 0.6
-      m.head.position.y = 1.3 + Math.sin(t * 1.4) * 0.03 - wound * 0.1
-      m.head.scale.setScalar(1 + wound * 0.18 - hit * 0.12)
-      m.bits.forEach(
-        (b, i) =>
-          (b.rotation.x =
-            s === idle ? -1.15 + Math.sin(t + i) * 0.04 : -0.35 - wound * 0.4 + Math.sin(t * 5 + i) * 0.05),
-      )
-      break
-    case 'mimic': {
-      const shut = s === hide
-      m.limbs.forEach((l, i) => {
-        l.visible = !shut
-        l.rotation.y = Math.sin(ph * 3 + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.5 * run
-      })
-      m.bits[0].visible = !shut
-      m.bits[0].rotation.y = Math.sin(t * 7) * 0.4
-      m.head.rotation.x +=
-        ((shut ? 0 : -0.5 - Math.abs(Math.sin(ph * 2)) * 0.25 - wound * 0.6 + hit * 0.7) * -1 -
-          m.head.rotation.x) *
-        k
-      m.body.position.y = shut ? 0 : 0.32 + Math.abs(Math.sin(ph * 3)) * 0.1 * run
-      break
-    }
-    case 'lurker':
-      m.head.scale.y +=
-        (Math.max(0.12, s === grab ? o.rope : s === rest ? 0.15 : 0.7 + Math.sin(t * 1.3) * 0.1) -
-          m.head.scale.y) *
-        k
-      m.head.rotation.z = Math.sin(t * 1.1) * (s === grab ? 0.03 : 0.12)
-      m.body.scale.setScalar(1 + Math.sin(t * (s === grab ? 9 : 2)) * 0.035)
-      break
-    case 'listener':
-      m.limbs.forEach((l, i) => {
-        const arm = i % 2 === 0,
-          f = Math.sin(ph * 1.3 + (Math.floor(i / 2) + (arm ? 1 : 0)) * Math.PI)
-        l.rotation.x +=
-          ((arm ? 0.15 + f * 0.5 * run + wound * 1.9 - hit * 1.3 : f * 0.8 * run) - l.rotation.x) * k * 1.5
-      })
-      m.body.rotation.x = -0.22 - run * 0.3 + hit * -0.3
-      m.head.rotation.x = 0.2 + run * 0.2
-      m.head.rotation.y = s === chase ? 0 : Math.sin(t * 0.8) * 0.6
-      m.bits.forEach(
-        (b, i) => (b.rotation.y = (i ? -1 : 1) * (Math.sin(t * (s === chase ? 16 : 3.3) + i) * 0.16 + 0.1)),
-      )
-      break
-    case 'maw': {
-      const up = s === strike ? Math.min(1, o.st * 6) * (o.st > 2 ? Math.max(0, 1 - (o.st - 2) * 2) : 1) : 0
-      m.body.position.y = -2.9 + up * 2.8
-      m.body.rotation.z = Math.sin(t * 5) * 0.08
-      m.body.visible = s !== dig
-      m.bits.forEach((b, i) => (b.rotation.x = -0.25 - Math.abs(Math.sin(t * 7 + i * 0.4)) * 0.5))
-    }
-  }
+  const beat = { s, run, ph, wound, hit, k, bold: o.extra ?? 0, high: !!o.high, st: o.st, rope: o.rope }
+  if (calm.has(m.kind)) return moveQuiet(m, beat, t)
+  if (m.kind === 'hart' || m.kind === 'bearer') return moveHunter(m, ph, run, wound, hit, t, s === chase, k)
+  stir(m, beat, t)
 }
 
 // ---- Loot ----
@@ -1128,6 +742,39 @@ export function item(kind: string, material: T.Material) {
           c.ball(0x3d4350, 0, 0.12, 0, 0.2, 0.2, 0.2, metal)
           c.ring(tint, 0, 0.12, 0, 0.1, 0.02, { glow: 2.6, rot: [Math.PI / 2, 0, 0] })
           c.tube(0x8d939f, 0, 0.24, 0, 0.06, 0.07, 0.06, metal)
+          break
+        case 'mine':
+          // Shock mine: a squat plate on claws, a coil and three contact prongs.
+          c.tube(0x3a3f45, 0, 0.045, 0, 0.3, 0.05, 0.3, { ...metal, rough: 0.5 })
+          c.tube(0x23272c, 0, 0.08, 0, 0.22, 0.04, 0.22, { ...metal, rough: 0.5 })
+          for (let i = 0; i < 3; i++)
+            c.ring(0xa86a35, 0, 0.1 + i * 0.016, 0, 0.066 - i * 0.008, 0.0085, {
+              metal: 0.9,
+              rough: 0.35,
+              rot: [Math.PI / 2, 0, 0],
+            })
+          c.tube(tint, 0, 0.115, 0, 0.06, 0.06, 0.06, { glow: 2.2 })
+          for (let i = 0; i < 3; i++) {
+            const a = i * 2.094,
+              x = Math.cos(a),
+              z = Math.sin(a)
+            c.limb(0x5c6269, [x * 0.12, 0.05, z * 0.12], [x * 0.19, 0.008, z * 0.19], 0.014, 0.008, metal)
+            c.limb(0x8d939f, [x * 0.08, 0.09, z * 0.08], [x * 0.1, 0.2, z * 0.1], 0.006, 0.004, metal)
+            c.ball(tint, x * 0.1, 0.204, z * 0.1, 0.018, 0.018, 0.018, { glow: 2.6 })
+            c.box(
+              0xc9952c,
+              Math.cos(a + 1.05) * 0.126,
+              0.072,
+              Math.sin(a + 1.05) * 0.126,
+              0.05,
+              0.006,
+              0.024,
+              {
+                rough: 0.6,
+                rot: [0, -a - 1.05 + Math.PI / 2, 0],
+              },
+            )
+          }
           break
         case 'dome':
           c.tube(0x4a5161, 0, 0.05, 0, 0.32, 0.1, 0.32, metal)

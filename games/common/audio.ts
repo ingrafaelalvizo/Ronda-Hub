@@ -332,6 +332,8 @@ export class Sound {
   private level = 0.8
   private song?: { mood: Mood; timer: number; step: number; next: number; seed: number; gain: GainNode }
   private wanted?: [Mood, number]
+  hall = 0 // 0..1, extra echo on every effect while the player stands in a large empty building
+  private cavern?: GainNode
   intensity = 0.5 // 0..1, brings drums, bass and melody in and out
   private live = 0
   unlock() {
@@ -403,6 +405,11 @@ export class Sound {
       send.gain.value = recipe.wet
       tail.connect(send).connect(this.reverb)
     }
+    if (this.hall > 0) {
+      const send = c.createGain()
+      send.gain.value = this.hall
+      tail.connect(send).connect((this.cavern ??= this.echo()))
+    }
     let end = 0
     for (const l of recipe.l) end = Math.max(end, this.layer(l, rate, out))
     this.live++
@@ -414,6 +421,49 @@ export class Sound {
       },
       (end - c.currentTime + 0.1) * 1000,
     )
+  }
+  // Long bare corridors: two slaps off distant walls feeding a dark four second tail. Built on first use.
+  private echo() {
+    const c = this.ctx!,
+      input = c.createGain(),
+      room = c.createConvolver(),
+      length = Math.floor(3.8 * c.sampleRate),
+      b = c.createBuffer(2, length, c.sampleRate)
+    for (let k = 0; k < 2; k++) {
+      const d = b.getChannelData(k)
+      let low = 0
+      for (let i = 0; i < length; i++) {
+        const u = i / length
+        // The tail loses its high end as it travels.
+        low += (Math.random() * 2 - 1 - low) * (0.5 - 0.42 * Math.sqrt(u))
+        d[i] = i < 0.018 * c.sampleRate ? 0 : low * (1 - u) ** 3.4 * 1.6
+      }
+    }
+    room.buffer = b
+    const wet = c.createGain()
+    wet.gain.value = 0.62
+    input.connect(room).connect(wet).connect(this.out)
+    for (const [time, gain, pan] of [
+      [0.19, 0.3, -0.55],
+      [0.37, 0.2, 0.6],
+    ]) {
+      const delay = c.createDelay(1),
+        again = c.createGain(),
+        dull = c.createBiquadFilter(),
+        side = c.createStereoPanner(),
+        level = c.createGain()
+      delay.delayTime.value = time
+      again.gain.value = 0.34
+      dull.type = 'lowpass'
+      dull.frequency.value = 1500
+      side.pan.value = pan
+      level.gain.value = gain
+      input.connect(delay).connect(dull)
+      dull.connect(again).connect(delay)
+      dull.connect(level).connect(side).connect(this.out)
+      level.connect(room)
+    }
+    return input
   }
   private layer(l: Layer, rate: number, out: AudioNode, when = this.ctx!.currentTime) {
     const c = this.ctx!,
@@ -644,6 +694,7 @@ export class Sound {
     this.voices.forEach((v) => v.stop())
     this.voices.clear()
     if (this.ctx && this.ctx.state !== 'closed') void this.ctx.close()
+    this.cavern = undefined
     this.ctx = undefined
   }
 }

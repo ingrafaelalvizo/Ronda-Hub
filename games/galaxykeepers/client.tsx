@@ -22,7 +22,6 @@ import {
   Swords,
   Sword,
   Trophy,
-  Zap,
 } from 'lucide-react'
 import type { GameProps } from '../../packages/game-sdk'
 import { Stage, type World } from '../common/stage'
@@ -40,22 +39,28 @@ import {
   posts,
   rules,
   tank,
-  needsWeapon,
   weapons,
 } from './data'
 import { inShip, isInside } from './ground'
+import { Glass, MedalPanel, Report, Scope, TelePanel, Toast, useMedals, Vitals, whereIs } from './hud'
 import { BenchPanel, CommsPanel, MapPanel, SettingsPanel, ShipPanel, StorePanel, YardPanel } from './panels'
 import { Game } from './scene'
 import type { View } from './sim'
 import { gapTo, reach } from './space'
-import { Lock } from './walk'
-import { dyeOf, dyes, gearOf, headgear, validLook } from './wardrobe'
+import { Lock, mounted } from './walk'
+import { closed, costumeOf, costumes, dyeOf, dyes, gearOf, headgear, lookOf, validLook } from './wardrobe'
 import './style.css'
 
 const cooldown = (heat: number) => 'Cooling ' + (Math.max(0, heat - guns.resume) / guns.cool).toFixed(1) + 's'
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
 const clock = (s: number) =>
   `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`
+// The crew lands in the morning and the ship leaves at midnight.
+const hour = (day: number) => {
+  const m = Math.floor((8 + (day / rules.day) * 16) * 60),
+    h = Math.floor(m / 60) % 24
+  return `${h % 12 || 12}:${String(Math.floor((m % 60) / 5) * 5).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+}
 export default function GalaxyKeepers(p: GameProps) {
   const game = useRef<Game>(null),
     [, draw] = useReducer((n: number) => n + 1, 0),
@@ -95,6 +100,40 @@ export default function GalaxyKeepers(p: GameProps) {
   if (!v.crew || !me) return <Stage p={p} build={build} />
   const send = p.send
   return (
+    <Ready
+      p={p}
+      v={v}
+      me={me}
+      g={g}
+      stage={stage}
+      build={build}
+      refs={{ marks, veil, hits, prompt }}
+      send={send}
+    />
+  )
+}
+type Ref = React.RefObject<HTMLDivElement | null>
+function Ready({
+  p,
+  v,
+  me,
+  g,
+  stage,
+  build,
+  refs: { marks, veil, hits, prompt },
+  send,
+}: {
+  p: GameProps
+  v: View
+  me: View['crew'][number]
+  g: Game | null
+  stage: boolean
+  build: React.ComponentProps<typeof Stage>['build']
+  refs: { marks: Ref; veil: Ref; hits: Ref; prompt: Ref }
+  send: GameProps['send']
+}) {
+  const { record, toast } = useMedals(v, p.me.id, g)
+  return (
     <div className="gk">
       <Stage p={p} build={build} />
       <div className="gk-veil" ref={veil} />
@@ -113,12 +152,15 @@ export default function GalaxyKeepers(p: GameProps) {
             {g.ui.panel === 'map' && <MapPanel v={v} g={g} id={p.me.id} send={send} />}
             {g.ui.panel === 'bench' && <BenchPanel v={v} g={g} id={p.me.id} send={send} />}
             {g.ui.panel === 'comms' && <CommsPanel v={v} g={g} id={p.me.id} send={send} />}
+            {g.ui.panel === 'tele' && <TelePanel v={v} g={g} me={me} send={send} />}
+            {g.ui.panel === 'medals' && <MedalPanel r={record} close={() => g.resume()} />}
+            <Toast m={toast} />
             {g.ui.panel === 'yard' && <YardPanel v={v} g={g} id={p.me.id} send={send} />}
             {g.ui.panel === 'store' && <StorePanel v={v} g={g} id={p.me.id} send={send} />}
             {g.ui.panel === 'wardrobe' && (
               <Modal title="Field locker" close={() => g.resume()}>
                 <div className="gk-wardrobe gk-locker">
-                  <Uniform g={g} send={send} outfit={me.outfit} />
+                  <Uniform g={g} send={send} outfit={me.outfit} lab={isLab(me.hero)} />
                   <Btn onClick={() => g.resume()}>Done</Btn>
                 </div>
               </Modal>
@@ -148,19 +190,41 @@ export default function GalaxyKeepers(p: GameProps) {
   )
 }
 
-function Uniform({ g, send, outfit }: { g: Game; send: GameProps['send']; outfit: number }) {
-  const wear = (color: number, gear: number) => {
-    const n = color + gear * dyes.length
+function Uniform({
+  g,
+  send,
+  outfit,
+  lab,
+}: {
+  g: Game
+  send: GameProps['send']
+  outfit: number
+  lab: boolean
+}) {
+  const wear = (color: number, gear: number, costume: number) => {
+    const n = lookOf(color, gear, costume)
     send({ type: 'appearance', n })
     localStorage.setItem('gk.appearance', String(n))
     g.w.audio.play('card')
   }
   const dye = dyeOf(outfit),
-    gear = gearOf(outfit)
+    gear = gearOf(outfit),
+    costume = costumeOf(outfit)
 
   return (
     <>
-      {' '}
+      {lab && (
+        <>
+          <div>Suit</div>
+          <div className="gk-gear">
+            {costumes.map((name, i) => (
+              <button key={name} aria-pressed={costume === i} onClick={() => wear(dye, gear, i)}>
+                {name}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <div>Color · {dyes[dye][0]}</div>
       <div className="gk-swatches">
         {dyes.map(([name, color], i) => (
@@ -170,14 +234,19 @@ function Uniform({ g, send, outfit }: { g: Game; send: GameProps['send']; outfit
             title={name}
             aria-pressed={dye === i}
             style={{ background: color ? hex(color) : undefined }}
-            onClick={() => wear(i, gear)}
+            onClick={() => wear(i, gear, costume)}
           />
         ))}
       </div>
       <div>Headgear</div>
       <div className="gk-gear">
         {headgear.map((name, i) => (
-          <button key={name} aria-pressed={gear === i} onClick={() => wear(dye, i)}>
+          <button
+            key={name}
+            aria-pressed={gear === i}
+            disabled={lab && closed(costume) && i > 0}
+            onClick={() => wear(dye, i, costume)}
+          >
             {name}
           </button>
         ))}
@@ -210,11 +279,7 @@ function Choose({ v, g, me, send }: { v: View; g: Game; me: string; send: GamePr
   }, [g, mine.hero])
   const h = heroes[mine.hero],
     lab = isLab(mine.hero)
-  const takenByOther = (id: typeof mine.hero) =>
-    !isLab(id) &&
-    humans.filter((c) => c.id !== me && c.hero === id).length >=
-      (id === 'quill' || humans.length <= 5 ? 1 : 2)
-  const alt = heroIds.find((id) => isLab(id) !== lab && !takenByOther(id))
+  const alt = heroIds.find((id) => isLab(id) !== lab)
   return (
     <div className={'gk-choose' + (styling ? ' is-fitting' : '')}>
       <header>
@@ -225,11 +290,12 @@ function Choose({ v, g, me, send }: { v: View; g: Game; me: string; send: GamePr
         </p>
         {!styling && (
           <div className="gk-line">
-            <Btn disabled={!alt} onClick={() => alt && g.pick(alt)}>
-              {lab ? 'Star crew · Free DLC' : 'Lab crew'}
-            </Btn>
+            <Btn onClick={() => alt && g.pick(alt)}>{lab ? 'Star crew · Free DLC' : 'Lab crew'}</Btn>
             <Btn onClick={() => setStyling(true)}>
               <Shirt size={17} /> Customize
+            </Btn>
+            <Btn onClick={() => g.open('medals')}>
+              <Trophy size={17} /> Achievements
             </Btn>
           </div>
         )}
@@ -238,7 +304,7 @@ function Choose({ v, g, me, send }: { v: View; g: Game; me: string; send: GamePr
         <aside className="gk-wardrobe" style={{ '--c': hex(dyes[dye][1] || h.color) } as React.CSSProperties}>
           <small>Customize</small>
           <h2>{h.name}</h2>
-          <Uniform g={g} outfit={mine.outfit} send={send} />
+          <Uniform g={g} outfit={mine.outfit} send={send} lab={lab} />
           <div className="gk-turntable">
             <Btn
               aria-label="Turn left"
@@ -273,15 +339,13 @@ function Choose({ v, g, me, send }: { v: View; g: Game; me: string; send: GamePr
           </ul>
           <div className="gk-stats">
             <Bar label="Health" value={h.hp} max={185} tone="#ff7b6b" />
-            <Bar label="Speed" value={h.run} max={9.4} tone="#7de8ff" />
-            <Bar label="Jump" value={h.jump + (mine.hero === 'quill' ? 6 : 0)} max={13.4} tone="#ffd85c" />
+            <Bar label="Stamina" value={h.stamina} max={14} tone="#7de8ff" />
+            <Bar label="Sight" value={h.sight} max={1.6} tone="#ffd85c" />
+            <Bar label="Locks" value={7 - h.unlock} max={6} tone="#c9a2ff" />
             <Bar label="Bag" value={h.slots} max={6} segments={6} tone="#9dff9c" />
           </div>
           <p className="gk-kit">
             <Sword size={16} /> <b>Unarmed</b> Buy at the bench or find a stick or bat inside.
-          </p>
-          <p className="gk-kit">
-            <Zap size={16} /> <b>{h.skill}</b> {h.skillNote}
           </p>
         </aside>
       )}
@@ -290,15 +354,13 @@ function Choose({ v, g, me, send }: { v: View; g: Game; me: string; send: GamePr
           {heroIds
             .filter((id) => isLab(id) === lab)
             .map((id) => {
-              const who = humans.filter((c) => c.hero === id),
-                taken = takenByOther(id)
+              const who = humans.filter((c) => c.hero === id)
               return (
                 <button
                   key={id}
                   type="button"
                   className={'gk-card' + (mine.hero === id ? ' is-on' : '')}
                   style={{ '--c': hex(heroes[id].color) } as React.CSSProperties}
-                  disabled={taken}
                   onClick={() => {
                     g.w.audio.unlock()
                     g.w.audio.play('card')
@@ -437,13 +499,13 @@ function Play({
     seat = me.lock === Lock.seat,
     post = seat ? me.post : 0,
     pilot = seat && !post
-  const [title, sub] = danger && g.facingChasm()
-    ? ['Chasm · No revival', 'Run straight across and press Space at the striped edge']
-    : objective(v, me, aboard, carried)
+  const [title, sub] =
+    danger && g.facingChasm()
+      ? ['Chasm · No revival', 'Run straight across and press Space at the striped edge']
+      : objective(v, me, aboard, carried)
+  const arriving = !g.ui.panel && (v.phase === 'landing' || (danger && v.day < 5 && inShip(me)))
   const helper = me.lock === Lock.down && v.crew.find((c) => c.helps === me.id)
-  const unarmedSkill = me.weapon === 'none' && needsWeapon(me.hero),
-    cool = b?.cool ?? 0,
-    pack = weapons[me.weapon].pack,
+  const pack = weapons[me.weapon].pack,
     charging = b?.recharge ?? 0,
     near = place(g.ui.near)
   const feed = useMemo(() => v.notes.map((n) => ({ id: n.n, text: n.text, tone: n.tone })), [v.notes])
@@ -480,6 +542,7 @@ function Play({
             ['B', 'Ship & turrets'],
             ['U', 'Outfit'],
             ['J', 'Emotes'],
+            ['L', 'Achievements'],
             ...holster,
             ['M', 'Star map'],
             ['E', 'Use'],
@@ -496,113 +559,91 @@ function Play({
             ...(!me.holstered
               ? ([
                   ['LMB', me.weapon === 'none' ? 'No weapon' : 'Attack'],
-                  ['Q', unarmedSkill ? 'Requires weapon' : h.skill],
+                  ...((weapons[me.weapon].zoom ? [['RMB', 'Aim']] : []) as [string, string][]),
                 ] as [string, string][])
               : []),
             ['F', 'Light'],
             ['G', 'Drop'],
             ['T', 'Ping'],
-            ...(me.hero === 'rocky' ? ([['M', 'Comms map']] as [string, string][]) : []),
+            ...(me.hero === 'rocky' || me.hero === 'tech' ? ([['M', 'Computer']] as [string, string][]) : []),
           ]
   return (
     <>
+      {g.ui.scope && <Scope zoom={weapons[me.weapon].zoom ?? 1} />}
+      {!g.ui.third && !seat && !g.ui.scope && me.lock < Lock.down && <Glass torn={me.torn} />}
       <Slot at="top-left" className="gk-left">
-        <section className="gk-quota">
-          <div>
-            <small>
-              Quota {Math.min(v.term + 1, v.terms)}
-              {v.terms < 99 ? ` of ${v.terms}` : ''}
-            </small>
-            <b>
-              <Count value={v.paid} /> / {v.quota}
-            </b>
-          </div>
-          <i>
-            <s style={{ width: `${Math.min(100, ((v.paid + aboard) / v.quota) * 100)}%` }} />
-            <u style={{ width: `${Math.min(100, (v.paid / v.quota) * 100)}%` }} />
-          </i>
-          <p>
-            <span title="Cycles left">
-              {Array.from({ length: rules.cycles }, (_, i) => (
-                <em key={i} className={i < v.cycles ? 'is-on' : ''} />
-              ))}
-              {v.cycles} {v.cycles === 1 ? 'cycle' : 'cycles'}
-            </span>
-            <span title="Credits">
-              <Coins size={14} /> <Count value={v.credits} />
-            </span>
-            <span title="Value in the cargo bay">
-              <Backpack size={14} /> <Count value={aboard} /> aboard
-            </span>
-          </p>
-        </section>
+        {me.lock !== Lock.dead && <Vitals me={me} body={b} />}
         <ul className="gk-crew">
-          {v.crew.map((c) => (
-            <li
-              key={c.id}
-              className={
-                (c.lock === Lock.down ? 'is-down' : c.lock === Lock.dead ? 'is-dead' : '') +
-                (c.id === p.me.id ? ' is-me' : '')
-              }
-              style={{ '--c': hex(heroes[c.hero].color) } as React.CSSProperties}
-            >
-              <span>
-                {c.name}
-                {c.bot && <Bot size={12} aria-label="AI" />}
-              </span>
-              <em>
-                {c.lock === Lock.dead
-                  ? c.recovery === 'abyss'
-                    ? 'No revival'
-                    : c.recovery === 'aboard'
-                      ? 'Dead · Aboard'
-                      : c.recovery === 'field'
-                        ? 'Dead · Field'
-                        : 'Dead · Lost'
-                  : c.lock === Lock.down
-                    ? `Down · ${Math.ceil(c.bleed)}s`
-                    : c.lock === Lock.held && !c.giantGrab
-                      ? 'Caught'
-                      : c.lock === Lock.seat
-                        ? c.post
-                          ? 'Turret'
-                          : 'Pilot'
-                        : v.phase !== 'ground'
-                          ? ''
-                          : inShip(c)
-                            ? 'Ship'
-                            : isInside(c.x)
-                              ? 'Inside'
-                              : 'Outside'}
-              </em>
-              <i>
-                <u
-                  style={{ width: `${(c.lock === Lock.down ? c.bleed / rules.bleed : c.hp / c.max) * 100}%` }}
-                />
-              </i>
-            </li>
-          ))}
+          {v.crew
+            .filter((c) => c.id !== p.me.id)
+            .map((c) => (
+              <li
+                key={c.id}
+                className={c.lock === Lock.down ? 'is-down' : c.lock === Lock.dead ? 'is-dead' : ''}
+                style={{ '--c': hex(heroes[c.hero].color) } as React.CSSProperties}
+              >
+                <span>
+                  {c.name}
+                  {c.bot && <Bot size={12} aria-label="AI" />}
+                </span>
+                <em>{whereIs(c, v)}</em>
+                <i>
+                  <u
+                    style={{
+                      width: `${(c.lock === Lock.down ? c.bleed / rules.bleed : c.hp / c.max) * 100}%`,
+                    }}
+                  />
+                </i>
+              </li>
+            ))}
         </ul>
       </Slot>
-      {me.lock !== Lock.dead && (
-        <Slot at="top" className="gk-goal">
-          <strong key={title}>{title}</strong>
-          <span>{sub}</span>
-          {danger && (
-            <div className={'gk-clock' + (left < 60 ? ' is-late' : v.day > rules.dusk ? ' is-dusk' : '')}>
-              <i style={{ '--d': Math.min(1, v.day / rules.day) } as React.CSSProperties} />
-              {v.day < rules.dusk
-                ? `Dusk in ${clock(rules.dusk - v.day)}`
-                : v.day < rules.night
-                  ? `Nightfall in ${clock(rules.night - v.day)}`
-                  : `Night · ship leaves in ${clock(left)}`}
-            </div>
-          )}
-        </Slot>
-      )}
-      <Slot at="right" className="gk-feed">
+      <Slot at="top-right" className="gk-ledger">
+        <p>
+          Quota <b>{v.paid}</b> / {v.quota}
+        </p>
+        <p className={v.cycles <= 1 ? 'is-late' : ''}>
+          {v.cycles} {v.cycles === 1 ? 'cycle' : 'cycles'} left
+        </p>
+        <p>
+          Aboard <b>{aboard}</b>
+        </p>
+        <p>
+          Credits <b>{v.credits}</b>
+        </p>
         <Feed list={feed} />
       </Slot>
+      {arriving && at && <Report v={v} p={at} />}
+      {v.tele.mode && !g.ui.panel && (
+        <div className="gk-charge">
+          <b>Teleporter {v.tele.t.toFixed(1)}</b>
+          <span>
+            {v.tele.mode === 'back'
+              ? 'Recalling someone to the ship'
+              : v.tele.by === me.id
+                ? 'Stay on the plate'
+                : (v.crew.find((c) => c.id === v.tele.by)?.name ?? 'Someone') + ' is going inside'}
+          </span>
+        </div>
+      )}
+      {me.lock !== Lock.dead && (
+        <Slot at="top" className="gk-goal">
+          {danger && (
+            <div className={'gk-clock' + (left < 60 ? ' is-late' : v.day > rules.dusk ? ' is-dusk' : '')}>
+              {hour(v.day)}
+              <small>
+                {v.day < rules.dusk
+                  ? `Dusk in ${clock(rules.dusk - v.day)}`
+                  : v.day < rules.night
+                    ? `Nightfall in ${clock(rules.night - v.day)}`
+                    : `Ship leaves in ${clock(left)}`}
+              </small>
+            </div>
+          )}
+          <strong key={title}>{title}</strong>
+          <span>{sub}</span>
+        </Slot>
+      )}
       {pilot && v.phase === 'space' && (
         <div className="gk-fly">
           <Flight v={v} />
@@ -644,15 +685,6 @@ function Play({
             })}
           </div>
           <div className="gk-body">
-            <span className={'gk-hp' + (me.hp / me.max < 0.35 ? ' is-low' : '')}>
-              <Heart size={18} /> <b>{me.hp}</b>
-              <i>
-                <u style={{ width: `${(me.hp / me.max) * 100}%` }} />
-              </i>
-              <i className="gk-run">
-                <u style={{ width: `${(b?.stamina ?? 1) * 100}%` }} className={b?.tired ? 'is-tired' : ''} />
-              </i>
-            </span>
             <span className={'gk-arm' + (pack ? ' has-pack' : '')}>
               {me.weapon === 'none' ? <Shield size={18} /> : <Crosshair size={18} />}
               <b>{me.holstered ? 'Holstered' : weapons[me.weapon].name}</b>
@@ -673,21 +705,6 @@ function Play({
                 </strong>
               )}
             </span>
-            <span
-              className={'gk-skill' + (unarmedSkill || cool || me.holstered ? '' : ' is-ready')}
-              style={{ '--f': 1 - cool / h.cool } as React.CSSProperties}
-            >
-              <Key>{me.holstered ? 'R' : 'Q'}</Key> <b>{me.holstered ? 'Draw weapon' : h.skill}</b>
-              <small>
-                {unarmedSkill
-                  ? 'Equip weapon'
-                  : me.holstered
-                    ? weapons[me.weapon].name
-                    : cool
-                      ? Math.ceil(cool) + ' s'
-                      : 'Ready'}
-              </small>
-            </span>
             {me.hero === 'quill' && (
               <span className="gk-boost" title="Boot boosters">
                 <ArrowUpFromLine size={16} />
@@ -698,21 +715,25 @@ function Play({
             )}
             <span className={'gk-cell' + (!me.light ? ' is-off' : '') + (me.battery <= 20 ? ' is-low' : '')}>
               <Flashlight size={16} />
-              <b>{me.battery}%</b>
+              <b>{b && mounted(b) ? 'Weapon light' : me.battery + '%'}</b>
               <small>
-                {inShip(me) && me.battery < 100
-                  ? 'Charging'
-                  : !me.battery
-                    ? 'Return to ship'
-                    : me.light
-                      ? 'Light on'
-                      : 'Light off'}
+                {b && mounted(b)
+                  ? me.light
+                    ? 'On'
+                    : 'Off'
+                  : inShip(me) && me.battery < 100
+                    ? 'Charging'
+                    : !me.battery
+                      ? 'Return to ship'
+                      : me.light
+                        ? 'Light on'
+                        : 'Light off'}
               </small>
             </span>
           </div>
         </Slot>
       )}
-      {me.lock < Lock.down && !g.ui.panel && (seat || !me.holstered) && (
+      {me.lock < Lock.down && !g.ui.panel && !g.ui.scope && (seat || !me.holstered) && (
         <div className={'gk-aim' + (seat ? ' is-gun' : '')} aria-hidden>
           <i />
         </div>
@@ -780,6 +801,7 @@ function Play({
       </Slot>
       {!post &&
         !v.raid &&
+        !arriving &&
         me.lock < Lock.down &&
         (danger || v.phase === 'space' || (v.phase !== 'ground' && at?.kind === 'danger')) && (
           <Slot at="left" className="gk-coach">

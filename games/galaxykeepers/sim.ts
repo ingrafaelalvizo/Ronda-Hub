@@ -8,7 +8,6 @@ import {
   frames,
   heroes,
   labIds,
-  isLab,
   emotes,
   improvised,
   resistsClubs,
@@ -44,6 +43,7 @@ import {
   inShip,
   inside,
   isInside,
+  pad,
   roomAt,
   roomPoint,
   space,
@@ -52,7 +52,7 @@ import {
 } from './ground'
 import { Nav } from './nav'
 import { beast, enrage, seeded, states, stepMob, type Beast } from './mobs'
-import { fly, gapTo, nearPlace, newShip, pods, reach, type Ship } from './space'
+import { entry, fly, gapTo, nearPlace, newShip, pods, reach, type Ship } from './space'
 import {
   bit,
   body,
@@ -61,6 +61,7 @@ import {
   heightOf,
   Lock,
   look,
+  mounted,
   step,
   toggleHolster,
   unpack,
@@ -92,7 +93,7 @@ export type Mate = {
   sel: number
   levels: Partial<Record<WeaponId, number>>
   held: number // Snare id, negative giant id, or zero
-  taunt: number
+  torn: number // 0 clean suit, 1 in shreds
   light: boolean
   battery: number
   flashedAt: number
@@ -117,7 +118,19 @@ export type Mate = {
   dread: number // 0 calm, 1 terrified
   scared: number // time of the last jumpscare
   found: number // things found while searching
+  feats: Feats
 }
+// What this person did during the expedition. Achievements read these.
+export type Feats = {
+  deepest: number
+  doors: number
+  warps: number
+  saves: number // crewmates pulled back with the teleporter
+  snipes: number
+  elites: number
+  worlds: string[]
+}
+const feats = (): Feats => ({ deepest: 0, doors: 0, warps: 0, saves: 0, snipes: 0, elites: 0, worlds: [] })
 export type Phase = 'choose' | 'space' | 'landing' | 'ground' | 'launch' | 'over'
 export type Shot = V & {
   id: number
@@ -198,6 +211,11 @@ export class Sim implements Scene {
   lights = 0
   lightWait = 0
   decoyWait = 0
+  scanWait = 0
+  patchWait = 0
+  // The ship teleporter: `t` counts down to the jump, `wait` until the coil is charged again.
+  tele = { mode: '' as '' | 'back' | 'in', by: '', t: 0, wait: 0 }
+  private bounced = -99
   music = false
   fx: Fx[] = []
   notes: Note[] = []
@@ -214,6 +232,7 @@ export class Sim implements Scene {
   watcher = new Watcher()
   visitT = 0 // seconds somebody has been inside
   gloamAt = 0
+  signAt = 0 // next time the building makes itself heard
   skinAt = 0
   lastScare = -99
   private beat = 0
@@ -347,7 +366,7 @@ export class Sim implements Scene {
       sel: 0,
       levels: {},
       held: 0,
-      taunt: 0,
+      torn: 0,
       light: true,
       battery: rules.battery,
       flashedAt: -10,
@@ -371,6 +390,7 @@ export class Sim implements Scene {
       dread: 0,
       scared: -99,
       found: 0,
+      feats: feats(),
     }
   }
   join(id: string, name: string) {
@@ -454,29 +474,16 @@ export class Sim implements Scene {
   private retarget() {
     if (this.phase === 'choose' && !this.sold) this.quota = quotaFor(0, this.strength)
   }
+  // Any role can repeat.
   setHero(c: Mate, hero: HeroId) {
     if (c.body.lock >= Lock.down || (this.phase !== 'choose' && this.phase !== 'space')) return
     if (c.body.hero === hero) return
-    const human = this.crew.filter((q) => q !== c && !q.bot && q.body.hero === hero)
-    // Lab assignments may repeat. Only one pilot may claim the captain's seat.
-    if (!isLab(hero) && human.length && (hero === 'quill' || this.humans.length <= 5 || human.length > 1)) {
-      this.say(heroes[hero].name + ' is already taken')
-      return
-    }
-    const bot = this.crew.find((q) => q.bot && q.body.hero === hero && q.body.lock < Lock.down)
-    const old = c.body.hero
-    const change = (m: Mate, h: HeroId) => {
-      this.stand(m)
-      const b = body(h),
-        { x, y, z, yaw, pitch } = m.body
-      const { weapon, cells, recharge, cd, holstered, cool } = m.body
-      m.body = Object.assign(b, { x, y, z, yaw, pitch, weapon, cells, recharge, cd, holstered, cool })
-      m.hp = maxHp(h, this.up)
-      while (m.bag.length > heroes[h].slots) this.place(m.bag.pop()!, m.body)
-      this.weigh(m)
-    }
-    if (bot && isLab(old)) change(bot, old)
-    change(c, hero)
+    this.stand(c)
+    const { x, y, z, yaw, pitch, weapon, cells, recharge, cd, holstered } = c.body
+    c.body = Object.assign(body(hero), { x, y, z, yaw, pitch, weapon, cells, recharge, cd, holstered })
+    c.hp = maxHp(hero, this.up)
+    while (c.bag.length > heroes[hero].slots) this.place(c.bag.pop()!, c.body)
+    this.weigh(c)
   }
   weigh(c: Mate) {
     const big = !!c.dragging || c.bag.some((q) => items[q.kind].big)
@@ -515,14 +522,16 @@ export class Sim implements Scene {
       return
     c.emote = undefined
     const level = why in mobs ? (this.level.rooms[this.roomOf(b)]?.level ?? 1) : 1
-    amount *= 1 + 0.14 * (level - 1)
-    const hp = Math.max(1, Math.round(amount * this.danger * (c.taunt > 0 ? 0.4 : 1) * (c.bot ? 0.75 : 1)))
+    amount *= 1 + 0.12 * (level - 1)
+    const hp = Math.max(1, Math.round(amount * this.danger * (c.bot ? 0.75 : 1)))
     c.hp -= hp
+    c.torn = Math.min(1, c.torn + hp / maxHp(b.hero, this.up))
     c.calm = 0
     if (why !== 'shade') {
       if (why in mobs || why === 'giant') this.event('wound', b, { id: c.id })
       this.event('hurt', b, { id: c.id, a: Math.atan2(from.x - b.x, from.z - b.z), b: hp })
     }
+    if (b.hero === 'soldier') push *= 0.55
     if (push) {
       const x = b.x - from.x,
         z = b.z - from.z,
@@ -548,7 +557,7 @@ export class Sim implements Scene {
     for (const q of c.bag.filter((q) => items[q.kind].big)) this.place(q, b)
     c.bag = c.bag.filter((q) => !items[q.kind].big)
     this.weigh(c)
-    this.event('down', b, { id: c.id })
+    this.event('down', b, { id: c.id, a: Math.atan2(from.x - b.x, from.z - b.z), b: 2 + push })
     this.say(
       c.name +
         ' is down · ' +
@@ -727,7 +736,8 @@ export class Sim implements Scene {
     this.shots = []
     this.zones = []
     this.noises = []
-    this.lights = this.lightWait = this.decoyWait = 0
+    this.lights = this.lightWait = this.decoyWait = this.scanWait = this.patchWait = this.reveal = 0
+    this.tele = { mode: '', by: '', t: 0, wait: 0 }
     this.wiped = 0
     this.turret = 0
     this.stash = []
@@ -737,6 +747,7 @@ export class Sim implements Scene {
     this.giants = []
     this.watcher = new Watcher()
     this.visitT = 0
+    this.signAt = 20 + this.random() * 16
     this.gloamAt = (62 - p.tier * 8) / this.danger + this.random() * 20
     this.skinAt = (100 - p.tier * 12) / this.danger + this.random() * 30
     this.cutAt = this.random() < 0.3 + p.tier * 0.1 ? 80 + this.random() * 80 : Infinity
@@ -750,7 +761,8 @@ export class Sim implements Scene {
       lv = this.level,
       r = this.random,
       bounty = this.bounties.find((b) => b.place === id)!,
-      worth = [0, 1, 1.45, 1.95][p.tier]
+      worth = [0, 1, 1.45, 1.95, 2.6][p.tier],
+      floors = lv.ground.descents.length + 1
     // Hardly anything lies in the open. The rest hides in caches, mostly in deep, dark and locked rooms.
     const open = lv.loot.filter((q) => !q.deep).slice(0, 1),
       deep = lv.loot.filter((q) => q.deep > 1)
@@ -763,13 +775,13 @@ export class Sim implements Scene {
       weight = lv.caches.map(
         (q, n) =>
           caches[q.kind].fill *
-          (0.55 + Math.min(6, q.deep) * 0.12) *
+          (0.9 + Math.min(6, q.deep) * 0.04) *
           (dark[n] ? 1.5 : 1) *
           (locked[n] ? 1.8 : 1),
       )
     let count = Math.min(
-      Math.round(lv.caches.length * 0.36),
-      Math.round(3.6 + p.tier + Math.min(6, this.strength) * 0.72),
+      Math.round(lv.caches.length * 0.34),
+      Math.round(1 + lv.caches.length * 0.125 + Math.min(6, this.strength) * 0.9),
     )
     const draw = () => {
       let k = r() * weight.reduce((a, w) => a + w, 0)
@@ -788,7 +800,10 @@ export class Sim implements Scene {
         id: this.uid(),
         kind,
         value: Math.round(
-          (lo + (hi - lo) * r()) * worth * (1.05 + Math.min(6, q.deep) * 0.05) * (dark[n] ? 1.15 : 1),
+          (lo + (hi - lo) * r()) *
+            worth *
+            (0.52 + (q.room >= 0 ? lv.rooms[q.room].level : 1) * 0.13) *
+            (dark[n] ? 1.15 : 1),
         ),
       }
     }
@@ -811,7 +826,9 @@ export class Sim implements Scene {
       if (bounty.kind === 'relic' && p.tier > 1)
         this.addMob(guard, { x: vault.x + 3.4, y: vault.y - 0.5, z: vault.z + 3.4 })
     }
-    const start = Math.round((1.3 + p.tier * 0.8 + this.strength * 0.25) * (0.75 + this.danger * 0.25))
+    const start = Math.round(
+      (1 + p.tier * 0.7 + floors * 0.8 + this.strength * 0.25) * (0.75 + this.danger * 0.25),
+    )
     for (let i = 0; i < start; i++) this.spawnInside()
     // Roll once per visit. No alerts, markers or sounds for this encounter.
     if (r() < 0.04) this.spawnOutside('hart', true)
@@ -819,7 +836,7 @@ export class Sim implements Scene {
     const sockets = lv.loot.filter((q) => isInside(q.x)).sort((a, b) => a.deep - b.deep)
     const decks = new Set<number>()
     for (const q of sockets) {
-      if (decks.has(q.y) || decks.size >= 3) continue
+      if (decks.has(q.y) || decks.size >= 5) continue
       decks.add(q.y)
       this.spawnLoot(decks.size % 2 ? 'stick' : 'bat', q)
     }
@@ -834,7 +851,10 @@ export class Sim implements Scene {
       this.uid(),
       kind,
       at,
-      (0.72 + 0.11 * this.strength) * (0.8 + this.danger * 0.2) * (1 + this.term * 0.07),
+      (0.72 + 0.11 * this.strength) *
+        (0.8 + this.danger * 0.2) *
+        (1 + this.term * 0.07) *
+        (1 + 0.16 * Math.max(0, -this.level.ground.elevation(at.x, at.z) / 4) * (isInside(at.x) ? 1 : 0)),
       elite,
     )
     this.mobs.push(m)
@@ -844,10 +864,12 @@ export class Sim implements Scene {
     const world = place(this.at)!
     const list = world.mobs.filter(([id]) => {
       if (level === 1 && !['skitter', 'mimic', 'spitter'].includes(id)) return false
-      if (id === 'widow' || id === 'bearer') return !this.mobs.some((m) => m.kind === id)
+      if (id === 'bearer') return !this.mobs.some((m) => m.kind === id)
       return true
     })
-    const weight = ([id, w]: [MobId, number]) => (id === 'skitter' ? w / (level * level) : w)
+    // Packs rule the top floor. The heavy, patient things wait at the bottom.
+    const weight = ([id, w]: [MobId, number]) =>
+      id === 'skitter' ? w / (level * level) : w * (1 + (mobs[id].hp / 260) * (level - 1) * 0.6)
     let k = this.random() * list.reduce((a, q) => a + weight(q), 0)
     for (const q of list) if ((k -= weight(q)) <= 0) return q[0]
     return 'skitter'
@@ -857,7 +879,8 @@ export class Sim implements Scene {
     if (lv.rooms.length < 3) return
     const heavy = (m: Beast) => m.kind === 'listener' || m.kind === 'brute' || m.kind === 'bearer'
     for (let k = 0; k < 18; k++) {
-      const n = 1 + Math.floor(this.random() * (lv.rooms.length - 1)),
+      // Rooms are listed from the top down, so the root leans toward the bottom.
+      const n = 1 + Math.floor(this.random() ** 0.72 * (lv.rooms.length - 1)),
         q = lv.rooms[n]
       if (
         q.depth < 2 ||
@@ -877,7 +900,7 @@ export class Sim implements Scene {
         kind = 'skitter'
       const p = roomPoint(lv, n, this.random, 0.8)
       if (kind === 'lurker') return void this.addMob(kind, { ...p, y: q.y + q.tall })
-      return void this.addMob(kind, p)
+      return void this.addMob(kind, p, q.level > 2 && this.random() < 0.05 * (q.level - 2))
     }
   }
   private spawnOutside(kind: 'hart' | 'maw', daytime = false) {
@@ -928,6 +951,8 @@ export class Sim implements Scene {
     }
     this.items = this.items.filter((q) => inShip(q))
     if (p.kind === 'danger') {
+      for (const c of this.crew)
+        if (c.body.lock !== Lock.dead && !c.feats.worlds.includes(p.id)) c.feats.worlds.push(p.id)
       this.cycles--
       this.visited.add(p.id)
       this.mined.clear()
@@ -1182,6 +1207,8 @@ export class Sim implements Scene {
     if (m.hp > 0) return
     this.release(m)
     if (by) by.kills++
+    if (by && m.elite) by.feats.elites++
+    if (by?.body.weapon === 'rifle' && Math.hypot(m.x - by.body.x, m.z - by.body.z) > 25) by.feats.snipes++
     this.event('die', m, { b: mobIds.indexOf(m.kind), a: m.elite ? 1 : 0, id: by?.id })
     const bounty = this.bounties.find((b) => b.place === this.at)
     if (m.elite && bounty?.kind === 'hunt' && !bounty.done) {
@@ -1267,7 +1294,7 @@ export class Sim implements Scene {
         if (this.resisted(c, m)) continue
         this.damage(m, hp, c)
         if (d > 0.1 && m.kind !== 'lurker' && m.kind !== 'spitter') {
-          const k = (kind === 'axe' ? 7 : 3.5) / (1 + size * 2)
+          const k = 3.5 / (1 + size * 2)
           m.vx += (x / d) * k
           m.vz += (z / d) * k
         }
@@ -1276,7 +1303,11 @@ export class Sim implements Scene {
     }
     const ends: V[] = []
     for (let i = 0; i < w.pellets; i++) {
-      const s = w.arc * (b.run ? 1.8 : 1),
+      const s =
+          w.arc *
+          (b.run ? 1.8 : 1) *
+          (b.aim ? (kind === 'rifle' ? 0.02 : 0.45) : 1) *
+          (b.hero === 'soldier' ? 0.7 : 1),
         ray = look(b.yaw + (this.random() - 0.5) * 2 * s, b.pitch + (this.random() - 0.5) * 2 * s)
       const wall = this.level.ground.cast(eye, ray, w.range),
         hit = this.struck(eye, ray, wall),
@@ -1284,102 +1315,14 @@ export class Sim implements Scene {
       ends.push(end)
       if (!hit.m) continue
       this.damage(hit.m, hp * (kind === 'scatter' ? Math.max(0.35, 1 - hit.d / 24) : 1), c, end)
-      if (kind === 'zapper') hit.m.slow = 1.6
-      if (kind === 'arc') {
-        let from: V = hit.m
-        const done = new Set([hit.m])
-        for (let k = 0; k < 2; k++) {
-          const next = this.mobs.find(
-            (m) =>
-              m.kind !== 'shade' &&
-              !done.has(m) &&
-              m.hp > 0 &&
-              isInside(m.x) === isInside(from.x) &&
-              Math.hypot(m.x - from.x, m.z - from.z) < 7,
-          )
-          if (!next) break
-          done.add(next)
-          this.event(
-            'zap',
-            { x: from.x, y: from.y + 1, z: from.z },
-            { to: [{ x: next.x, y: next.y + 1, z: next.z }] },
-          )
-          this.damage(next, hp * 0.6, c)
-          from = next
-        }
+      // Heavy rounds rock whatever they hit.
+      if ((kind === 'rifle' || kind === 'scatter') && mobs[hit.m.kind].speed) {
+        const k = (kind === 'rifle' ? 5 : 1.1) / (1 + mobs[hit.m.kind].radius * 2)
+        hit.m.vx += ray.x * k
+        hit.m.vz += ray.z * k
       }
     }
     this.event('shot', eye, { id: c.id, b: Object.keys(weapons).indexOf(kind), a: b.shots % 2, to: ends })
-  }
-  private skill(c: Mate) {
-    const b = c.body
-    if (isLab(b.hero)) {
-      if (b.hero === 'scout') return
-      for (const t of this.crew) {
-        const ally = t.body
-        if (
-          ally.lock !== Lock.free ||
-          Math.hypot(ally.x - b.x, ally.y - b.y, ally.z - b.z) > (b.hero === 'tech' ? 5 : 4) ||
-          Math.abs(ally.y - b.y) > 2.2
-        )
-          continue
-        if (b.hero === 'medic') {
-          t.hp = Math.min(maxHp(ally.hero, this.up), t.hp + 24)
-          this.event('heal', ally, { id: t.id })
-        } else {
-          const pack = weapons[ally.weapon].pack
-          if (pack) {
-            ally.cells = pack.cells
-            ally.recharge = 0
-          }
-        }
-      }
-    } else if (b.hero === 'quill') {
-      const eye = { x: b.x, y: b.y + eyeOf(b), z: b.z },
-        dir = look(b.yaw, b.pitch),
-        wall = this.level.ground.cast(eye, dir, 50)
-      const hp = 41 * power(c.levels[b.weapon] ?? 1) * (c.bot ? 0.6 : 1)
-      for (const m of this.mobs) {
-        const x = m.x - eye.x,
-          y = m.y + mobs[m.kind].height / 2 - eye.y,
-          z = m.z - eye.z,
-          d = x * dir.x + y * dir.y + z * dir.z
-        if (
-          d > 0 &&
-          d < wall &&
-          Math.hypot(x - dir.x * d, y - dir.y * d, z - dir.z * d) < mobs[m.kind].radius + 0.9
-        )
-          if (!this.resisted(c, m)) this.damage(m, hp, c)
-      }
-      this.noise(b, 32)
-      this.event('beam', eye, {
-        id: c.id,
-        to: [{ x: eye.x + dir.x * wall, y: eye.y + dir.y * wall, z: eye.z + dir.z * wall }],
-      })
-    } else if (b.hero === 'daxer') {
-      c.taunt = 5
-      this.noise(b, 24)
-      this.event('roar', b, { id: c.id })
-    } else if (b.hero === 'rocky') {
-      this.zones.push({
-        id: this.uid(),
-        kind: 'mine',
-        x: b.x - Math.sin(b.yaw) * 0.7,
-        y: b.y,
-        z: b.z - Math.cos(b.yaw) * 0.7,
-        r: 3.4,
-        t: 60,
-      })
-      if (this.zones.filter((q) => q.kind === 'mine').length > 6)
-        this.zones.splice(
-          this.zones.findIndex((q) => q.kind === 'mine'),
-          1,
-        )
-      this.event('mine', b, { id: c.id })
-    } else if (b.hero === 'root') {
-      this.reveal = 7
-      this.event('sense', b, { id: c.id })
-    } else this.event('dash', b, { id: c.id })
   }
   useItem(c: Mate, n: number) {
     const q = c.bag[n],
@@ -1410,6 +1353,17 @@ export class Sim implements Scene {
         0,
       )
       this.event('throw', b, { id: c.id })
+    } else if (q.kind === 'mine') {
+      this.zones.push({
+        id: this.uid(),
+        kind: 'mine',
+        x: b.x - Math.sin(b.yaw) * 0.7,
+        y: b.y,
+        z: b.z - Math.cos(b.yaw) * 0.7,
+        r: 3.4,
+        t: 90,
+      })
+      this.event('mine', b, { id: c.id })
     } else {
       this.zones.push({ id: this.uid(), kind: 'dome', x: b.x, y: b.y, z: b.z, r: 4.2, t: 9 })
       this.event('dome', b, { id: c.id })
@@ -1508,7 +1462,10 @@ export class Sim implements Scene {
       this.say(c.name + ' got ' + t.name + ' back up', 'good')
       return this.event('up', t.body, { id: t.id })
     }
-    if (what === 'door') return this.unlock(+arg)
+    if (what === 'door') {
+      if (!this.level.ground.open[+arg]) c.feats.doors++
+      return this.unlock(+arg)
+    }
     if (what === 'search') return this.search(c, +arg)
     if (what === 'mine') {
       const n = this.level.nodes[+arg]
@@ -1595,7 +1552,7 @@ export class Sim implements Scene {
       return
     }
     if (what === 'sell') return this.sell(c)
-    if (['map', 'bench', 'comms', 'yard', 'store'].includes(what)) this.open(c.id, what)
+    if (['map', 'bench', 'comms', 'yard', 'store', 'tele'].includes(what)) this.open(c.id, what)
   }
   private search(c: Mate, n: number) {
     const q = this.level.caches[n]
@@ -1647,6 +1604,83 @@ export class Sim implements Scene {
     this.nav.door(n)
     this.event('door', { x: d.x, y: d.y + 1, z: d.z })
     this.noise(d, 12)
+  }
+  // Shut an open door in front of whatever is coming.
+  private seal(n: number) {
+    const g = this.level.ground,
+      d = this.level.doors[n]
+    if (!d || !g.open[n]) return
+    const near = (q: V) => Math.hypot(q.x - d.x, q.z - d.z) < 1.9
+    if (this.crew.some((c) => near(c.body)) || this.mobs.some(near))
+      return this.say('Something blocks that door')
+    g.open[n] = false
+    this.nav.door(n)
+    this.event('door', { x: d.x, y: d.y + 1, z: d.z })
+    this.noise(d, 12)
+  }
+  // ---- Teleporter ----
+  private outside() {
+    const free = this.crew.filter((c) => !inShip(c.body) && c.held >= 0),
+      up = free.filter((c) => c.body.lock !== Lock.dead),
+      people = up.filter((c) => !c.bot)
+    if (people.length) return people
+    return up.length ? up : free.filter((c) => c.recovery === 'field')
+  }
+  teleport(c: Mate, mode: string) {
+    if (this.phase !== 'ground' || (mode !== 'back' && mode !== 'in')) return
+    const remote = mode === 'back' && c.body.hero === 'tech'
+    if (c.body.lock !== Lock.free || (!remote && !this.near(c, 'tele'))) return
+    if (this.tele.mode) return
+    if (this.tele.wait > 0) return this.say('Teleporter recharging · ' + Math.ceil(this.tele.wait) + ' s')
+    if (mode === 'back' && !this.outside().length) return this.say('Nobody is outside the ship')
+    if (mode === 'in' && !this.level.rooms.length) return this.say('There is no facility here')
+    this.tele = { mode, by: c.id, t: rules.charge, wait: 0 }
+    this.event('telecharge', { x: pad.x, y: pad.y, z: pad.z }, { id: c.id, a: mode === 'in' ? 1 : 0 })
+    if (mode === 'in') this.say(c.name + ' is going inside. Stand on the plate')
+  }
+  private warp(c: Mate, to: V) {
+    const from = { x: c.body.x, y: c.body.y, z: c.body.z }
+    const grabbed = this.mobs.find((m) => m.id === c.held)
+    if (grabbed) this.release(grabbed)
+    for (const q of this.crew) if (q.dragging === c.id) this.releaseBody(q)
+    this.releaseBody(c)
+    // Large cargo does not fit through the beam.
+    for (const q of c.bag.filter((q) => items[q.kind].big)) this.place(q, from)
+    c.bag = c.bag.filter((q) => !items[q.kind].big)
+    this.weigh(c)
+    Object.assign(c.body, { ...to, vx: 0, vy: 0, vz: 0, ground: true })
+    c.hold = ''
+    c.held_t = 0
+    this.event('warp', from, { id: c.id, a: 0 })
+    this.event('warp', to, { id: c.id, a: 1 })
+  }
+  private beam(dt: number) {
+    const q = this.tele
+    q.wait = Math.max(0, q.wait - dt)
+    if (!q.mode || (q.t -= dt) > 0) return
+    const mode = q.mode,
+      c = this.mate(q.by)
+    q.mode = ''
+    if (mode === 'in') {
+      if (!c || c.body.lock !== Lock.free || Math.hypot(c.body.x - pad.x, c.body.z - pad.z) > 1.5)
+        return this.say('Teleporter cancelled. Stay on the plate')
+      const rooms = this.level.rooms.flatMap((a, n) =>
+          a.type === 'vault' || a.type === 'stairs' ? [] : [n],
+        ),
+        n = rooms[Math.floor(this.random() * rooms.length)]
+      this.warp(c, roomPoint(this.level, n, this.random))
+      c.feats.warps++
+      this.say(c.name + ' landed on level ' + this.level.rooms[n].level)
+    } else {
+      const list = this.outside(),
+        t = list[Math.floor(this.random() * list.length)]
+      if (!t) return this.say('Nobody is outside the ship')
+      this.warp(t, { x: pad.x + 0.5, y: pad.y, z: pad.z })
+      if (t.body.lock === Lock.dead && t.recovery === 'field') t.recovery = 'aboard'
+      if (c && c !== t) c.feats.saves++
+      this.say(t.name + ' is back on the ship', 'good')
+    }
+    q.wait = rules.teleport
   }
   private pay(cost: { alloy: number; crystal: number }) {
     if (this.alloy < cost.alloy || this.crystal < cost.crystal) return false
@@ -1734,7 +1768,7 @@ export class Sim implements Scene {
         return this.event('drop', b, { id })
       }
       case 'light':
-        if (c.body.lock !== Lock.free || c.battery <= 0) return
+        if (c.body.lock !== Lock.free || (c.battery <= 0 && !mounted(c.body))) return
         c.light = !c.light
         if (c.light) c.flashedAt = this.time
         return
@@ -1803,6 +1837,8 @@ export class Sim implements Scene {
         const p = nearPlace(this.ship)
         return p ? this.land(p.id) : this.say('Fly closer to a world')
       }
+      case 'teleport':
+        return this.teleport(c, a.key)
       case 'tow':
         return this.mayFly(id) ? this.tow() : undefined
       case 'arm': {
@@ -1893,9 +1929,9 @@ export class Sim implements Scene {
         return this.event('buy', c.body, { id })
       }
       case 'remote': {
-        // Comms work: Rocky anywhere, everybody else at the ship's console.
+        // Comms work: Rocky and Tech anywhere, everybody else at the ship's console.
         if (this.phase !== 'ground' || c.body.lock > Lock.seat) return
-        if (c.body.hero !== 'rocky' && !this.near(c, 'comms')) return
+        if (c.body.hero !== 'rocky' && c.body.hero !== 'tech' && !this.near(c, 'comms')) return
         if (a.id === 'door' && Number.isInteger(a.n)) return this.unlock(a.n)
         if (a.id === 'lights' && !this.power)
           return this.say('No power. Somebody has to reset the breaker', 'bad')
@@ -1904,6 +1940,22 @@ export class Sim implements Scene {
           this.lightWait = 60
           this.event('power', { x: inside, y: 2, z: 0 })
           return this.say('Facility lights are on for 22 seconds', 'good')
+        }
+        if (c.body.hero === 'tech') {
+          if (a.id === 'seal' && Number.isInteger(a.n)) return this.seal(a.n)
+          if (a.id === 'scan' && !this.scanWait && this.level.rooms.length) {
+            this.reveal = 9
+            this.scanWait = 50
+            this.event('sense', c.body, { id: c.id })
+            return this.say('Motion scan · Creatures visible for 9 seconds', 'good')
+          }
+          if (a.id === 'patch' && !this.patchWait && this.outage) {
+            this.patchWait = 120
+            this.power = true
+            this.broken.clear()
+            this.event('power', this.level.breaker ?? c.body)
+            return this.say(c.name + ' rerouted the power', 'good')
+          }
         }
         const room = this.level.rooms[a.n]
         if (a.id === 'decoy' && room && !this.decoyWait) {
@@ -1920,30 +1972,17 @@ export class Sim implements Scene {
   private runMate(c: Mate, i: Input, dt: number) {
     const b = c.body,
       shots = b.shots,
-      casts = b.casts,
       air = !b.ground,
       fall = b.vy
     const g = this.level.ground
     c.last = i
     if (c.emote && (c.emote.end <= this.time || b.lock !== Lock.free || i.mx || i.mz || i.bits))
       c.emote = undefined
-    if (this.phase !== 'ground') i = { ...i, bits: i.bits & ~(bit.fire | bit.skill) }
+    if (this.phase !== 'ground') i = { ...i, bits: i.bits & ~(bit.fire | bit.aim) }
     step(b, i, dt, g)
     if (!b.ground && g.missedLanding(b)) return this.fallIntoChasm(c)
     if (b.y < -20) Object.assign(b, { x: 0, y: deck, z: 3, vy: 0 })
     if (b.shots !== shots) this.attack(c)
-    if (b.casts !== casts) this.skill(c)
-    if (b.hero === 'gamory' && b.dash > 0)
-      for (const m of this.mobs)
-        if (
-          Math.hypot(m.x - b.x, m.z - b.z) < 1.9 + mobs[m.kind].radius &&
-          Math.abs(m.y - b.y) < 2.4 &&
-          this.time - (m.cutAt ?? -9) > 0.4
-        ) {
-          if (this.resisted(c, m)) continue
-          m.cutAt = this.time
-          this.damage(m, 40 * power(c.levels[b.weapon] ?? 1) * (c.bot ? 0.6 : 1), c)
-        }
     if (air && b.ground && fall < -6) {
       this.noise(b, 10)
       this.event('thump', b, { id: c.id })
@@ -1992,7 +2031,7 @@ export class Sim implements Scene {
         c,
         {
           ...still,
-          bits: (c.spent ? bit.use : 0) | (c.body.skillDown ? bit.skill : 0),
+          bits: c.spent ? bit.use : 0,
           yaw: c.body.yaw,
           pitch: c.body.pitch,
         },
@@ -2055,11 +2094,15 @@ export class Sim implements Scene {
     const b = c.body,
       max = maxHp(b.hero, this.up)
     if (inShip(b)) c.battery = Math.min(rules.battery, c.battery + (dt * rules.battery) / rules.chargeTime)
-    else if (c.light) {
+    else if (c.light && !mounted(b)) {
       c.battery = Math.max(0, c.battery - dt)
       if (!c.battery) c.light = false
     }
-    c.taunt = Math.max(0, c.taunt - dt)
+    if (inShip(b) && b.lock < Lock.down) c.torn = Math.max(0, c.torn - dt * 0.2)
+    if (isInside(b.x)) {
+      const floor = 1 + Math.round(Math.max(0, -b.y) / 4)
+      if (floor > c.feats.deepest) c.feats.deepest = floor
+    }
     c.calm += dt
     dread(this, c, dt)
     if (b.lock >= Lock.down) return
@@ -2069,7 +2112,10 @@ export class Sim implements Scene {
     if (this.phase === 'ground' && b.ground && this.level.ground.pool(b.x, b.z)) {
       b.slow = Math.max(b.slow, 0.2)
       const biome = this.level.biome,
-        burn = biome === 'cinder' ? 26 : biome === 'violet' ? 13 : biome === 'frost' ? 7 : 0
+        burn =
+          ({ cinder: 26, violet: 13, frost: 7, storm: 7, flesh: 16, void: 10 } as Record<string, number>)[
+            biome
+          ] ?? 0
       if (burn && Math.floor(this.time * 2) !== Math.floor((this.time - dt) * 2))
         this.hurt(c, burn / 2, { ...b, y: b.y - 1 }, 'pool')
     }
@@ -2129,9 +2175,16 @@ export class Sim implements Scene {
       const p = place(s.dest)
       if (p && gapTo(s, p) < reach(p) - 6) {
         s.auto = false
-        this.land(p.id)
+        return this.land(p.id)
       }
     }
+    // Gravity takes over close to a world: the ship goes in instead of scraping along it.
+    const close = places.find((p) => gapTo(s, p) < entry(p))
+    if (!close) return
+    const no = this.canLand(close.id)
+    if (!no) return this.land(close.id)
+    if (this.time - this.bounced > 6) this.say(no, 'bad')
+    this.bounced = this.time
   }
   // The hull gave in. A tug saves the crew for a fee.
   wreckShip(text = '') {
@@ -2159,6 +2212,9 @@ export class Sim implements Scene {
     this.lights = Math.max(0, this.lights - dt)
     this.lightWait = Math.max(0, this.lightWait - dt)
     this.decoyWait = Math.max(0, this.decoyWait - dt)
+    this.scanWait = Math.max(0, this.scanWait - dt)
+    this.patchWait = Math.max(0, this.patchWait - dt)
+    this.beam(dt)
     for (const m of [...this.mobs]) if (m.hp > 0) stepMob(this, m, dt)
     this.mobs = this.mobs.filter((m) => m.hp > 0)
     this.projectiles(dt)
@@ -2221,7 +2277,8 @@ export class Sim implements Scene {
         this.spawnOutside(
           p.tier > 1 && this.random() < 0.4 && !this.mobs.some((m) => m.kind === 'maw') ? 'maw' : 'hart',
         )
-      if (this.mobs.filter((m) => isInside(m.x)).length < 3 + p.tier) this.spawnInside()
+      if (this.mobs.filter((m) => isInside(m.x)).length < 2 + p.tier + this.level.ground.descents.length)
+        this.spawnInside()
     }
     // Landing turret.
     const t = upgradeLevel(this.up, 'turret')
@@ -2348,6 +2405,9 @@ export class Sim implements Scene {
       lights: r(this.lights, 10),
       lightWait: Math.ceil(this.lightWait),
       decoyWait: Math.ceil(this.decoyWait),
+      scanWait: Math.ceil(this.scanWait),
+      patchWait: Math.ceil(this.patchWait),
+      tele: { mode: this.tele.mode, by: this.tele.by, t: r(this.tele.t), wait: Math.ceil(this.tele.wait) },
       music: this.music,
       crew: this.crew.map((c) => {
         const b = c.body
@@ -2386,11 +2446,10 @@ export class Sim implements Scene {
           battery: Math.ceil((100 * c.battery) / rules.battery),
           recovery: c.recovery,
           dragging: c.dragging,
-          taunt: r(c.taunt, 10),
+          torn: r(c.torn),
+          aim: b.aim,
           shots: b.shots,
-          casts: b.casts,
           boost: r(b.boost),
-          dash: r(b.dash),
           ...(c.hold.startsWith('search') ? { digs: 1 } : {}),
           ...(c.hold.startsWith('revive') ? { helps: c.hold.slice(7) } : {}),
         }
@@ -2405,6 +2464,11 @@ export class Sim implements Scene {
         gripper: me.held < 0 ? -me.held : undefined,
         spent: me.spent,
         levels: me.levels,
+        feats: me.feats,
+        kills: me.kills,
+        revives: me.revives,
+        found: me.found,
+        hauled: me.hauled,
         dread: r(me.dread),
         resisted: (me.resistedUntil ?? 0) > this.time,
         scanAge: r(Math.min(6, this.time - (me.scanAt ?? -10))),

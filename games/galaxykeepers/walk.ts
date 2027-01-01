@@ -1,8 +1,8 @@
 // One movement step for a crew member. The server and the predicting client run the same code.
-import { heroes, needsWeapon, weapons, type HeroId, type WeaponId } from './data'
+import { heroes, weapons, type HeroId, type WeaponId } from './data'
 import { isInside, type Ground, type V } from './ground'
 
-export const bit = { jump: 1, run: 2, crouch: 4, fire: 8, skill: 16, use: 32 }
+export const bit = { jump: 1, run: 2, crouch: 4, fire: 8, aim: 16, use: 32 }
 export type Input = { mx: number; mz: number; yaw: number; pitch: number; bits: number }
 export const enum Lock {
   free,
@@ -21,7 +21,7 @@ export type Body = V & {
   hero: HeroId
   weapon: WeaponId
   holstered: boolean
-  skillDown: boolean
+  aim: boolean // looking down the sights
   lock: number
   ground: boolean
   crouch: boolean
@@ -29,13 +29,10 @@ export type Body = V & {
   boost: number // Quiller: boot charge 0..1
   stamina: number // 0..1
   tired: boolean
-  dash: number
   cd: number // delay between attacks
   cells: number // remaining ranged shots
   recharge: number // seconds until the pack is full
-  cool: number // skill
   shots: number
-  casts: number
   slow: number // seconds of slowness
   load: number // 0..1 carried weight
   busy: boolean // a big item keeps both hands full
@@ -54,7 +51,7 @@ export const body = (hero: HeroId): Body => ({
   hero,
   weapon: 'none',
   holstered: false,
-  skillDown: false,
+  aim: false,
   lock: 0,
   ground: true,
   crouch: false,
@@ -62,13 +59,10 @@ export const body = (hero: HeroId): Body => ({
   boost: 1,
   stamina: 1,
   tired: false,
-  dash: 0,
   cd: 0,
   cells: 0,
   recharge: 0,
-  cool: 0,
   shots: 0,
-  casts: 0,
   slow: 0,
   load: 0,
   busy: false,
@@ -127,18 +121,14 @@ export function slide(b: V, dx: number, dz: number, r: number, h: number, g: Gro
   }
   return blocked
 }
-// Overcharge shares no trigger with aiming or other mouse gestures.
-export const skillKey = (b: Body, key: string, locked: boolean) =>
-  b.hero === 'quill'
-    ? locked && key === 'KeyQ' && b.weapon !== 'none'
-    : key === 'KeyQ' || (locked && key === 'Mouse2')
+// A drawn gun carries its own flashlight, which never runs out.
+export const mounted = (b: { holstered: boolean; busy?: boolean; weapon: WeaponId }) =>
+  !b.holstered && !b.busy && !!weapons[b.weapon].light
+export const canAim = (b: Body) => !b.holstered && !b.busy && !b.lock && !!weapons[b.weapon].zoom
 
 export function step(b: Body, i: Input, dt: number, g: Ground) {
   const hero = heroes[b.hero],
     pressed = !!(i.bits & bit.jump) && !b.jump
-  // A held trigger is one use, even when the cooldown ends or the player draws again.
-  const cast = !!(i.bits & bit.skill) && !b.skillDown
-  b.skillDown = !!(i.bits & bit.skill)
   b.jump = !!(i.bits & bit.jump)
   b.yaw = i.yaw
   b.pitch = i.pitch
@@ -149,8 +139,8 @@ export function step(b: Body, i: Input, dt: number, g: Ground) {
     if (!b.recharge) b.cells = pack.cells
   }
   b.cd = Math.max(0, b.cd - dt)
-  b.cool = Math.max(0, b.cool - dt)
   b.slow = Math.max(0, b.slow - dt)
+  b.aim = !!(i.bits & bit.aim) && canAim(b)
   if (b.lock === Lock.seat || b.lock === Lock.held || b.lock === Lock.dead) {
     b.vx = b.vy = b.vz = 0
     b.run = false
@@ -184,32 +174,14 @@ export function step(b: Body, i: Input, dt: number, g: Ground) {
   const moving = l > 0.1
   if (b.stamina <= 0) b.tired = true
   if (b.stamina > 0.3) b.tired = false
-  b.run = !down && !b.crouch && !b.tired && moving && mz > -0.3 && !!(i.bits & bit.run)
+  b.run = !down && !b.crouch && !b.tired && !b.aim && moving && mz > -0.3 && !!(i.bits & bit.run)
   b.stamina = Math.max(0, Math.min(1, b.stamina + (b.run ? -dt / hero.stamina : dt / (moving ? 7 : 4))))
   let speed = down ? 0.9 : b.crouch ? hero.walk * 0.55 : b.run ? hero.run : hero.walk
-  if (!down) speed *= (1 - b.load * 0.42) * (b.slow > 0 ? 0.55 : 1)
+  if (!down) speed *= (1 - b.load * 0.42) * (b.slow > 0 ? 0.55 : 1) * (b.aim ? 0.6 : 1)
   const s = Math.sin(b.yaw),
     c = Math.cos(b.yaw)
-  let tx = (c * mx - s * mz) * speed,
+  const tx = (c * mx - s * mz) * speed,
     tz = (-s * mx - c * mz) * speed
-  // Skill use that moves the body belongs to the shared step. The server adds the damage.
-  if (cast && (!needsWeapon(b.hero) || b.weapon !== 'none') && !b.holstered && !b.cool && !down && !b.busy) {
-    b.cool = hero.cool
-    b.casts++
-    if (b.hero === 'scout') {
-      b.stamina = 1
-      b.tired = false
-    }
-    if (b.hero === 'gamory') b.dash = 0.26
-  }
-  if (b.dash > 0) {
-    b.dash = Math.max(0, b.dash - dt)
-    tx = -s * 25
-    tz = -c * 25
-    b.vx = tx
-    b.vz = tz
-    b.vy = Math.max(b.vy, 0)
-  }
   const grip = b.ground ? 62 : 20
   b.vx = approach(b.vx, tx, grip * dt * (0.35 + Math.abs(b.vx - tx) * 0.16))
   b.vz = approach(b.vz, tz, grip * dt * (0.35 + Math.abs(b.vz - tz) * 0.16))
@@ -229,7 +201,7 @@ export function step(b: Body, i: Input, dt: number, g: Ground) {
   }
   // Direction follows the same camera-relative input as walking. Releasing
   // jump cuts thrust, leaving air friction and gravity to slow the pilot.
-  if (b.hero === 'quill' && b.jump && !down && moving && !b.ground && b.boost > 0 && !b.dash) {
+  if (b.hero === 'quill' && b.jump && !down && moving && !b.ground && b.boost > 0) {
     const thrust = Math.min(1, dt * 13)
     const gain = 2.75 / Math.min(1, l)
     b.vx += (tx * gain - b.vx) * thrust

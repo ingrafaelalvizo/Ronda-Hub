@@ -78,6 +78,8 @@ export const pods: V[] = (() => {
   })
 })()
 export const reach = (p: Place) => p.size + (p.kind === 'fuel' ? 70 : 105)
+// Inside this distance the world pulls the ship in and the landing starts on its own.
+export const entry = (p: Place) => (p.kind === 'fuel' ? 0 : p.size + 46)
 export const gapTo = (s: V, p: Place) => Math.hypot(p.at[0] - s.x, p.at[1] - s.y, p.at[2] - s.z)
 export const nearPlace = (s: V) => places.find((p) => gapTo(s, p) < reach(p))
 export type Stick = { x: number; y: number; throttle: number; boost: boolean }

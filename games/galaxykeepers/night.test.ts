@@ -3,7 +3,7 @@ import { caches, items, rules } from './data'
 import { isInside } from './ground'
 import { beast } from './mobs'
 import { Sim, type Mate } from './sim'
-import { bit, Lock, pack, step, eyeOf, skillKey } from './walk'
+import { bit, Lock, pack, step, eyeOf } from './walk'
 import { newGiant, stepGiant } from './haunt'
 
 const dt = 1 / 60
@@ -320,10 +320,9 @@ describe('the dark', () => {
     heard.clear()
     return { s, me, m, b, gaze, flash }
   }
-  it('watches silently, ignores a steady light, damage and taunts, then vanishes', () => {
+  it('watches silently, ignores a steady light, and damage, then vanishes', () => {
     const { s, me, m, b } = encounter()
     me.light = true
-    me.taunt = 4
     s.damage(m, 99999, me)
     expect(m.hp).toBe(m.max)
     run(s, 3)
@@ -406,37 +405,7 @@ describe('the dark', () => {
 })
 
 describe('weapon handling', () => {
-  it('requires a deliberate Q press for Quiller and never re-arms on a packet gap', () => {
-    const s = start('normal')
-    land(s)
-    const b = s.mate('p0')!.body
-    expect(skillKey(b, 'KeyQ', true)).toBe(false)
-    b.weapon = 'blasters'
-    expect(skillKey(b, 'Mouse2', true)).toBe(false)
-    expect(skillKey(b, 'KeyQ', false)).toBe(false)
-    expect(skillKey(b, 'KeyQ', true)).toBe(true)
-    let seq = 0
-    const send = (bits: number) => {
-      s.action('p0', {
-        type: 'move',
-        id: '',
-        key: pack(++seq, { bits, mx: 0, mz: 0, yaw: 0, pitch: 0 }),
-        n: 0,
-      })
-      s.tick(dt)
-    }
-    for (const bits of [bit.jump, bit.run, bit.fire, bit.use, bit.crouch, bit.fire | bit.run, -1]) send(bits)
-    expect(b.casts).toBe(0)
-    send(bit.skill)
-    expect(heard.has('beam')).toBe(true)
-    run(s, 8)
-    send(bit.skill)
-    expect(b.casts).toBe(1)
-    send(0)
-    send(bit.skill)
-    expect(b.casts).toBe(2)
-  })
-  it('holsters without losing gear or blocking movement and requires a fresh Overcharge press', () => {
+  it('holsters without losing gear or blocking movement', () => {
     const s = start('normal')
     s.credits = 128
     s.action('p0', { type: 'arm', id: 'blasters', key: 'p0', n: 0 })
@@ -447,21 +416,43 @@ describe('weapon handling', () => {
     const move = (bits: number) => step(b, { mx: 0, mz: 1, yaw: 0, pitch: 0, bits }, dt, s.level.ground)
     toggle()
     const before = b.z
-    move(bit.skill | bit.fire)
+    move(bit.fire)
     expect(b.z).toBeLessThan(before)
-    expect(b).toMatchObject({ weapon: 'blasters', holstered: true, shots: 0, casts: 0 })
+    expect(b).toMatchObject({ weapon: 'blasters', holstered: true, shots: 0 })
     expect(s.view(me.id).crew.find((q) => q.id === me.id)?.holstered).toBe(true)
     toggle()
-    move(bit.skill)
-    expect(b.casts).toBe(0)
-    move(0)
-    move(bit.skill | bit.fire)
+    move(bit.fire)
     expect(b.shots).toBe(1)
-    for (let i = 0; i < 1200; i++) move(bit.skill)
-    expect(b.casts).toBe(1)
-    move(0)
-    move(bit.skill)
-    expect(b.casts).toBe(2)
+  })
+  it('aims only weapons with a scope, and never with a holstered weapon', () => {
+    const s = start('normal')
+    land(s)
+    const b = s.mate('p0')!.body
+    const aim = () => step(b, { mx: 0, mz: 1, yaw: 0, pitch: 0, bits: bit.aim }, dt, s.level.ground)
+    b.weapon = 'knife'
+    aim()
+    expect(b.aim).toBe(false)
+    b.weapon = 'rifle'
+    aim()
+    expect(b.aim).toBe(true)
+    b.holstered = true
+    aim()
+    expect(b.aim).toBe(false)
+  })
+  it('never drains the battery for a weapon light', () => {
+    const s = start('normal')
+    land(s)
+    const me = s.mate('p0')!
+    put(me, 0, 0, 24)
+    me.body.weapon = 'rifle'
+    me.body.holstered = false
+    me.light = true
+    const full = me.battery
+    run(s, 4)
+    expect(me.battery).toBe(full)
+    me.body.holstered = true
+    run(s, 4)
+    expect(me.battery).toBeLessThan(full)
   })
 })
 describe('hostile guests', () => {

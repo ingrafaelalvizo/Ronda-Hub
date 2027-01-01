@@ -4,7 +4,7 @@ import { Sim } from './sim'
 import { inShip } from './ground'
 import { hero, outfitHero } from './heroes'
 import { actorDetail, dropModels } from './models'
-import { dyes, headgear } from './wardrobe'
+import { dyes, costumes, headgear } from './wardrobe'
 
 const tick = (s: Sim, seconds: number) => {
   for (let i = 0; i < seconds * 60; i++) s.tick(1 / 60)
@@ -56,7 +56,7 @@ describe('character appearance', () => {
     const s = start()
     s.join('p1', 'Friend')
     const wear = (n: number) => s.action('p0', { type: 'appearance', n, id: 'p1', key: '' })
-    const invalid = dyes.length * headgear.length
+    const invalid = dyes.length * headgear.length * costumes.length
     wear(invalid - 1)
     for (const n of [-1, 0.5, NaN, invalid]) wear(n)
     s.setHero(s.mate('p0')!, 'rocky')

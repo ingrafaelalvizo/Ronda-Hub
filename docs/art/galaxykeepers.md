@@ -2,19 +2,19 @@
 
 ![The crew in the cabin](../../apps/web/public/galaxykeepers.jpg)
 
-A co-op salvage game for 1 to 8 players. Fly a rusty ship through an open star system, land on hostile worlds, bring loot back and pay the Guild before your cycles run out. AI crewmates can fill empty seats.
+A co-op salvage horror game for 1 to 8 players. Fly a rusty ship through an open star system, land on hostile worlds, bring loot back and pay the Guild before your cycles run out. AI crewmates can fill empty seats.
 
 ## How a run works
 
-1. Choose a lab specialty or switch to **Star crew · Free DLC** for the original five heroes. Select **Customize** to rotate the model, try on headgear and choose a suit color. Your preferences are saved on this device. Lab roles can repeat. Press **U** aboard the ship to change your look during a run. **J** opens the emote menu. Move to stop an emote.
+1. Choose a role: **Tech**, **Exploration** or **Soldier**. Everybody can pick the same one. **Star crew · Free DLC** holds the original five heroes. Select **Customize** to rotate the model and choose a suit, headgear and color. Lab roles can wear six suits: Standard, Soldier, Hazmat, Deep diver, Salvager and Warden. Your look is saved on this device. Press **U** aboard the ship to change it during a run. **J** opens the emote menu.
 2. The captain opens the star map with **M** or the table in the cabin, sets a course and takes the helm. The captain can also hand the helm to anyone.
-3. Land with **Space**. Use **E** at the ramp to open or close the ship door. Keep the doorway clear. Search the facility and put loot in the hold next to the ramp.
+3. Fly close to a world and the ship goes in by itself, or press **Space** to land earlier. Use **E** at the ramp to open or close the ship door. Search the facility and put loot in the hold next to the ramp.
 4. Walk up to the cockpit and press **E** to leave. Closing the door keeps the ship on the ground. Each danger world uses one of your three cycles.
 5. Sell at Halo Bazaar. Meet the quota to start the next contract with more pay and more danger. Miss it and the Guild takes the ship.
 
-Everyone starts unarmed. Face the weapon bench on the port side of the ship and press **E**. Spend crew credits on any of seven weapons for yourself or an AI crewmate. Each purchase stays with that crewmate through the expedition. Switching between owned weapons at the bench is free. Rocky can craft tools and upgrade weapons with alloy and crystal. When no human plays Rocky, anyone can do this.
+Everyone starts unarmed. Face the weapon bench on the port side of the ship and press **E**. Spend crew credits on twin knives, a service pistol, a sword, twin blasters, an SMG, a pump shotgun or a marksman rifle, for yourself or an AI crewmate. Purchases stay with that crewmate through the expedition. Rocky can craft tools and upgrade weapons with alloy and crystal. When no human plays Rocky, anyone can do this.
 
-Use **R** to holster or draw your weapon. Ranged weapons recharge automatically when empty. Holster to top up early. Drawing the weapon again keeps the recharge timer running. Press **Q** for your hero skill. Quiller's Overcharge requires a drawn weapon and a fresh **Q** press while looking around. Other heroes can also right-click. In space press **B** to take a turret. Between raids the captain can use this panel to choose paint and change individual gun mounts. To switch between Kestrel, Merlin, Atlas and the two free DLC hulls Nightjar and Leviathan, land at Halo Bazaar and use the shipyard to the left of the Appraiser. The crew keeps its paint, weapons and upgrades.
+Use **R** to holster or draw. Guns recharge when empty. Holster to top up early. Guns carry their own light, which never runs out. Hold the **right mouse button** to look through the rifle scope or steady the other guns. Nobody has a special power. In space press **B** to take a turret, choose paint or change gun mounts. Change hulls at the Halo Bazaar shipyard.
 
 Night falls while you are on a danger world. Creatures get more active, the Maw starts digging under open ground, and the ship leaves on its own when time is up.
 
@@ -24,14 +24,14 @@ AI crewmates move between jobs, stretch and talk to each other during downtime. 
 
 | Hero | Good at | Watch out |
 | --- | --- | --- |
-| **Technician** | Refill weapon cells within 5 m, five bag slots | No damage skill |
-| **Medic** | Restore 24 health to yourself and nearby crew within 4 m | Long cooldown |
-| **Scout** | Restore sprint stamina, run faster | Lighter suit |
-| **CaptainQuiller** | Overcharge, hold **Space** and move for a directional boost, jump again for lift, sets the course | Unique role |
-| **Gamory** | Fastest runner, very high jump, lunge | Has to get close |
-| **Daxer** | Most health, taunt pulls every creature to him | Slowest |
+| **Tech** | Opens locked doors in 1.5 seconds instead of 6. Uses the ship computer from anywhere, with extra commands | Average health |
+| **Exploration** | Almost twice the stamina. Sees further in fog and darkness | Average health |
+| **Soldier** | Half again as much health, steadier aim, less knockback | Average stamina |
+| **CaptainQuiller** | Hold **Space** and move for a directional boost, jump again for lift, two blasters suit it | Light armor |
+| **Gamory** | Fastest runner, very high jump | Has to get close |
+| **Daxer** | Most health | Slowest |
 | **Rocky** | Builds tools and upgrades weapons, opens locks fast, fits in vents, runs comms from anywhere | Least health, three bag slots |
-| **Root** | Sees creatures through walls and can show them to the crew, six bag slots | Tall silhouette |
+| **Root** | Sees creatures through walls, six bag slots | Tall silhouette |
 
 ## Places
 
@@ -42,38 +42,54 @@ AI crewmates move between jobs, stretch and talk to each other during downtime. 
 | Pit Stop Kilo and Zulu | Fuel in open space |
 | Mossgrave | Jungle temple. The easiest danger world |
 | Hollow Frost, Cinder Nine | Ice lab and foundry. Harder |
-| Violet Deep, The Ossuary | Crystal caves and a dead titan. Hardest, best pay |
+| Ashwood | A grey forest in permanent fog. Tier 1 |
+| Rustfall, Black Tide | A scrapyard in a dust storm and a flooded pumping station in the rain. Tier 2 |
+| Violet Deep, The Ossuary, Red Vesper | Crystal caves, a dead titan and ground with a pulse. Tier 3 |
+| Eventide | Permanent eclipse, five levels, the worst creatures and the best pay. Tier 4 |
 
-Danger worlds generate a new facility on each landing. Follow hallways and stairs through two or three floors. Some doors open onto large chambers, others lead to dead ends. Search side rooms for supplies and check the deepest room for a bounty. Expect fewer small creatures between encounters.
+Each visit has its own weather: clear, dense fog or a storm with lightning. The landing report names it.
+
+Danger worlds generate a new facility on each landing, with 60 to 130 rooms on three to five levels. Every level down brings more and worse creatures, and better loot. Expect wards, specimen tanks and rooms full of hooks. Some doors open onto large chambers, others lead to dead ends. Check the deepest room for a bounty.
+
+## Teleporter and computer
+
+The teleporter stands at the front of the cabin. Somebody has to start it, it moves one person and then recharges for 60 seconds. **Recall** brings a random person from outside back to the ship. **Send me** drops you in a random room on any level: stay on the plate until it fires. Large items stay behind.
+
+The ship computer shows every level of the facility. Anyone can open doors, turn on the lights and play a decoy. Tech can also seal doors, scan for creatures, reroute the power and start the recall.
 
 ## Dark places
 
-Watch your battery in the dark. **F** toggles the flashlight. A full charge gives you 150 seconds of light away from the ship. Turn it off to save power. Recharge aboard the ship in 12 seconds, then press **F** to switch a depleted light back on. Creatures break lamps and a power failure can leave the crew searching for the breaker.
+Watch your battery in the dark. **F** toggles the flashlight. A full charge gives you 150 seconds of light away from the ship. Turn it off to save power. Recharge aboard the ship in 12 seconds, then press **F** to switch a depleted light back on. Weapon lights do not use the battery. Creatures break lamps and a power failure can leave the crew searching for the breaker.
 
 Press **Z** on the ground to scan a 20 m radius for four seconds. Look around for price tags on valuables or supply labels. The scanner is ready again after six seconds.
 
 The crew starts with 60 credits. Twin knives cost 54 and the other weapons cost 76–240. You can press **E** to equip a timber stick or bat inside a facility without spending credits. If the red warning appears, the target can withstand a club. Back away or switch to a purchased weapon at the bench.
 
-Loot is scarce. Hold **E** to search lockers, drawers and crates. Many are empty, the noise carries, and the best finds are deep inside.
+Hold **E** to search lockers, drawers and crates. About one in seven hides something valuable, the noise carries, and the best finds are deep inside.
+
+## Sound
+
+Nothing plays inside a facility: no music, no hum. Footsteps, doors and shots echo instead, longer on deeper levels. Knocks, slams and running steps come from rooms where nobody is.
 
 ## Creatures
 
 Both bunker doors are about 90 to 120 metres from the ship. Follow the lamps through the fog. Most days the walk is quiet. There is a 4% chance of a Hushhart on the trail at landing. It gets busier outside after dark.
 
-Below ground, each descent adds 14% to creature damage and shortens the time before the next hunt. Travel light so you can sprint, break line of sight around corners, then sneak away. A creature may check the last place it saw you. The music stays quiet during these hunts.
+Below ground, each descent adds 14% to creature damage and shortens the time before the next hunt. Travel light so you can sprint, break line of sight around corners, then sneak away. A creature may check the last place it saw you. Some creatures only stand and watch from across the room. Then they leave, and may come back through another door.
 
 - **Hushhart** lives outdoors on all dangerous planets. Watch for antlers dipping. Crouch with your light off and leave it room.
-- **Glass Widow** lives below the first floor of Violet Deep. It hunts flashlight users. Switch off your light and step sideways when it draws its legs in.
 - **Pallbearer** lives deep in the Ossuary. It tracks motion. Stop moving while there is still space between you.
-- **Spitbloom** grows only in Mossgrave. Use cover to dodge its acid.
+- **Spitbloom** grows in Mossgrave. Use cover to dodge its acid.
 
 Skitters hunt in packs. Hornbacks charge, so step aside, and wounded ones rage. Blinkers freeze while someone looks at them. Mimics pose as loot. Snares hang from the ceiling. Hold attack to struggle free or shoot one off a friend. Listeners are blind, so crouch past them. The Maw digs under open ground at night.
 
 - **Gloam** stands perfectly still and vanishes after nine seconds. Avoid its eyes. Direct eye contact makes it reach for you and pull you to the lowest floor. Aim at its torso and tap **F** to flash your light on three times in quick succession. A teammate can help. A steady beam and weapons have no effect.
-- **Skinwalker** wears a crewmate's body. It copies the crewmate's name and outfit and can move alongside the crew. When found out it sheds the skin and crawls along walls and ceilings.
+- **Skinwalker** wears a crewmate's body. It copies the crewmate's name and outfit and can move alongside the crew. When found out it drops the disguise and crawls along walls and ceilings.
 - **Lampmoths** dive at flashlights.
 
 Jumpscares need a real creature next to you and leave a long pause in between. Heartbeat, breathing and whispers follow how scared your hero is. **Reduced motion** in Settings softens the scares.
+
+**Suits** tear as you take damage. The glass cracks and the chest lamp flickers. Bodies fall with the force of the blow.
 
 **Downed** crew have 30 seconds. Stand beside them and hold **E** to complete the rescue before time runs out. The clock keeps counting during the hold.
 
@@ -95,10 +111,14 @@ After dark, a giant may stand still, wander away or vanish and reappear nearby. 
 
 Pirate encounters are rare and occur during **Hardcore** flights. Each departure has a 6% chance of an ambush with an empty hold or 12% with valuable cargo. A raid can happen only once per flight. Raiders shoot while a looter clamps onto your hold and pulls cargo out. Use **B** to choose an available turret or press **E** beside it. Fire with the **left mouse** and press **E** to leave. The pilot has nose guns. Each gun mount cools independently. If it overheats, wait for the countdown to finish. Shoot the clamp, shake it off, or chase the thief to get the loot back. AI crewmates also man the turrets.
 
+## Achievements
+
+Press **L** to see the 22 achievements. Progress is kept in your browser.
+
 ## Look
 
-Worn retro sci-fi: cream and orange ship plates against teal and violet space. The three lab roles share a field suit. The five Star crew heroes are original characters. Everything is generated by code, with no downloaded models.
+Worn industrial sci-fi: stained concrete, hazard stripes and a helmet display in thin orange lines. Ship computers use green text. The three lab roles share a field suit. The five Star crew heroes are original characters. Everything is generated by code, with no downloaded models.
 
 ## Code
 
-[data.ts](../../games/galaxykeepers/data.ts) holds every number. [sim.ts](../../games/galaxykeepers/sim.ts) is the server simulation, [haunt.ts](../../games/galaxykeepers/haunt.ts) holds the horrors and giants and [raid.ts](../../games/galaxykeepers/raid.ts) the pirates, with [mobs.ts](../../games/galaxykeepers/mobs.ts), [crewbot.ts](../../games/galaxykeepers/crewbot.ts), [nav.ts](../../games/galaxykeepers/nav.ts) and [ground.ts](../../games/galaxykeepers/ground.ts), which generates levels from a seed. [scene.ts](../../games/galaxykeepers/scene.ts) draws the game, and the browser rebuilds the same level from the same seed.
+[data.ts](../../games/galaxykeepers/data.ts) holds every number. [sim.ts](../../games/galaxykeepers/sim.ts) is the server simulation, [haunt.ts](../../games/galaxykeepers/haunt.ts) holds the horrors and giants and [raid.ts](../../games/galaxykeepers/raid.ts) the pirates, with [mobs.ts](../../games/galaxykeepers/mobs.ts), [crewbot.ts](../../games/galaxykeepers/crewbot.ts), [nav.ts](../../games/galaxykeepers/nav.ts) and [ground.ts](../../games/galaxykeepers/ground.ts), which generates levels from a seed. [scene.ts](../../games/galaxykeepers/scene.ts) draws the game, [ragdoll.ts](../../games/galaxykeepers/ragdoll.ts) makes bodies fall, [hud.tsx](../../games/galaxykeepers/hud.tsx) draws the helmet display and [medals.ts](../../games/galaxykeepers/medals.ts) lists the achievements, and the browser rebuilds the same level from the same seed.

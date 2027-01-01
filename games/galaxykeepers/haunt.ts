@@ -121,7 +121,7 @@ export function shade(s: Sim, m: Beast, dt: number) {
   const to = deepestLanding(s, q)
   m.hp = 0
   if (!to) return
-  Object.assign(b, to, { vx: 0, vy: 0, vz: 0, ground: true, dash: 0 })
+  Object.assign(b, to, { vx: 0, vy: 0, vz: 0, ground: true })
   q.hold = ''
   q.held_t = 0
   q.spent = true
@@ -817,6 +817,25 @@ export function haunt(s: Sim, p: { tier: number }, dt: number) {
   if (inside.length) {
     const floor = Math.max(...inside.map((c) => s.level.rooms[s.roomOf(c.body)]?.level ?? 1))
     s.visitT += dt * (1 + (floor - 1) * 0.22)
+  }
+  // The building answers now and then. Nobody is there when you go and look.
+  if (inside.length && s.visitT > s.signAt) {
+    const c = inside[Math.floor(s.random() * inside.length)],
+      here = s.roomOf(c.body),
+      deep = (s.level.rooms[here]?.level ?? 1) - 1,
+      near = (s.level.links.get(here) ?? [])
+        .flatMap((n) => s.level.links.get(n) ?? [])
+        .filter((n) => n !== here && n > 0)
+    s.signAt = s.visitT + (26 + s.random() * 30) / (1 + deep * 0.3)
+    if (near.length) {
+      const n = near[Math.floor(s.random() * near.length)],
+        q = s.level.rooms[n],
+        roll = s.random()
+      if (roll < 0.16 + deep * 0.06 && s.power && !s.broken.has(n) && q.light !== 'off') {
+        s.broken.add(n)
+        s.event('lampout', { x: q.x, y: q.y + q.tall - 0.5, z: q.z })
+      } else s.event('sign', { x: q.x, y: q.y + 1.4, z: q.z }, { a: Math.floor(s.random() * 4) })
+    }
   }
   // The Gloam finds the crew after a while.
   if (s.visitT > s.gloamAt && inside.length && !count('shade')) {

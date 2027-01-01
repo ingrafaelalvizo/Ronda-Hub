@@ -3,11 +3,11 @@ import * as T from 'three'
 import type { World } from '../common/stage'
 import { Predictor, Timeline } from '../common/predict'
 import { gap } from '../common/net'
-import { moods } from './biomes'
+import { lightning, moods, weatherOf } from './biomes'
 import { Battle } from './battle'
 import { pose, roar } from './beasts'
 
-import { Clay, clayMaterial, free, gates, solid } from './clay'
+import { Clay, clayMaterial, free, gates, mist, solid } from './clay'
 import { cosmos, sunDir, sunWorld, type Cosmos } from './cosmos'
 import {
   batteries,
@@ -34,20 +34,33 @@ import { Exterior, gust } from './exterior'
 import { Giants, shaft } from './giants'
 import { cell, deck, generate, inShip, isInside, roomAt, space, type Level, type V } from './ground'
 import { closed, hull, lowered, type Hull } from './hull'
-import { animate, forearm, hero, outfitHero, uniformColour, type Rig } from './heroes'
-import { actorDetail, crawl, dropModels, item, monster, muzzle, weapon, type Monster } from './models'
+import { animate, damageSuit, forearm, hero, muzzleOf, outfitHero, uniformColour, type Rig } from './heroes'
+import { Ragdoll, type Terrain } from './ragdoll'
+import { costumeOf } from './wardrobe'
+import { actorDetail, crawl, dropModels, item, monster, muzzle, sight, weapon, type Monster } from './models'
 import { mounts, pitchOf } from './raid'
 import { indoor, type Indoor } from './rooms'
 import type { MateView, View } from './sim'
-import { expeditionMusic, huntCalls, weatherGain } from './sound'
-import { gapTo, reach, turnRate, type Ship } from './space'
+import { expeditionMusic, gaits, huntCalls, weatherGain } from './sound'
+import { entry, gapTo, reach, turnRate, type Ship } from './space'
 import { Stash } from './stash'
 import { outdoor, visibleScenery, type Glow, type Outdoor } from './surface'
 import { choose, type Option } from './use'
-import { bit, eyeOf, Lock, look, pack, skillKey, step, type Body, type Input } from './walk'
+import { bit, eyeOf, Lock, look as gaze, mounted, pack, step, type Body, type Input } from './walk'
 
 export type PanelName =
-  '' | 'map' | 'ship' | 'bench' | 'comms' | 'wardrobe' | 'emotes' | 'yard' | 'store' | 'settings'
+  | ''
+  | 'map'
+  | 'ship'
+  | 'bench'
+  | 'comms'
+  | 'wardrobe'
+  | 'emotes'
+  | 'yard'
+  | 'store'
+  | 'settings'
+  | 'tele'
+  | 'medals'
 export type Ui = {
   panel: PanelName
   third: boolean
@@ -57,8 +70,19 @@ export type Ui = {
   watch: string // spectated crew member
   pick: HeroId // highlighted in the hero screen
   zone: 'space' | 'ground' | 'inside'
+  scope: boolean // looking through the rifle scope
 }
-type Mate = { rig: Rig; line: Timeline<Record<string, unknown>>; last: MateView; hp: number; step: number }
+type Mate = {
+  rig: Rig
+  line: Timeline<Record<string, unknown>>
+  last: MateView
+  hp: number
+  step: number
+  doll?: Ragdoll
+  fell: number // seconds on the floor
+  crawls: boolean
+  push?: V
+}
 type Mob = {
   m: Monster
   line: Timeline<Record<string, unknown>>
@@ -67,6 +91,9 @@ type Mob = {
   clear: boolean
   mask?: Rig
   high: boolean
+  gone: number // metres walked since its last audible step
+  x?: number
+  z?: number
 }
 const ghostMat = () =>
   new T.MeshBasicMaterial({
@@ -84,9 +111,30 @@ const smooth = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t)
 }
 const tmp = new T.Vector3()
+const shotSound = (id: WeaponId): ['blast' | 'rifle' | 'laser', number, number] =>
+  id === 'scatter'
+    ? ['blast', 0.9, 1]
+    : id === 'rifle'
+      ? ['blast', 0.8, 1.45]
+      : id === 'smg'
+        ? ['rifle', 0.42, 1.35]
+        : id === 'pistol'
+          ? ['rifle', 0.5, 0.95]
+          : ['laser', 0.42, 1]
+const recoil = (id: WeaponId) =>
+  (({ rifle: 0.034, scatter: 0.042, pistol: 0.014, smg: 0.0065 }) as Record<string, number>)[id] ?? 0.004
 
 export class Game {
-  ui: Ui = { panel: '', third: false, locked: false, near: '', watch: '', pick: 'tech', zone: 'space' }
+  ui: Ui = {
+    panel: '',
+    third: false,
+    locked: false,
+    near: '',
+    watch: '',
+    pick: 'tech',
+    zone: 'space',
+    scope: false,
+  }
   onUi = () => {}
   marks?: HTMLElement // layer for name tags and direction markers
   veil?: HTMLElement
@@ -123,7 +171,6 @@ export class Game {
   private dread: Dread
   private bright = 1 // how lit the room around the camera is, eased like an eye adapting
   private trigger = 0
-  private skillPress = false
   private usePress = false
   previewAngle = 0
   fitting = false
@@ -132,7 +179,11 @@ export class Game {
   private actors = new T.Group()
   private lineup = new Map<HeroId, Rig>()
   private lamps: { light: T.PointLight; glow?: Glow; power: number }[] = []
-  private torch = new T.SpotLight(0xfff4dd, 0, 34, 0.43, 0.55, 1)
+  private torch = new T.SpotLight(0xfff1d6, 0, 34, 0.62, 1, 1)
+  // Light that bounces off whatever the flashlight hits.
+  private spill: Glow = { x: 0, y: 0, z: 0, color: 0xfff1dc, power: 3.6, range: 9 }
+  private bolt = 0
+  private pull = 0 // how hard the nearest world draws the ship in
   private beams: T.SpotLight[] = []
   private cones: ReturnType<typeof shaft>[] = [] // the visible part of a crewmate's flashlight
   private lootMat = clayMaterial({ rim: 0.21, detail: 0.7, wear: 0.58 })
@@ -225,17 +276,13 @@ export class Game {
     w.onWheel = (d) => this.scroll(d)
     // Panels keep their key presses to themselves, so close them before they see M.
     window.addEventListener('keydown', this.panelKey, true)
-    const clearSkill = () => {
-      this.skillPress = false
-    }
-    window.addEventListener('blur', clearSkill, { signal: w.controller.signal })
-    document.addEventListener('pointerlockchange', clearSkill, { signal: w.controller.signal })
     ;(window as unknown as { __gk?: Game }).__gk = this
   }
   private panelKey = (e: KeyboardEvent) => {
     if (
       (e.code !== 'KeyM' &&
         !(e.code === 'KeyJ' && this.ui.panel === 'emotes') &&
+        !(e.code === 'KeyL' && this.ui.panel === 'medals') &&
         !(e.code === 'KeyU' && this.ui.panel === 'wardrobe') &&
         !(e.code === 'KeyB' && this.ui.panel === 'ship')) ||
       e.repeat ||
@@ -271,11 +318,12 @@ export class Game {
     this.onUi()
   }
   open(panel: PanelName) {
-    if (this.me && this.me.lock >= Lock.down && panel && panel !== 'settings') return
-    if (this.v.over || this.v.phase === 'choose') panel = panel === 'settings' ? panel : ''
+    if (this.me && this.me.lock >= Lock.down && panel && panel !== 'settings' && panel !== 'medals') return
+    if (this.v.over || this.v.phase === 'choose')
+      panel = panel === 'settings' || panel === 'medals' ? panel : ''
     this.set({ panel })
     if (panel) {
-      this.skillPress = this.usePress = false
+      this.usePress = false
       if (document.pointerLockElement) document.exitPointerLock()
       this.w.sfx('tab')
     }
@@ -293,7 +341,7 @@ export class Game {
   private turn(dx: number, dy: number) {
     if (this.ui.panel || this.v.phase === 'choose') return
     if (!this.ui.locked && !this.lockFailed) return
-    const s = sens() * 0.0021
+    const s = (sens() * 0.0021) / (this.body?.aim ? (weapons[this.body.weapon].zoom ?? 1) * 0.85 : 1)
     this.yaw -= dx * s
     this.pitch = clampTo(this.pitch - dy * s, -1.45, 1.45)
     this.sway.x += dx * 0.0004
@@ -332,29 +380,23 @@ export class Game {
       if (k === 'KeyJ' && !b.busy) this.open('emotes')
       if (k === 'KeyU' && inShip(b)) this.open('wardrobe')
     }
+    if (k === 'KeyL') this.open('medals')
     if (k === 'KeyV') this.set({ third: !this.ui.third })
     if (k === 'KeyR' && b.lock === Lock.free && b.weapon !== 'none') send({ type: 'holster' })
     if (k === 'KeyB' && v.phase === 'space') this.open('ship')
-    // Pointerup can refer to the other button when mouse buttons overlap. Consume
-    // a physical press exactly once, never the possibly stale held state.
-    if (
-      skillKey(b, k, this.ui.locked) &&
-      v.phase === 'ground' &&
-      b.lock === Lock.free &&
-      !b.holstered &&
-      !b.busy &&
-      !b.cool
-    )
-      this.skillPress = true
     if (k === 'KeyM') {
       if (v.phase === 'space') this.open('map')
-      else if (v.phase === 'ground' && (b.hero === 'rocky' || inShip(b))) this.open('comms')
+      else if (v.phase === 'ground' && (b.hero === 'rocky' || b.hero === 'tech' || inShip(b)))
+        this.open('comms')
       else if (v.phase === 'ground')
-        this.w.props.notify('Rocky can open the map anywhere. Use the comms console in the ship')
+        this.w.props.notify(
+          'Only Tech can use the computer from here. Everyone else needs the console in the ship',
+        )
     }
     if (k === 'KeyT') send({ type: 'ping' })
     if (k === 'KeyF' && b.lock !== Lock.seat) {
-      if (!this.me?.battery) return this.w.props.notify('Battery empty · Recharge aboard the ship')
+      if (!this.me?.battery && !mounted(b))
+        return this.w.props.notify('Battery empty · Recharge aboard the ship')
       send({ type: 'light' })
       this.w.sfx('toggle')
     }
@@ -388,17 +430,25 @@ export class Game {
         this.out = outdoor(this.wall)
         this.out.root.visible = false
         this.w.scene.add(this.out.root)
-        if (this.wall.rooms.length) {
-          this.rooms = indoor(this.wall)
-          this.rooms.root.visible = false
-          this.w.scene.add(this.rooms.root)
-        }
-        if (this.wall.caches.length) {
-          this.stash = new Stash(this.wall)
-          this.w.scene.add(this.stash.root)
-        }
+        this.warm(this.out.root)
+        // One slow step per frame, hidden by the clouds.
+        const wall = this.wall,
+          step = (run: () => void) => () => this.wall === wall && run()
+        this.chores.unshift(
+          step(() => {
+            if (!wall.rooms.length) return
+            this.rooms = indoor(wall)
+            this.rooms.root.visible = false
+            this.w.scene.add(this.rooms.root)
+            this.warm(this.rooms.root)
+          }),
+          step(() => {
+            if (!wall.caches.length) return
+            this.stash = new Stash(wall)
+            this.w.scene.add(this.stash.root)
+          }),
+        )
         this.w.renderer.shadowMap.needsUpdate = true
-        this.warm(this.out.root, this.rooms?.root)
         // Sculpt this world's creatures one per frame, long before the first one shows up.
         if (this.wall.caches.length)
           for (const k of new Set<MobId>([
@@ -508,7 +558,7 @@ export class Game {
         m = undefined
       }
       if (!m) {
-        m = { rig: hero(c.hero), line: new Timeline(95), last: c, hp: c.hp, step: 0 }
+        m = { rig: hero(c.hero), line: new Timeline(95), last: c, hp: c.hp, step: 0, fell: 0, crawls: false }
         m.rig.root.rotation.order = 'YXZ'
         this.actors.add(m.rig.root)
         this.crew.set(c.id, m)
@@ -516,6 +566,7 @@ export class Game {
       if (Math.hypot(m.last.x - c.x, m.last.z - c.z) > 12) m.line = new Timeline(95)
       m.last = c
       outfitHero(m.rig, c.hero, c.outfit)
+      damageSuit(m.rig, c.torn)
       m.line.push({ x: c.x, y: c.y, z: c.z, yaw: c.yaw, pitch: c.pitch, vx: c.vx, vz: c.vz }, now)
     }
     for (const [id, m] of this.crew)
@@ -540,7 +591,7 @@ export class Game {
           o.add(g)
           return g
         })
-        q = { m, line: new Timeline(95), row, dead: 0, clear: false, high: false }
+        q = { m, line: new Timeline(95), row, dead: 0, clear: false, high: false, gone: 0 }
         this.actors.add(m.root)
         this.mobs.set(id, q)
       }
@@ -673,10 +724,10 @@ export class Game {
       if (w.key('ShiftLeft', 'ShiftRight')) bits |= bit.run
       if (w.key('KeyC', 'ControlLeft')) bits |= bit.crouch
       if (free && !v.me?.giantGrab && w.key('Mouse0')) bits |= bit.fire
-      if (this.skillPress) bits |= bit.skill
+      if (free && !v.me?.giantGrab && w.key('Mouse2')) bits |= bit.aim
       if (this.usePress || w.key('KeyE')) bits |= bit.use
     }
-    this.skillPress = this.usePress = false
+    this.usePress = false
     return { mx: still ? 0 : w.steer, mz: still ? 0 : w.throttle, yaw: this.yaw, pitch: this.pitch, bits }
   }
   facingChasm() {
@@ -698,7 +749,6 @@ export class Game {
       const i = this.input(v),
         shots = b.shots,
         charging = b.recharge > 0,
-        casts = b.casts,
         ground = b.ground,
         fall = b.vy
       // The ship turns under the pilot, so the view offset shrinks by the same amount.
@@ -706,7 +756,7 @@ export class Game {
         this.yaw -= turnRate(this.yaw) / 60
         this.pitch -= turnRate(this.pitch, 0.8) / 60
       }
-      if (v.phase !== 'ground') i.bits &= seat ? ~bit.skill : ~(bit.fire | bit.skill)
+      if (v.phase !== 'ground') i.bits &= seat ? ~bit.aim : ~(bit.fire | bit.aim)
       this.trigger = seat && i.bits & bit.fire ? 1 : 0
       const sent = this.pred.push(i)
       this.w.send({ type: 'move', key: pack(sent.seq, i) })
@@ -714,7 +764,6 @@ export class Game {
       if (a.shots !== shots) this.fire(a)
       if (charging && !a.recharge && !seat && !a.holstered)
         this.w.sfx('relay', undefined, { gain: 0.32, rate: 1.3 })
-      if (a.casts !== casts) this.w.sfx(a.hero === 'gamory' ? 'dash' : 'powerup', undefined, { gain: 0.6 })
       if (!ground && a.ground && fall < -5) {
         this.w.sfx('land', undefined, { gain: 0.6 })
         this.kick = Math.max(this.kick, 0.4)
@@ -749,11 +798,11 @@ export class Game {
   private fire(b: Body) {
     const w = weapons[b.weapon]
     this.kick = 1
-    if (w.melee) return this.w.sfx('swipe', undefined, { gain: 0.8, rate: b.weapon === 'axe' ? 0.7 : 1.1 })
-    this.w.sfx(b.weapon === 'scatter' ? 'blast' : b.weapon === 'arc' ? 'portal' : 'laser', undefined, {
-      gain: b.weapon === 'scatter' ? 0.9 : 0.42,
-      rate: b.weapon === 'zapper' ? 1.5 : b.weapon === 'arc' ? 1.8 : 0.9 + Math.random() * 0.15,
-    })
+    if (w.melee) return this.w.sfx('swipe', undefined, { gain: 0.8, rate: 1.1 })
+    const [name, gain, rate] = shotSound(b.weapon)
+    this.w.sfx(name, undefined, { gain, rate: rate * (0.96 + Math.random() * 0.08) })
+    this.pitch = clampTo(this.pitch + recoil(b.weapon) * (b.aim ? 0.6 : 1), -1.45, 1.45)
+    this.yaw += (Math.random() - 0.5) * recoil(b.weapon) * 0.6
   }
 
   // ---- Ship and world placement ----
@@ -802,6 +851,15 @@ export class Game {
     this.w.skybox.mesh.visible = !starry
     sunWorld.copy(sunDir).applyQuaternion(q)
     this.stars.update(dt, t, v.pods)
+    // Close to a world the hull starts to shudder, then the ship goes in by itself.
+    let pull = 0
+    if (v.phase === 'space')
+      for (const id of this.stars.worlds.keys()) {
+        const p = place(id)!
+        if (entry(p)) pull = Math.max(pull, 1 - smooth(entry(p), entry(p) + 110, gapTo(s, p)))
+      }
+    this.pull += (pull - this.pull) * Math.min(1, dt * 3)
+    if (this.pull > 0.05) this.w.shake(dt * this.pull * 1.5)
     // Streaks.
     const speed = show ? 0 : s.speed,
       P = this.streaks.geometry.getAttribute('position') as T.BufferAttribute
@@ -862,6 +920,8 @@ export class Game {
         })
     this.ship.star.scale.setScalar(0.62)
     this.ship.star.rotation.y = t * 0.5
+    const beam = v.tele
+    this.ship.setTele(beam.mode ? 1 - beam.t / rules.charge : 0, 1 - beam.wait / rules.teleport, t)
     this.ship.star.position.y = deck + 1.45 + Math.sin(t * 1.4) * 0.03
     for (const r of this.ship.reels) r.rotation.x += v.music ? dt * 5 : 0
     this.ship.turret.visible = upLevel(v.up, 'turret') > 0
@@ -874,6 +934,45 @@ export class Game {
   }
 
   // ---- Actors ----
+  private lift = 0
+  // What a falling body can land on and slide against.
+  private terrain: Terrain = {
+    floor: (x, y, z) => this.level.ground.floor(x, z, y - this.lift + 0.1, 0.04) + this.lift,
+    hit: (x, y, z, r) => !!this.level.ground.hit(x, y - this.lift - r * 0.6, z, r, r * 1.2),
+  }
+  // Somebody who goes down falls with the blow. They stay limp until they crawl or get revived.
+  private limp(m: Mate, limp: boolean, p: V & { yaw: number; vx: number; vz: number }, dt: number, v: View) {
+    if (!limp) {
+      m.doll?.stop()
+      m.doll = undefined
+      m.fell = 0
+      m.crawls = false
+      m.push = undefined
+      return false
+    }
+    m.fell += dt
+    const held = v.crew.some((q) => q.dragging === m.last.id),
+      y = this.feet(p)
+    if (!m.doll) {
+      if (m.crawls && !held && m.last.lock !== Lock.dead) return false
+      m.crawls = false
+      m.doll = new Ragdoll(m.rig, { x: p.x, y, z: p.z, yaw: p.yaw }, m.push ?? { x: p.vx, y: 0, z: p.vz })
+    } else if (m.push) m.doll.nudge(m.push.x, m.push.y, m.push.z)
+    m.push = undefined
+    const at = m.rig.root.position,
+      off = Math.hypot(at.x - p.x, at.z - p.z)
+    if (off > 4 || Math.abs(at.y - y) > 4) m.doll.shift(p.x - at.x, y - at.y, p.z - at.z)
+    if (held) m.doll.drag(p.x, y + 0.85, p.z)
+    this.lift = y - p.y
+    m.doll.update(dt, this.terrain)
+    if (!held && m.last.lock === Lock.down && m.fell > 1.1 && Math.hypot(p.vx, p.vz) > 0.25) {
+      m.doll.stop()
+      m.doll = undefined
+      m.crawls = true
+      return false
+    }
+    return true
+  }
   private draw(dt: number, t: number, v: View, b?: Body) {
     const choosing = v.phase === 'choose',
       tier = this.w.pipe.tier
@@ -949,7 +1048,8 @@ export class Game {
         this.ui.panel !== 'wardrobe' &&
         !this.ui.third &&
         c.lock !== Lock.dead &&
-        !(c.lock === Lock.seat)
+        c.lock !== Lock.down &&
+        c.lock !== Lock.seat
       const r = m.rig.root
       const corpse = c.lock === Lock.dead && (c.recovery === 'field' || c.recovery === 'aboard')
       r.visible = !choosing && (c.lock !== Lock.dead || corpse) && !first && isInside(p.x) === inHere
@@ -958,11 +1058,29 @@ export class Game {
         r.visible = false
       if (!r.visible) continue
       const seat = c.lock === Lock.seat
+      if (this.limp(m, corpse || c.lock === Lock.down, p, dt, v)) {
+        const far = r.position.distanceTo(this.w.camera.position)
+        actorDetail(r, far, detail)
+        m.rig.face.root.visible = far < detail * 1.65
+        m.hp = c.hp
+        m.rig.material.userData.flash.value = Math.max(0, m.rig.material.userData.flash.value - dt * 4)
+        continue
+      }
       r.position.set(p.x, this.feet(p) + (seat ? -0.02 : 0), seat && !c.post ? -6.72 : p.z)
       r.rotation.y = seat ? [0, Math.PI / 2, -Math.PI / 2][c.post] : p.yaw
       const far = r.position.distanceTo(this.w.camera.position)
       actorDetail(r, far, detail)
       m.rig.face.root.visible = far < detail * 1.65
+      if (!mine && c.ground && !c.lock && far < 30) {
+        m.step += Math.hypot(p.vx, p.vz) * dt * (c.crouch ? 0.6 : 1)
+        if (m.step > 2.1) {
+          m.step = 0
+          this.w.sfx(inShip(p) || isInside(p.x) || v.at === 'halo' ? 'stepMetal' : 'stepGrass', r.position, {
+            ...gaits.crew,
+            gain: c.crouch ? 0.15 : 0.5,
+          })
+        }
+      }
       const lock = corpse ? Lock.down : c.lock
       animate(
         m.rig,
@@ -986,6 +1104,7 @@ export class Game {
           hero: c.hero,
           fear: c.fear,
           hurt: c.hp < m.hp,
+          aim: mine && b ? b.aim : c.aim,
           gaze:
             c.gesture === 'talk' || c.gesture === 'listen'
               ? { yaw: 0, pitch: p.pitch * 0.5 }
@@ -1000,8 +1119,6 @@ export class Game {
       if (seat) m.rig.hips.position.y = m.rig.tall * 0.62 + 0.2
       m.rig.material.userData.flash.value = Math.max(0, m.rig.material.userData.flash.value - dt * 4)
       this.carry(m, c)
-      if (c.dash > 0 && Math.random() < 0.7)
-        this.w.fx.burst('magic', p.x, this.feet(p) + 1, p.z, { n: 2, color: 0x6dff9a })
     }
     // Creatures.
     const sensing = v.reveal > 0 || this.me?.hero === 'root'
@@ -1011,6 +1128,7 @@ export class Game {
       const r = q.m.root,
         d = b ? Math.hypot(p.x - b.x, p.z - b.z) : 99
       r.visible = isInside(p.x) === inHere && d < 90
+      if (r.visible) this.tread(q, p, d)
       const state = q.row[7] as number
       if (q.mask) {
         const k = q.mask,
@@ -1195,6 +1313,17 @@ export class Game {
       return false
     })
   }
+  // Something walks in there. You usually hear it before you see it.
+  private tread(q: Mob, p: V, d: number) {
+    const gone = Math.hypot(p.x - (q.x ?? p.x), p.z - (q.z ?? p.z)),
+      gait = q.mask ? gaits.crew : gaits[q.m.kind]
+    q.x = p.x
+    q.z = p.z
+    if (!gait || gone > 2 || d > gait.range) return
+    if ((q.gone += gone) < gait.stride) return
+    q.gone = 0
+    this.w.sfx(gait.sound, { x: p.x, y: p.y + this.worldY, z: p.z }, gait)
+  }
   // Eyes go to whatever is close: a creature first, then a crewmate.
   private gazeOf(id: string, p: V & { yaw: number }) {
     let best: V | undefined,
@@ -1337,11 +1466,14 @@ export class Game {
         }
         const down = b.lock === Lock.down
         this.crewOffset += ((down ? 1 : 0) - this.crewOffset) * Math.min(1, dt * 5)
+        const doll = this.crew.get(this.id)
+        if (doll?.doll) this.lying.lerp(doll.rig.root.position, 1 - Math.exp(-dt * 7))
+        else this.lying.set(b.x, this.eyeY, b.z)
         if (this.ui.third || down || this.me?.gesture || this.ui.panel === 'wardrobe')
           this.behind(
-            new T.Vector3(b.x, eye + 0.12, b.z),
+            new T.Vector3(this.lying.x, this.lying.y + eye - this.eyeY + 0.12, this.lying.z),
             this.yaw,
-            this.pitch,
+            down ? Math.min(this.pitch, 0.1) - 0.38 : this.pitch,
             down ? 2.4 : b.hero === 'rocky' ? 2.2 : 3.1,
             b.hero === 'rocky' ? 0.3 : 0.5,
             dt,
@@ -1354,13 +1486,16 @@ export class Game {
             clampTo((b.vx * Math.cos(b.yaw) - b.vz * Math.sin(b.yaw)) * -0.0022, -0.03, 0.03) * calm,
             'YXZ',
           )
-          if (!v.me?.giantGrab) this.weaponView(dt, t, v, b)
+          if (!v.me?.giantGrab && !this.ui.scope) this.weaponView(dt, t, v, b)
         }
-        fov += b.dash > 0 ? 16 : b.run ? 5 : 0
+        fov += b.run ? 5 : 0
+        if (b.aim)
+          fov = (Math.atan(Math.tan((fov * Math.PI) / 360) / weapons[b.weapon].zoom!) * 360) / Math.PI
         if (calm) fov -= this.dread.jolt ** 2 * 16
       }
     }
-    this.fov += (fov - this.fov) * Math.min(1, dt * 8)
+    this.set({ scope: !!b?.aim && b.weapon === 'rifle' && !this.ui.third && !b.lock })
+    this.fov += (fov - this.fov) * Math.min(1, dt * (b?.aim ? 16 : 10))
     if (Math.abs(camera.fov - this.fov) > 0.05) {
       camera.fov = this.fov
       camera.updateProjectionMatrix()
@@ -1378,7 +1513,7 @@ export class Game {
   }
   private behind(at: T.Vector3, yaw: number, pitch: number, far: number, side: number, dt: number) {
     const { camera } = this.w,
-      d = look(yaw, pitch),
+      d = gaze(yaw, pitch),
       g = this.level.ground,
       sx = Math.cos(yaw) * side,
       sz = -Math.sin(yaw) * side
@@ -1396,6 +1531,7 @@ export class Game {
     camera.rotation.set(pitch, yaw, 0, 'YXZ')
   }
   private zoom = 3
+  private lying = new T.Vector3()
   // First-person hands. Drawn small and near the lens so walls never cut them.
   private weaponView(dt: number, t: number, v: View, b: Body) {
     const c = this.me
@@ -1404,13 +1540,16 @@ export class Game {
       busy = v.me?.hold ? 'work' : ''
     if ((b.holstered || b.weapon === 'none') && !big && !busy && b.lock !== Lock.held) return
     uniformColour(this.handMat, c.hero, c.outfit)
-    const key = `${c.hero}/${b.holstered ? 'none' : b.weapon}/${c.level}/${big?.id ?? ''}`
+    this.handMat.userData.torn.value = c.torn
+    const costume = isLab(c.hero) ? costumeOf(c.outfit) : 0
+    const key = `${c.hero}${costume}/${b.holstered ? 'none' : b.weapon}/${c.level}/${big?.id ?? ''}`
     if (key !== this.handKey) {
       this.handKey = key
       for (const g of this.grips) free(g)
       this.grips = []
       for (const s of [-1, 1]) {
-        const g = forearm(c.hero, s, this.handMat)
+        const g = new T.Group()
+        g.add(forearm(c.hero, s, this.handMat, costume))
         const armed =
           !b.holstered &&
           b.weapon !== 'none' &&
@@ -1419,7 +1558,7 @@ export class Game {
         if (armed) {
           const o = weapon(b.weapon, c.level, this.handMat)
           o.receiveShadow = false
-          if (b.weapon === 'sword' || b.weapon === 'axe') o.rotation.set(0.85, 0.12, 0)
+          if (b.weapon === 'sword') o.rotation.set(0.85, 0.12, 0)
           if (b.weapon === 'knife') o.rotation.set(0.35, s * 0.15, 0)
           g.add(o)
         }
@@ -1489,10 +1628,23 @@ export class Game {
       pose(L, -1, -0.18, -0.26 + wobble, -0.62, 0.35, -0.3, 0.2)
       pose(R, 1, 0.18, -0.26 - wobble, -0.62, 0.35, 0.3, -0.2)
     } else if (ranged) {
-      pose(R, 1, 0.27, -0.25 - low, -0.56 + mine(1) * 0.12, mine(1) * 0.3 - low * 4, 0.04, 0)
-      if (twin) pose(L, -1, -0.27, -0.25 - low, -0.56 + mine(-1) * 0.12, mine(-1) * 0.3 - low * 4, -0.04, 0)
-      else pose(L, -1, 0.1, -0.33 - low, -0.86 + q * 0.1, 0.35, -0.65, 0.3)
-      if (b.weapon === 'zapper') L.position.y = -0.7
+      // Aiming brings the gun to the middle of the screen.
+      const e = b.aim ? 1 : 0,
+        x = twin ? 0.27 - e * 0.1 : 0.27 - e * 0.27,
+        y = (e ? (twin ? -0.22 : -(sight[b.weapon] ?? 0.165)) : -0.25) - low
+      pose(R, 1, x, y, -0.56 + mine(1) * 0.12, mine(1) * 0.3 - low * 4, 0.04 - e * 0.04, 0)
+      // Elbows out while aiming, so the sleeve stays clear of the sights.
+      const elbow = (g: T.Object3D, to: number) =>
+        (g.children[0].rotation.y += (to - g.children[0].rotation.y) * Math.min(1, dt * 14))
+      elbow(R, e * 0.55)
+      elbow(L, twin ? -e * 0.55 : 0)
+      if (twin) pose(L, -1, -x, y, -0.56 + mine(-1) * 0.12, mine(-1) * 0.3 - low * 4, -0.04, 0)
+      else if (b.weapon === 'pistol') pose(L, -1, x - 0.1, y - 0.07, -0.5, 0.35, -0.5, 0.3)
+      else {
+        // The free hand holds the fore-end.
+        const reach = b.weapon === 'scatter' ? 0.42 : b.weapon === 'rifle' ? 0.36 : 0.27
+        pose(L, -1, x - 0.02, y - 0.035, -0.56 - reach + q * 0.12, 0.35 + q * 0.2 - low * 4, -0.5, 0.3)
+      }
     } else {
       // Swing: the blade crosses the screen, alternating direction.
       const f = b.shots % 2 ? 1 : -1,
@@ -1535,7 +1687,9 @@ export class Game {
     this.ship.root.visible = zone !== 'inside'
     const planet = show && place(v.at)?.kind === 'danger'
     const night = planet ? smooth(rules.dusk - 30, rules.night, v.day) : 0
-    const wind = w.props.reducedMotion ? 0.35 : gust(v.t)
+    const weather = planet ? weatherOf(biome, v.seed) : 'clear',
+      rough = weather === 'storm' ? 1.6 : 1
+    const wind = w.props.reducedMotion ? 0.35 : gust(v.t) * rough
     const clouds = planet ? Math.min(1, m.clouds + 0.21) : m.clouds
     const key = show ? biome : 'space'
     if (key !== this.skyKey) {
@@ -1584,9 +1738,11 @@ export class Game {
       this.bright += (want - this.bright) * (1 - Math.exp(-dt * (want < this.bright ? 5 : 2)))
       const hall = this.wall?.rooms[here]?.type === 'hall'
       const c = new T.Color(m.dark)
-      fog.color.copy(c).multiplyScalar(0.009 + this.bright * 0.021)
+      const sharp = this.me ? heroes[this.me.hero].sight : 1
+      fog.color.copy(c).multiplyScalar((0.014 + this.bright * 0.026) * sharp)
       fog.near = 3
-      fog.far = 33 - 5 * ((this.wall?.rooms[here]?.level ?? 1) - 1)
+      fog.far = Math.max(20, 35 - 3.4 * ((this.wall?.rooms[here]?.level ?? 1) - 1)) * (1 + (sharp - 1) * 0.5)
+      mist.value.z = 0
       // Keep a full cell of margin for walls shared with the next room.
       const reach = (fog.far + cell) ** 2
       this.rooms?.clusters.forEach((cluster, i) => {
@@ -1598,7 +1754,7 @@ export class Game {
       w.light.intensity = 0
       w.hemi.color.copy(c)
       w.hemi.groundColor.copy(c).multiplyScalar(0.46)
-      w.hemi.intensity = 0.043 + fill * 0.22
+      w.hemi.intensity = 0.066 * sharp ** 1.6 + fill * 0.25
     } else if (show) {
       const f = w.skybox.uniforms.horizon.value as T.Color
       fog.color.copy(f)
@@ -1608,14 +1764,37 @@ export class Game {
         fog.near *= 0.7
         fog.far = Math.max(27, fog.far * (0.84 - 0.12 * wind))
         fog.color.multiplyScalar(0.8)
+        const sharp = this.me ? 1 + (heroes[this.me.hero].sight - 1) * 0.5 : 1
+        fog.far *= (weather === 'fog' ? 0.62 : weather === 'storm' ? 0.82 : 1) * sharp
+        // Fog pools in the hollows and breathes with the wind.
+        mist.value.set(
+          this.worldY - 0.6,
+          0.24,
+          (weather === 'fog' ? 0.95 : biome === 'pines' ? 0.9 : 0.72) * (0.86 + 0.14 * Math.sin(v.t * 0.11)),
+        )
+      } else mist.value.z = 0
+      // Lightning whitens the fog itself.
+      const bolt =
+        planet && !w.props.reducedMotion && (weather === 'storm' || biome === 'storm')
+          ? lightning(v.t, v.seed)
+          : 0
+      if (bolt > 0 && !this.bolt) {
+        const far = 0.7 + Math.random() * 1.6
+        window.setTimeout(
+          () => w.sfx('thunder', undefined, { gain: (cabin ? 0.3 : 0.75) / far, rate: 1.05 - far * 0.2 }),
+          far * 900,
+        )
       }
+      this.bolt = bolt
+      if (bolt) fog.color.lerp(new T.Color(0x9fb2c8), bolt * 0.55)
       w.scene.environmentIntensity = (cabin ? 0.25 : planet ? 0.39 : 0.55) * (1 - night * 0.975)
       w.light.color.setHex(m.sun).lerp(new T.Color(0x7f9ad8), night)
       w.light.intensity = m.sunPower * (1 - night * 0.983)
       w.hemi.color.setHex(m.hemi[0])
       w.hemi.groundColor.setHex(m.hemi[1])
-      w.hemi.intensity = m.hemi[2] * (1 - night * 0.97) * (cabin ? 0.75 : 1)
+      w.hemi.intensity = m.hemi[2] * (1 - night * 0.97) * (cabin ? 0.75 : 1) + this.bolt * 1.5
     } else {
+      mist.value.z = 0
       fog.near = 1e5
       fog.far = 1e6
       w.sunDir = sunWorld.clone()
@@ -1663,11 +1842,7 @@ export class Game {
     if (this.me?.lock === Lock.down) look.saturation = 0.45
     look.rush = this.w.props.reducedMotion
       ? 0
-      : v.ship.boost && b?.lock === Lock.seat
-        ? 0.4
-        : b && b.dash > 0
-          ? 0.5
-          : 0
+      : Math.max(v.ship.boost && b?.lock === Lock.seat ? 0.4 : 0, show ? 0 : this.pull * 0.45)
     for (const p of this.out?.pools ?? []) {
       p.uniforms.time.value = t
       p.uniforms.day.value = 1 - night * 0.97
@@ -1681,11 +1856,16 @@ export class Game {
       (x, z) => this.level.ground.height(x, z),
       !!w.props.reducedMotion,
       tier === 'low',
+      (biome === 'pines' ? 1.7 : biome === 'storm' || biome === 'void' ? 1.35 : 1.1) *
+        (weather === 'fog' ? 1.7 : 1),
     )
     // Weather near the camera.
     if (show && !inside && m.air !== 'none' && !cabin && v.phase !== 'choose') {
       const c = w.camera.position,
-        n = dt * 60 * (m.air === 'rain' ? 5 : 1.4)
+        n = dt * 60 * (m.air === 'rain' ? 5 : 1.4) * (weather === 'storm' ? 1.9 : 1),
+        ash = biome === 'void' ? [0x5b6ba8, 0x14161e] : [0xff7a2e, 0x55494a],
+        spore = biome === 'flesh' ? [0xff8a6a, 0xb8403a] : [0x74ffd8, 0xd08cff],
+        dust = biome === 'pines' ? 0x9aa3a5 : biome === 'rust' ? 0xb0683a : 0xd8c190
       for (let i = 0; i < Math.floor(n + Math.random()); i++) {
         const x = c.x + (Math.random() - 0.5) * 34,
           z = c.z + (Math.random() - 0.5) * 34
@@ -1720,7 +1900,7 @@ export class Game {
           w.fx.emit(x, c.y - 1 + Math.random() * 5, z, {
             sprite: 'glow',
             n: 1,
-            color: Math.random() < 0.4 ? 0xff7a2e : 0x55494a,
+            color: Math.random() < 0.4 ? ash[0] : ash[1],
             size: 0.05,
             life: 3,
             speed: 1.1 + wind,
@@ -1734,7 +1914,7 @@ export class Game {
           w.fx.emit(x, c.y - 1.4 + Math.random() * 4, z, {
             sprite: 'glow',
             n: 1,
-            color: [0x74ffd8, 0xd08cff][i % 2],
+            color: spore[i % 2],
             size: 0.06,
             grow: 0.3,
             life: 4,
@@ -1749,7 +1929,7 @@ export class Game {
           w.fx.emit(x, c.y - 1 + Math.random() * 3, z, {
             sprite: 'smoke',
             n: 1,
-            color: 0xd8c190,
+            color: dust,
             size: 1.6,
             grow: 2,
             life: 2.6,
@@ -1759,6 +1939,28 @@ export class Game {
             alpha: 0.1,
           })
       }
+    }
+    if (inside && this.me?.light && Math.random() < dt * 4) {
+      // Stale smoke hangs in the beam.
+      const d = gaze(this.yaw, this.pitch),
+        r = 3 + Math.random() * 6
+      w.fx.emit(
+        w.camera.position.x + d.x * r + (Math.random() - 0.5) * 2,
+        w.camera.position.y + d.y * r - 0.4,
+        w.camera.position.z + d.z * r + (Math.random() - 0.5) * 2,
+        {
+          sprite: 'smoke',
+          n: 1,
+          color: m.lamp,
+          size: 1.5,
+          grow: 1,
+          life: 4,
+          speed: 0.16,
+          spread: 1,
+          gravity: 0,
+          alpha: 0.028,
+        },
+      )
     }
     if (inside && Math.random() < dt * 9) {
       const c = w.camera.position
@@ -1811,6 +2013,14 @@ export class Game {
         for (const g of this.out?.glows ?? [])
           add(g, this.worldY, v.at === 'halo' || v.at === 'quarry' ? 1 : 0.25 + night)
     }
+    const carried = this.me
+    if (zone === 'inside' && this.wall && carried?.light && carried.lock < Lock.dead) {
+      const d = gaze(this.yaw, this.pitch)
+      Object.assign(this.spill, { x: cam.x + d.x * 0.9, y: cam.y + d.y * 0.9 - 0.2, z: cam.z + d.z * 0.9 })
+      this.spill.room = roomAt(this.wall, this.spill.x, this.spill.z)
+      if (this.spill.room < 0) this.spill.room = undefined
+      list.push({ g: this.spill, d: -99, p: this.spill.power * heroes[carried.hero].sight })
+    }
     list.sort((a, b) => a.d - b.d)
     const best = list.slice(0, this.lamps.length),
       k = 1 - Math.exp(-dt * 9)
@@ -1840,8 +2050,12 @@ export class Game {
       b = this.body
     const useful = (p?: V) => (v.phase === 'ground' || v.phase === 'launch') && !!p && !inShip(p)
     const on = me?.light && me.lock < Lock.dead && useful(b)
-    this.torch.intensity = on ? 21 * boost : 0
-    this.torch.distance = 30 * boost
+    const lens = b && mounted(b) ? (weapons[b.weapon].light ?? 1) : 1,
+      keen = me ? 1 + (heroes[me.hero].sight - 1) * 0.5 : 1
+    this.torch.intensity = on ? 36 * boost * lens * keen : 0
+    this.torch.distance = 33 * boost * lens * keen
+    // A scope light is a tight spot; a pistol light is a wide one.
+    this.torch.angle += ((b?.aim ? 0.4 : lens > 1.15 ? 0.6 : 0.78) - this.torch.angle) * Math.min(1, dt * 10)
     // Respect automatic quality drops without compiling a second shader.
     const mapSize = this.w.pipe.tier === 'low' ? 512 : this.w.pipe.tier === 'medium' ? 768 : 1024
     const shadow = this.torch.shadow
@@ -1853,14 +2067,20 @@ export class Game {
     }
     shadow.autoUpdate = !!on
     if (b) {
-      const d = look(this.yaw, this.pitch),
+      const d = gaze(this.yaw, this.pitch),
         y = this.eyeY + eyeOf(b)
-      this.torch.position.set(b.x + Math.cos(this.yaw) * 0.22, y - 0.16, b.z - Math.sin(this.yaw) * 0.22)
+      const side = b.aim ? 0.03 : 0.22,
+        out = mounted(b) ? 0.3 : 0
+      this.torch.position.set(
+        b.x + Math.cos(this.yaw) * side + d.x * out,
+        y - 0.16 + d.y * out,
+        b.z - Math.sin(this.yaw) * side + d.z * out,
+      )
       this.torch.target.position.set(b.x + d.x * 12, y + d.y * 12, b.z + d.z * 12)
     }
     if (on && zone === 'inside' && b && Math.random() < dt * 30) {
       // Dust that drifts through my own beam.
-      const d = look(this.yaw, this.pitch),
+      const d = gaze(this.yaw, this.pitch),
         r = 1.2 + Math.random() * 5.5,
         q = r * 0.34
       this.w.fx.emit(
@@ -1924,7 +2144,7 @@ export class Game {
       }
       if (!p) return
       const h = heroes[c.hero].height * 0.8,
-        d = look(p.yaw, p.pitch)
+        d = gaze(p.yaw, p.pitch)
       s.position.set(p.x + d.x * 0.35, this.feet(p) + h, p.z + d.z * 0.35)
       s.target.position.set(p.x + d.x * 10, this.feet(p) + h + d.y * 10, p.z + d.z * 10)
       cone.position.copy(s.position)
@@ -2020,13 +2240,10 @@ export class Game {
   private barrel(id: string | undefined, right: boolean, kind: WeaponId, fallback: V) {
     if (id === this.id && !this.ui.third) {
       const g = this.grips[right || kind !== 'blasters' ? 1 : 0]
-      if (g && this.hand.visible) return g.localToWorld(new T.Vector3(0, 0.06, -muzzle[kind]))
+      if (g && this.hand.visible) return g.localToWorld(new T.Vector3(0, 0.075, -muzzle[kind]))
     }
     const m = id && this.crew.get(id)
-    if (m && m.rig.root.visible)
-      return m.rig.arms[right || kind !== 'blasters' ? 1 : 0].hand.localToWorld(
-        new T.Vector3(0, -muzzle[kind], 0),
-      )
+    if (m && m.rig.root.visible) return muzzleOf(m.rig, right || kind !== 'blasters', muzzle[kind])
     return new T.Vector3(fallback.x, fallback.y - 0.2, fallback.z)
   }
   private effects(v: View, t: number) {
@@ -2042,6 +2259,28 @@ export class Game {
         z = f.z,
         at = { x, y, z },
         here = isInside(x) === (this.ui.zone === 'inside')
+      if (f.k === 'telecharge') {
+        w.sfx('power', at, { gain: 0.9, rate: f.a ? 0.8 : 1.1, range: 40 })
+        w.sfx('servo', at, { gain: 0.6, rate: 0.5, range: 40 })
+        continue
+      }
+      if (f.k === 'warp') {
+        const near = mine || here
+        if (near) {
+          fx.burst('flash', x, y + 1, z, { size: 3.4, color: 0x8fffd6, life: 0.22 })
+          fx.burst('magic', x, y + 0.9, z, { n: 70, color: [0x8fffd6, 0xffffff, 0x4fb8ff], speed: 5 })
+          fx.burst('shock', x, y + 0.9, z, { size: 1.3, color: 0x6fe8ff })
+          w.sfx('portal', mine ? undefined : at, { rate: f.a ? 1.3 : 0.8 })
+          w.sfx('relay', mine ? undefined : at, { gain: 0.7, rate: 0.6 })
+        }
+        if (mine && f.a) {
+          this.eyeY = y
+          this.white = 1
+          w.shake(0.5)
+          this.set({ panel: '' })
+        }
+        continue
+      }
       if ((f.k === 'gate' || f.k === 'banish') && mine) {
         this.yaw = f.a ?? this.yaw
         this.pitch = 0
@@ -2062,12 +2301,10 @@ export class Game {
       switch (f.k) {
         case 'shot': {
           const from = this.barrel(f.id, f.a === 1, kind, f),
-            color =
-              { blasters: 0xff6a3a, zapper: 0x67d8ff, scatter: 0xffc94d, arc: 0x9fb4ff }[kind as string] ??
-              0xffffff
+            color = kind === 'blasters' ? 0xff6a3a : 0xffdca0
           for (const e of f.to ?? []) {
             const to = new T.Vector3(e.x, e.y + dy, e.z)
-            this.tracer(from, to, color, kind === 'scatter' ? 0.008 : 0.016, kind === 'arc' ? 0.16 : 0.08)
+            this.tracer(from, to, color, kind === 'blasters' ? 0.016 : 0.007, kind === 'rifle' ? 0.14 : 0.07)
             fx.burst('sparks', to.x, to.y, to.z, {
               n: kind === 'scatter' ? 3 : 5,
               color,
@@ -2076,12 +2313,7 @@ export class Game {
             })
           }
           fx.burst('flash', from.x, from.y, from.z, { size: kind === 'scatter' ? 0.8 : 0.4, color })
-          if (!mine)
-            w.sfx(kind === 'scatter' ? 'blast' : 'laser', at, {
-              gain: 0.5,
-              rate: kind === 'zapper' ? 1.5 : 1,
-              range: 45,
-            })
+          if (!mine) w.sfx(shotSound(kind)[0], at, { gain: 0.6, rate: shotSound(kind)[2], range: 55 })
           break
         }
         case 'zap':
@@ -2167,10 +2399,14 @@ export class Game {
             w.sfx('thud', at, { gain: 0.6 })
           }
           break
-        case 'down':
+        case 'down': {
           fx.burst('dust', x, y + 0.3, z)
+          const m = f.id && this.crew.get(f.id),
+            k = Math.min(7, f.b ?? 2)
+          if (m) m.push = { x: -Math.sin(f.a ?? 0) * k, y: 0.8 + k * 0.28, z: -Math.cos(f.a ?? 0) * k }
           w.sfx(mine ? 'fail' : 'alarm', undefined, { gain: 0.7 })
           break
+        }
         case 'dead':
           w.sfx('powerdown', undefined, { gain: 0.8 })
           fx.burst('smoke', x, y + 0.6, z, { n: 12 })
@@ -2255,21 +2491,12 @@ export class Game {
           w.sfx('hammer', at)
           w.sfx('pick', at)
           break
-        case 'roar':
-          this.pulse(x, y + 0.2, z, 3.2, 0xff5a3a)
-          fx.burst('shock', x, y + 1.2, z, { size: 1.6, color: 0xff8a5a })
-          w.sfx('explosion', at, { rate: 1.5, gain: 0.7 })
-          w.shake(0.2)
-          break
         case 'mine':
           w.sfx('place', at)
           break
         case 'sense':
           for (let i = 1; i < 4; i++) this.pulse(x, y + 0.15, z, i * 1.6, 0xb8ff7a)
           w.sfx('sonar', at)
-          break
-        case 'dash':
-          if (!mine) w.sfx('dash', at)
           break
         case 'throw':
           w.sfx('whoosh', at)
@@ -2418,6 +2645,31 @@ export class Game {
                 speed: 6,
                 life: 1.3,
               })
+          break
+        }
+        case 'sign': {
+          // Knocking, a slammed door, something running, or a cart that rolls by itself.
+          const play = (list: [Parameters<typeof w.sfx>[0], number, number, number][]) => {
+            for (const [name, wait, gain, rate] of list)
+              window.setTimeout(
+                () => this.ui.zone === 'inside' && w.sfx(name, at, { gain, rate, range: 62 }),
+                wait,
+              )
+          }
+          if (f.a === 0) play([0, 620, 1240].map((ms) => ['thud', ms, 1.3, 1.25]))
+          else if (f.a === 1)
+            play([
+              ['servo', 0, 0.5, 0.4],
+              ['crash', 700, 0.9, 0.7],
+            ])
+          else if (f.a === 2)
+            play(Array.from({ length: 9 }, (_, i) => ['stepMetal', i * 165, 1.5 - i * 0.12, 1.15]))
+          else
+            play([
+              ['clank', 0, 0.9, 0.5],
+              ['clank', 480, 0.5, 0.62],
+              ['wood', 1500, 0.9, 0.5],
+            ])
           break
         }
         case 'scare':
@@ -2948,6 +3200,10 @@ export class Game {
       out = this.wall && zone === 'ground' ? moods[this.wall.biome] : undefined,
       cabin = this.ui.watch ? inShip(this.w.camera.position) : !!b && inShip(b)
     const s = v.ship
+    // Nothing plays inside a facility. Every step, shot and voice rings through the corridors instead.
+    const floor =
+      this.wall?.rooms[roomAt(this.wall, this.w.camera.position.x, this.w.camera.position.z)]?.level ?? 1
+    a.hall = zone === 'inside' ? Math.min(1, 0.55 + floor * 0.11) : 0
     a.loop('ship', 'hum', { gain: zone === 'inside' ? 0 : cabin || v.phase === 'space' ? 0.16 : 0, freq: 55 })
     const burn =
       v.phase === 'landing'
@@ -2974,20 +3230,6 @@ export class Game {
       gain: out && out.air !== 'none' && !cabin && v.phase === 'ground' ? 0.036 + 0.088 * wind : 0,
       freq: 49 + wind * 26,
     })
-    a.loop('deep', 'hum', {
-      gain: zone === 'inside' ? 0.055 : 0,
-      freq: 41 + Math.sin(performance.now() / 4000) * 3,
-    })
-    a.loop('vent', 'wind', { gain: zone === 'inside' ? 0.07 : 0, freq: 40 })
-    if (zone === 'inside' && Math.random() < dt * 0.07) {
-      const c = this.w.camera.position,
-        k = Math.random() * 6.28
-      this.w.sfx(
-        (['clank', 'servo', 'wood', 'steam'] as const)[Math.floor(Math.random() * 4)],
-        { x: c.x + Math.cos(k) * 18, y: 2, z: c.z + Math.sin(k) * 18 },
-        { rate: 0.5, gain: 0.42, range: 60 },
-      )
-    }
     a.loop('cable', 'electric', { gain: v.raid?.clamp ? 0.2 : 0, freq: 70 })
     const scared = v.me?.dread ?? 0
     this.dread.update(

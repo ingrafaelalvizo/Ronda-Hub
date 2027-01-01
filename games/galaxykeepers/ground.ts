@@ -15,7 +15,19 @@ export type Room = {
   z: number
   level: number
   chamber: number // adjacent cells in a large chamber share an open floor and ceiling
-  type: 'hall' | 'open' | 'pillars' | 'storage' | 'machine' | 'nest' | 'vault' | 'start' | 'stairs'
+  type:
+    | 'hall'
+    | 'open'
+    | 'pillars'
+    | 'storage'
+    | 'machine'
+    | 'nest'
+    | 'ward'
+    | 'tanks'
+    | 'hooks'
+    | 'vault'
+    | 'start'
+    | 'stairs'
   tall: number
   light: 'on' | 'flicker' | 'red' | 'off'
   tone: number // 0 warm, 1 cool, 2 the biome's own lamps
@@ -30,8 +42,10 @@ export const deck = 1.2 // ship floor height above the landing pad
 export const inside = 400 // interiors sit far to the side of the surface
 export const cell = 12
 export const chasmHalf = 1 // metres either side of the centre, across the entire room
-export const grid = 7
-export const indoorReach = 68
+export const wide = 11 // columns of a facility
+export const span = 5 // rows per floor, the last one holds the stairs
+export const indoorReach = { x: 68, z: 156 }
+export const pad = { x: -2.55, y: deck, z: -4.75 } // the teleporter plate
 const step = 0.55
 export const isInside = (x: number) => x > 220
 export const inShip = (p: V) =>
@@ -204,6 +218,7 @@ export const shipSpots: Spot[] = [
   { id: 'bench', x: -2.9, y: deck + 0.9, z: 1.2, label: 'Weapon bench · Buy equipment' },
   { id: 'comms', x: 2.9, y: deck + 1, z: -1.2, label: 'Comms map' },
   { id: 'cargo', x: 2.7, y: deck + 0.6, z: 3.8, label: 'Stow your loot' },
+  { id: 'tele', x: pad.x - 0.55, y: deck + 1.15, z: pad.z, label: 'Teleporter' },
   { id: 'deck', x: 3, y: deck + 1.1, z: -4.8, label: 'Play the mixtape' },
   { id: 'lever', x: -1.95, y: deck + 1.2, z: 6.7, label: 'Close the ship door' },
   { id: 'release', x: -1.95, y: 1.55, z: 7.95, label: 'Open the ship door' },
@@ -231,6 +246,7 @@ function ship(g: Ground, closed: boolean) {
   add(3.15, f + 0.6, -1.2, 0.8, 1.2, 1.9) // comms
   add(-3, f + 1.2, 4.4, 1.1, 2.4, 1.5) // clone pod
   add(3.25, f + 0.5, -4.8, 0.6, 1, 0.9) // tape deck
+  add(-3.45, f + 1.1, pad.z, 0.24, 2.2, 1.5) // teleporter coil
   add(-3.25, f + 0.55, -1.2, 0.6, 1.1, 0.9) // gunner stations
   add(3.25, f + 0.55, 0.95, 0.6, 1.1, 0.9)
   if (!closed) g.slopes.push({ x0: -1.7, x1: 1.7, z0: 7.45, z1: 11.4, y0: f, y1: 0 })
@@ -361,7 +377,7 @@ function scatter(
     if (lv.nodes.some((t) => Math.hypot(t.x - x, t.z - z) < 3)) continue
     if (g.pool(x, z) || lv.props.some((t) => Math.hypot(t.x - x, t.z - z) < clear)) continue
     const roll = r(),
-      woods = lv.biome === 'jungle' || lv.biome === 'frost',
+      woods = ['jungle', 'frost', 'pines'].includes(lv.biome),
       kind = roll < (woods ? 0.74 : 0.47) ? 'tree' : roll < 0.88 ? 'rock' : 'relic',
       s = kind === 'tree' && lv.gates.length ? 0.95 + r() ** 2 * (woods ? 2.65 : 1.6) : 0.75 + r() * 0.9,
       y = g.height(x, z)
@@ -381,7 +397,8 @@ function danger(p: Place, seed: number, r: () => number, crew: number) {
     back = front + turn * (1.5 + r() * 0.5)
   const ring = (a: number, d: number) => ({ x: Math.cos(a) * d, z: Math.sin(a) * d })
   const doors = [ring(front, R * 0.83), ring(back, R * 0.79)]
-  const rough = p.biome === 'frost' ? 1.1 : p.biome === 'cinder' ? 1.9 : 1.6
+  const rough =
+    ({ frost: 1.1, storm: 1.2, cinder: 1.9, void: 2, rust: 1.8 } as Record<string, number>)[p.biome] ?? 1.6
   const pools: Pool[] = []
   for (let tries = 0; pools.length < 9 && tries < 80; tries++) {
     const q = ring(r() * 6.283, 20 + r() * (R - 26)),
@@ -447,10 +464,18 @@ function danger(p: Place, seed: number, r: () => number, crew: number) {
     lv.nodes.push({
       ...q,
       y: g.height(q.x, q.z),
-      crystal: p.biome === 'violet' ? true : lv.nodes.length % 3 === 2,
+      crystal: p.biome === 'violet' || p.biome === 'void' ? true : lv.nodes.length % 3 === 2,
     })
   }
-  scatter(lv, r, Math.round((R * R) / (p.biome === 'jungle' ? 35 : 51)), R - 2, 0, 0, 4.2)
+  scatter(
+    lv,
+    r,
+    Math.round((R * R) / (p.biome === 'jungle' ? 35 : p.biome === 'pines' ? 31 : 51)),
+    R - 2,
+    0,
+    0,
+    4.2,
+  )
   // Crashed pods far from the ship, and one spot for loot in the open.
   for (let tries = 0, n = 0; n < 4 && tries < 160; tries++) {
     const q = ring(r() * 6.283, 26 + r() * (R - 34)),
@@ -501,19 +526,30 @@ function interior(lv: Level, p: Place, r: () => number, crew: number) {
   const g = lv.ground,
     at = new Map<number, number>(),
     rooms = lv.rooms,
-    key = (i: number, j: number) => i * 16 + j,
-    floors = p.tier >= 3 || r() < 0.12 * p.tier ? 3 : 2,
-    row = (j: number) => (j - (floors * 2 - 1)) * cell
-  for (let f = 1; f < floors; f++) g.descents.push(row(f * 4 - 1))
+    key = (i: number, j: number) => i * 64 + j,
+    floors = [3, 3, r() < 0.4 ? 4 : 3, 4, 5][p.tier],
+    centre = (wide - 1) / 2,
+    row = (j: number) => (j - Math.floor((floors * span) / 2)) * cell
+  for (let f = 1; f < floors; f++) g.descents.push(row(f * span - 1))
   const link = (a: number, b: number) => {
     lv.links.get(a)!.push(b)
     lv.links.get(b)!.push(a)
   }
-  const types: Room['type'][] = ['open', 'pillars', 'storage', 'machine', 'nest', 'storage']
+  const types: Room['type'][] = [
+    'open',
+    'pillars',
+    'storage',
+    'machine',
+    'nest',
+    'ward',
+    'tanks',
+    'hooks',
+    'storage',
+  ]
   const draw = () => types[Math.floor(r() * types.length)]
   const put = (i: number, j: number, from: number, type: Room['type'], chamber = rooms.length) => {
     const n = rooms.length,
-      x = inside + (i - 3) * cell,
+      x = inside + (i - centre) * cell,
       z = row(j)
     at.set(key(i, j), rooms.length)
     rooms.push({
@@ -522,7 +558,7 @@ function interior(lv: Level, p: Place, r: () => number, crew: number) {
       x,
       z,
       y: g.elevation(x, z),
-      level: Math.floor(j / 4) + 1,
+      level: Math.floor(j / span) + 1,
       chamber,
       type,
       tall: 3.8,
@@ -534,24 +570,26 @@ function interior(lv: Level, p: Place, r: () => number, crew: number) {
     if (from >= 0) link(from, n)
     return n
   }
-  let col = 3,
+  let col = centre,
     tail = -1,
     deepest = -1
+  const spared = new Set<number>()
   const atrium = Math.floor(r() * floors)
   for (let f = 0; f < floors; f++) {
-    const j = f * 4,
+    const j = f * span,
       last = f === floors - 1
     tail = put(col, j, tail, f ? 'hall' : 'start')
-    const target = 2 + Math.floor(r() * 3)
+    const target = centre - 2 + Math.floor(r() * 5)
     while (col !== target) {
       col += Math.sign(target - col)
       tail = put(col, j, tail, 'hall')
     }
     const mid = put(col, j + 1, tail, 'hall'),
       end = put(col, j + 2, mid, r() < 0.6 ? 'hall' : 'open'),
+      foot = put(col, j + 3, end, r() < 0.7 ? 'hall' : 'pillars'),
       side = r() < 0.5 ? -1 : 1
     // 12x24 galleries or 24x24 atria on one side, labs and vaults on the other.
-    const broad = f === atrium || (floors === 3 && f !== (atrium + 1) % floors && r() < 0.5)
+    const broad = f === atrium || (floors > 2 && f !== (atrium + 1) % floors && r() < 0.5)
     const entry = r() < 0.5 ? mid : end,
       z = rooms[entry].j,
       other = z === j + 1 ? j + 2 : j + 1
@@ -579,7 +617,45 @@ function interior(lv: Level, p: Place, r: () => number, crew: number) {
       const shoulder = put(col + dir, j, tail, 'hall')
       put(col + dir * 2, j, shoulder, draw())
     }
-    if (!last) tail = put(col, j + 3, end, 'stairs')
+    // One long straight corridor per floor. Its middle may lose its floor later.
+    for (let tries = 0; tries < 60; tries++) {
+      const from = Math.floor(r() * rooms.length),
+        a = rooms[from],
+        dx = r() < 0.5 ? -1 : 1,
+        free = [1, 2, 3].every(
+          (k) => a.i + dx * k >= 0 && a.i + dx * k < wide && !at.has(key(a.i + dx * k, a.j)),
+        )
+      if (a.level !== f + 1 || a.type === 'stairs' || !from || from === deepest || a.depth < 1 || !free)
+        continue
+      const near = put(a.i + dx, a.j, from, 'hall'),
+        gap = put(a.i + dx * 2, a.j, near, 'hall')
+      put(a.i + dx * 3, a.j, gap, draw())
+      spared.add(gap)
+      break
+    }
+    // Everything past the guaranteed route grows at random, so wings twist back on
+    // themselves and some corridors lead nowhere.
+    const want = 2 + p.tier + Math.floor(f / 2) + Math.round(Math.min(crew, 8) * 0.25)
+    for (let made = 0, tries = 0; made < want && tries < 140; tries++) {
+      const from = Math.floor(r() * rooms.length),
+        a = rooms[from],
+        [dx, dz] = sides[Math.floor(r() * 4)]
+      if (a.level !== f + 1 || a.type === 'stairs' || !from || from === deepest || spared.has(from)) continue
+      let i = a.i + dx,
+        q = a.j + dz
+      const ok = () => i >= 0 && i < wide && q >= j + (f ? 0 : 1) && q < j + span - 1 && !at.has(key(i, q))
+      if (!ok()) continue
+      made++
+      let n = put(i, q, from, r() < 0.45 ? 'hall' : draw())
+      // A corridor keeps going the same way and ends in a room.
+      while (rooms[n].type === 'hall') {
+        i += dx
+        q += dz
+        if (!ok()) break
+        n = put(i, q, n, r() < 0.4 ? 'hall' : draw())
+      }
+    }
+    if (!last) tail = put(col, j + 4, foot, 'stairs')
   }
   // The bounty room stays a dead end behind a lock.
   const vents = new Set<string>()
@@ -588,6 +664,7 @@ function interior(lv: Level, p: Place, r: () => number, crew: number) {
     for (const [dx, dz] of sides.slice(0, 2)) {
       const m = at.get(key(a.i + dx, a.j + dz))
       if (m === undefined || lv.links.get(n)!.includes(m) || n === 0 || m === 0) continue
+      if (spared.has(n) || spared.has(m)) continue
       if (n === deepest || m === deepest || a.type === 'stairs' || rooms[m].type === 'stairs') continue
       const roll = r()
       if (roll < 0.18) link(n, m)
@@ -612,7 +689,7 @@ function interior(lv: Level, p: Place, r: () => number, crew: number) {
             ? 5.2
             : 3.8
     // Few rooms are well lit. The deeper, the darker.
-    const k = r() + 0.085 * (q.level - 1) + Math.min(0.12, q.depth * 0.02)
+    const k = r() + 0.095 * (q.level - 1) + Math.min(0.12, q.depth * 0.02)
     q.light =
       n === deepest
         ? 'off'
@@ -700,7 +777,7 @@ function interior(lv: Level, p: Place, r: () => number, crew: number) {
         stairs = a.type === 'stairs' || rooms[m].type === 'stairs',
         wide = !vault && !stairs && a.type !== 'hall' && rooms[m].type !== 'hall' && n && m && r() < 0.3
       wall(x, z, along, wide ? 6 : 2.4, wide ? 3.6 : 2.7)
-      const lock = vault || (!wide && !stairs && n > 0 && m > 0 && locks < p.tier && r() < 0.2)
+      const lock = vault || (!wide && !stairs && n > 0 && m > 0 && locks < p.tier + 1 && r() < 0.16)
       if (lock) {
         if (!vault) locks++
         const door = lv.doors.length
@@ -737,6 +814,12 @@ function interior(lv: Level, p: Place, r: () => number, crew: number) {
       box(a.x - 4.6, 0, 1.3, a.z - 4.95, 1.5, 1.2, 'crate')
     } else if (a.type === 'machine') {
       box(a.x, 0, 3.4, a.z, 3.2, 3.2, 'machine')
+    } else if (a.type === 'ward') {
+      for (const s of [-1, 1])
+        for (const k of [-1, 1]) box(a.x + s * 2.6, 0, 0.62, a.z + k * 2.5, 2.1, 0.95, 'bed')
+    } else if (a.type === 'tanks') {
+      for (const s of [-1, 1])
+        for (const k of [-1, 1]) box(a.x + s * 2.7, 0, 3, a.z + k * 2.7, 1.3, 1.3, 'tank')
     } else if (a.type === 'nest') {
       box(a.x + 3.7, 0, 0.9, a.z + 3.7, 2, 2, 'nest')
       box(a.x - 3.7, 0, 0.9, a.z - 3.7, 2, 2, 'nest')
@@ -777,9 +860,9 @@ function interior(lv: Level, p: Place, r: () => number, crew: number) {
         return m === undefined || !vents.has(pair(n, m))
       })
     })
-    if (!options.length || r() > 0.85) continue
+    if (!options.length || r() > 0.62) continue
     g.chasms.push(options[Math.floor(r() * options.length)])
-    if (g.chasms.length === 2) break
+    if (g.chasms.length === floors) break
   }
   lv.loot = lv.loot.filter((q) => !g.chasmAt(q.x, q.z, 0.7))
 }
@@ -797,7 +880,7 @@ function walkable(lv: Level) {
   const g = lv.ground,
     shut = g.open.slice(),
     seen = new Set<number>(),
-    id = (x: number, z: number) => (x - inside + indoorReach) * 200 + z + indoorReach,
+    id = (x: number, z: number) => (x - inside + indoorReach.x) * 400 + z + indoorReach.z,
     list = [[Math.round(lv.gates[0].in.x), Math.round(lv.gates[0].in.z)]]
   g.open.fill(true)
   for (const [x, z] of list)
@@ -806,8 +889,8 @@ function walkable(lv: Level) {
         b = z + dz
       if (
         seen.has(id(a, b)) ||
-        Math.abs(a - inside) > indoorReach ||
-        Math.abs(b) > indoorReach ||
+        Math.abs(a - inside) > indoorReach.x ||
+        Math.abs(b) > indoorReach.z ||
         g.hit(a, g.elevation(a, b), b, 0.52, 1.5)
       )
         continue

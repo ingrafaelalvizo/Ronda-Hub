@@ -45,12 +45,18 @@ export class Dread {
     // Whispers wander from ear to ear.
     const hush = Math.max(0, Math.sin(t * 0.31) * Math.sin(t * 0.47 + 1.3))
     a.loop('hush', 'sea', {
-      gain: f > 0.55 ? hush * (f - 0.5) * 0.36 * (0.55 + 0.45 * Math.sin(t * 17 + Math.sin(t * 5) * 3)) : 0,
+      gain:
+        !inside && f > 0.55
+          ? hush * (f - 0.5) * 0.36 * (0.55 + 0.45 * Math.sin(t * 17 + Math.sin(t * 5) * 3))
+          : 0,
       freq: 300,
       tone: 3.4,
       pan: Math.sin(t * 0.6) * 0.9,
     })
-    a.loop('dreadlow', 'hum', { gain: f > 0.3 ? (f - 0.3) * 0.34 : 0, freq: 33 + Math.sin(t * 0.7) * 2 })
+    a.loop('dreadlow', 'hum', {
+      gain: !inside && f > 0.3 ? (f - 0.3) * 0.34 : 0,
+      freq: 33 + Math.sin(t * 0.7) * 2,
+    })
     // Somebody walks behind you. Nobody is there.
     const s = this.steps
     if (s && (s.t -= dt) <= 0) {

@@ -49,7 +49,7 @@ function banks() {
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { tint: { value: new T.Color() }, time: { value: 0 } },
+    uniforms: { tint: { value: new T.Color() }, time: { value: 0 }, dense: { value: 1 } },
     vertexShader: `
       varying vec2 vUv;
       varying float strength;
@@ -69,6 +69,7 @@ function banks() {
       varying float seed;
       uniform float time;
       uniform vec3 tint;
+      uniform float dense;
       float h(vec2 p) { vec3 q = fract(p.xyx*.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
       float n(vec2 p){
         vec2 a=floor(p), f=fract(p);
@@ -79,7 +80,7 @@ function banks() {
         vec2 p = vUv * vec2(6.,3.) + vec2(seed - time*.24,seed + time*.033);
         float w = .68 * n(p) + .32 * n(2.2*p+time*.09);
         float fade = 1.-smoothstep(.08,.52,length(vUv-.5));
-        gl_FragColor = vec4(tint, fade * strength * smoothstep(.18,.81,w) * .26);
+        gl_FragColor = vec4(tint, fade * strength * min(.72, smoothstep(.18,.81,w) * .26 * dense));
       }`,
   })
   const clouds = new T.InstancedMesh(new T.PlaneGeometry(), material, 64)
@@ -106,6 +107,7 @@ export class Exterior {
     height: (x: number, z: number) => number,
     reduced: boolean,
     low: boolean,
+    dense = 1,
   ) {
     this.root.visible = show
     if (!show) return
@@ -123,6 +125,7 @@ export class Exterior {
     const t = reduced ? 0 : v.t
     const wind = 1.6 * t - 1.1 * Math.cos(t * 0.48) - 0.34 * Math.cos(t * 1.13)
     fog.material.uniforms.time.value = t
+    fog.material.uniforms.dense.value = dense
     fog.material.uniforms.tint.value.copy(tint).multiplyScalar(1.34)
     fog.count = 0
     const i = Math.round((camera.x - wind) / 12),

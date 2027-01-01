@@ -10,14 +10,16 @@ import {
   Lightbulb,
   Megaphone,
   Navigation,
+  Radar,
   ShipWheel,
+  Undo2,
   Unlock,
   Wrench,
+  Zap,
 } from 'lucide-react'
 import { Btn, Modal } from '../common/ui'
 import {
   armory,
-  orbitScale,
   batteries,
   battery,
   canReviveAtStation,
@@ -51,14 +53,20 @@ import { Lock } from './walk'
 
 type P = { v: View; g: Game; id: string; send: (a: unknown) => void }
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
+const xs = places.map((q) => q.at[0]),
+  zs = places.map((q) => q.at[2]),
+  west = Math.min(...xs),
+  east = Math.max(...xs),
+  north = Math.min(...zs),
+  south = Math.max(...zs)
 export function MapPanel({ v, g, id, send }: P) {
   const captain = v.captain === id,
     s = v.ship,
     [sel, set] = useState(s.dest),
     p = place(sel)!,
     bounty = v.bounties.find((b) => b.place === sel)
-  const X = (n: number) => ((n / orbitScale + 1080) / 2260) * 100,
-    Z = (n: number) => ((n / orbitScale + 1540) / 2140) * 100
+  const X = (n: number) => 7 + ((n - west) / (east - west)) * 86,
+    Z = (n: number) => 7 + ((n - north) / (south - north)) * 82
   const cost = Math.ceil((Math.max(0, gapTo(s, p) - reach(p)) / 53) * 0.27),
     who = v.crew.find((c) => c.id === v.captain)?.name ?? 'The captain',
     pilots = v.crew.filter((c) => !c.bot)
@@ -108,8 +116,8 @@ export function MapPanel({ v, g, id, send }: P) {
               <dl>
                 <dt>Danger</dt>
                 <dd>
-                  {['', 'Low', 'High', 'Deadly'][p.tier]}. Loot is worth{' '}
-                  {['', '1×', '1.45×', '1.95×'][p.tier]}
+                  {['', 'Low', 'High', 'Deadly', 'Forbidden'][p.tier]}. Loot is worth{' '}
+                  {['', '1×', '1.45×', '1.95×', '2.6×'][p.tier]}
                 </dd>
                 <dt>Hazard</dt>
                 <dd>{p.hazard}</dd>
@@ -449,17 +457,22 @@ export function BenchPanel({ v, g, id, send }: P) {
 }
 export function CommsPanel({ v, g, id, send }: P) {
   const lv = g.map,
-    me = v.crew.find((c) => c.id === id)!
+    me = v.crew.find((c) => c.id === id)!,
+    tech = me.hero === 'tech',
+    away = v.crew.filter((c) => !inShip(c) && c.lock !== Lock.dead).length
+  const here = lv.rooms[isInside(me.x) ? roomAt(lv, me.x, me.z) : 0]?.level ?? 1,
+    [floor, setFloor] = useState(here)
   if (v.phase !== 'ground' || !lv.rooms.length)
     return (
-      <Modal title="Comms map" close={() => g.resume()}>
-        <p className="gk-hint">Comms wake up after you land on a dangerous world</p>
+      <Modal title="Ship computer" close={() => g.resume()}>
+        <p className="gk-hint">The computer finds a facility after you land on a dangerous world</p>
       </Modal>
     )
-  const x0 = Math.min(...lv.rooms.map((q) => q.x)) - cell / 2,
-    x1 = Math.max(...lv.rooms.map((q) => q.x)) + cell / 2,
-    z0 = Math.min(...lv.rooms.map((q) => q.z)) - cell / 2,
-    z1 = Math.max(...lv.rooms.map((q) => q.z)) + cell / 2
+  const shown = lv.rooms.filter((q) => q.level === floor)
+  const x0 = Math.min(...shown.map((q) => q.x)) - cell / 2,
+    x1 = Math.max(...shown.map((q) => q.x)) + cell / 2,
+    z0 = Math.min(...shown.map((q) => q.z)) - cell / 2,
+    z1 = Math.max(...shown.map((q) => q.z)) + cell / 2
   const w = x1 - x0,
     d = z1 - z0
   const joined = [...lv.links].flatMap(([a, list]) =>
@@ -479,9 +492,20 @@ export function CommsPanel({ v, g, id, send }: P) {
     }
   })
   return (
-    <Modal title="Comms map" wide close={() => g.resume()}>
+    <Modal title="Ship computer" wide close={() => g.resume()}>
       <div className="gk-comms">
-        <svg viewBox={`${x0 - 2} ${z0 - 5} ${w + 4} ${d + 8}`} role="img" aria-label="Facility map">
+        <nav>
+          {Array.from({ length: lv.ground.descents.length + 1 }, (_, i) => (
+            <Btn key={i} size="small" on={floor === i + 1} onClick={() => setFloor(i + 1)}>
+              Level {i + 1}
+            </Btn>
+          ))}
+        </nav>
+        <svg
+          viewBox={`${x0 - 2} ${z0 - 5} ${w + 4} ${d + 8}`}
+          role="img"
+          aria-label={`Map of level ${floor}`}
+        >
           {joined.map(([a, b], i) => (
             <line key={i} x1={a.x} y1={a.z} x2={b.x} y2={b.z} className="way" />
           ))}
@@ -528,8 +552,10 @@ export function CommsPanel({ v, g, id, send }: P) {
           {lv.doors.map((q, i) => (
             <g
               key={i}
-              className={'door' + (v.doors[i] ? ' is-open' : '')}
-              onClick={() => !v.doors[i] && send({ type: 'remote', id: 'door', n: i })}
+              className={'door' + (v.doors[i] ? ' is-open' : '') + (v.doors[i] && !tech ? ' is-fixed' : '')}
+              onClick={() =>
+                (!v.doors[i] || tech) && send({ type: 'remote', id: v.doors[i] ? 'seal' : 'door', n: i })
+              }
             >
               <circle cx={q.x} cy={q.z} r={1.7} />
               {!v.doors[i] && (
@@ -611,9 +637,11 @@ export function CommsPanel({ v, g, id, send }: P) {
         </svg>
         <aside>
           <p>
-            {me.hero === 'rocky'
-              ? 'You reach comms from anywhere.'
-              : 'Guide the crew from here. Rocky can do this anywhere.'}
+            {tech
+              ? 'You can use this computer from anywhere.'
+              : me.hero === 'rocky'
+                ? 'You reach the computer from anywhere.'
+                : 'Guide the crew from here. Tech has more options.'}
           </p>
           <Btn
             icon={<Lightbulb size={16} />}
@@ -628,6 +656,45 @@ export function CommsPanel({ v, g, id, send }: P) {
                   ? `Lights ready in ${v.lightWait}`
                   : 'Turn all lights on'}
           </Btn>
+          {tech && (
+            <>
+              <Btn
+                icon={<Radar size={16} />}
+                disabled={v.scanWait > 0}
+                onClick={() => send({ type: 'remote', id: 'scan' })}
+              >
+                {v.reveal > 0
+                  ? `Scan running · ${Math.ceil(v.reveal)}`
+                  : v.scanWait
+                    ? `Scan ready in ${v.scanWait}`
+                    : 'Scan for movement'}
+              </Btn>
+              <Btn
+                icon={<Zap size={16} />}
+                disabled={v.patchWait > 0 || (!!v.power && !v.dark.length)}
+                onClick={() => send({ type: 'remote', id: 'patch' })}
+              >
+                {v.power && !v.dark.length
+                  ? 'Power is stable'
+                  : v.patchWait
+                    ? `Reroute ready in ${v.patchWait}`
+                    : 'Reroute the power'}
+              </Btn>
+              <Btn
+                icon={<Undo2 size={16} />}
+                disabled={!!v.tele.mode || v.tele.wait > 0 || !away}
+                onClick={() => send({ type: 'teleport', key: 'back' })}
+              >
+                {v.tele.mode
+                  ? 'Teleporter charging'
+                  : v.tele.wait
+                    ? `Teleporter ready in ${v.tele.wait}`
+                    : away
+                      ? 'Recall someone at random'
+                      : 'Everyone is aboard'}
+              </Btn>
+            </>
+          )}
           <p>
             <Megaphone size={16} />{' '}
             {v.decoyWait
@@ -635,7 +702,8 @@ export function CommsPanel({ v, g, id, send }: P) {
               : 'Click a room to play a decoy noise. Listeners love it'}
           </p>
           <p>
-            <Unlock size={16} /> Click a lock to open that door
+            <Unlock size={16} />{' '}
+            {tech ? 'Click a door to open it or seal it shut' : 'Click a lock to open that door'}
           </p>
           <p>
             Amber stairs connect {lv.ground.descents.length + 1} levels. The vault is on the lowest floor.
@@ -811,6 +879,7 @@ export function SettingsPanel({ g }: { g: Game }) {
             onChange={(e) => (setF(+e.target.value), localStorage.setItem('gk-fov', e.target.value))}
           />
         </label>
+        <Btn onClick={() => g.open('medals')}>Achievements</Btn>
         <Btn on={g.ui.third} onClick={() => (g.ui = { ...g.ui, third: !g.ui.third }) && g.onUi()}>
           {g.ui.third ? 'Third person' : 'First person'}
         </Btn>

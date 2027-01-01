@@ -8,12 +8,13 @@ class Grid {
     readonly lv: Level,
     readonly ox: number,
     readonly oz: number,
-    readonly size: number,
+    readonly size: number, // columns
+    readonly rows = size,
   ) {
     const g = lv.ground
-    this.open = new Uint8Array(size * size)
-    this.tall = new Float32Array(size * size)
-    for (let j = 0; j < size; j++)
+    this.open = new Uint8Array(size * rows)
+    this.tall = new Float32Array(size * rows)
+    for (let j = 0; j < rows; j++)
       for (let i = 0; i < size; i++) {
         const x = ox + i,
           z = oz + j,
@@ -35,7 +36,7 @@ class Grid {
   index(x: number, z: number) {
     const i = Math.round(x - this.ox),
       j = Math.round(z - this.oz)
-    return i < 0 || j < 0 || i >= this.size || j >= this.size ? -1 : i + j * this.size
+    return i < 0 || j < 0 || i >= this.size || j >= this.rows ? -1 : i + j * this.size
   }
   // Forget pockets behind furniture that nobody can walk to. Rooms behind closed doors stay.
   trim(from: V) {
@@ -43,7 +44,7 @@ class Grid {
     if (start < 0) return
     const { size } = this,
       door = new Set<number>(),
-      seen = new Uint8Array(size * size),
+      seen = new Uint8Array(this.open.length),
       queue = [start]
     for (const d of this.lv.doors)
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) door.add(this.index(d.x + a, d.z + b))
@@ -87,8 +88,9 @@ export class Nav {
     const R = Math.ceil(lv.ground.limit) + 2
     this.grids = lv.ground.limit ? [new Grid(lv, -R, -R, R * 2 + 1)] : [new Grid(lv, -6, -12, 26)]
     if (lv.rooms.length) {
-      const reach = lv.ground.descents.length === 1 ? 45 : indoorReach
-      this.grids.push(new Grid(lv, inside - reach, -reach, reach * 2 + 1))
+      const z0 = Math.floor(Math.min(...lv.rooms.map((q) => q.z))) - 7,
+        z1 = Math.ceil(Math.max(...lv.rooms.map((q) => q.z))) + 7
+      this.grids.push(new Grid(lv, inside - indoorReach.x, z0, indoorReach.x * 2 + 1, z1 - z0 + 1))
     }
     if (lv.gates[0]) {
       this.grids[0].trim(lv.gates[0].out)
@@ -128,9 +130,9 @@ export class Nav {
       const oldest = [...this.fields].sort((a, b) => a[1].at - b[1].at)[0][0]
       this.fields.delete(oldest)
     }
-    const next = new Int32Array(g.size * g.size).fill(-1),
-      far = new Uint16Array(g.size * g.size).fill(65535),
-      queue = new Int32Array(g.size * g.size)
+    const next = new Int32Array(g.open.length).fill(-1),
+      far = new Uint16Array(g.open.length).fill(65535),
+      queue = new Int32Array(g.open.length)
     let head = 0,
       tail = 0
     queue[tail++] = start

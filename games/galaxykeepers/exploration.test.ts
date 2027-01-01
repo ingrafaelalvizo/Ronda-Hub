@@ -61,7 +61,7 @@ describe('facility exploration', () => {
     for (let seed = 1; seed <= 10; seed++) {
       const lv = generate(seed % 2 ? 'moss' : 'violet', seed)
       const stairs = lv.rooms.filter((q) => q.type === 'stairs')
-      expect([1, 2]).toContain(stairs.length)
+      expect([2, 3]).toContain(stairs.length)
       expect(lv.vault.y).toBe(0.5 - stairs.length * 4)
       layouts.add(lv.rooms.map((q) => [q.x, q.z, q.chamber].join()).join('/'))
       const sizes = lv.rooms.map((q) => lv.rooms.filter((o) => o.chamber === q.chamber).length)
@@ -74,16 +74,16 @@ describe('facility exploration', () => {
       const nav = new Nav(lv)
       for (const c of lv.caches.filter((q) => q.room >= 0)) {
         expect(c.y).toEqual(lv.rooms[c.room].y)
-        expect(nav.distance(lv.gates[0].in, frontOf(c), 0)).toBeLessThan(400)
+        expect(nav.distance(lv.gates[0].in, frontOf(c), 0)).toBeLessThan(700)
       }
     }
     expect(layouts.size).toBeGreaterThan(6)
   })
 
-  it('walks down and back up both staircases and casts to the correct floor', () => {
+  it('walks down and back up every staircase and casts to the correct floor', () => {
     const lv = generate('violet', 50)
     const stairs = lv.rooms.filter((q) => q.type === 'stairs')
-    expect(stairs).toHaveLength(2)
+    expect([2, 3]).toContain(stairs.length)
     for (const t of stairs) {
       for (const dir of [1, -1]) {
         const b = body('quill')
@@ -101,11 +101,13 @@ describe('facility exploration', () => {
     }
   })
 
-  it('limits ambient creatures while keeping the deep guard and nighttime threats', () => {
+  it('keeps most creatures below the entry floor and a guard by the vault', () => {
     const { s } = land('violet')
     const inside = s.mobs.filter((m) => isInside(m.x))
     expect(inside.length).toBeGreaterThan(1)
-    expect(inside.length).toBeLessThanOrEqual(6)
+    expect(inside.length).toBeLessThanOrEqual(10)
+    const deep = inside.filter((m) => s.level.rooms[s.roomOf(m)].level > 1)
+    expect(deep.length).toBeGreaterThan(inside.length / 2)
     expect(inside.some((m) => Math.hypot(m.x - s.level.vault.x, m.z - s.level.vault.z) < 5)).toBe(true)
     expect(inside.every((m) => m.y >= s.level.ground.elevation(m.x, m.z))).toBe(true)
     expect(s.stash.filter((q) => q === 'nest').length).toBeLessThanOrEqual(1)

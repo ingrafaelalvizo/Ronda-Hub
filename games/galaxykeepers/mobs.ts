@@ -64,6 +64,8 @@ export type Beast = V & {
   skin?: number // hero worn by a Skinwalker, 1 based
   floor?: number
   spent?: boolean // already raged or fled once
+  met?: number // when it last stood and watched somebody
+  eyed?: number // seconds the victim has looked back
 }
 export function beast(id: number, kind: MobId, at: V, hp: number, elite = false): Beast {
   const max = Math.round(mobs[kind].hp * hp * (elite ? 2.6 : 1))
@@ -188,27 +190,24 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
     if (m.kind !== 'listener' && !(m.kind === 'mimic' && m.state === 'hide'))
       for (const q of s.crew) {
         if (!prey(q)) continue
-        const d = flat(q.body, m),
-          bait = q.taunt > 0 && d < 17
+        const d = flat(q.body, m)
         // Each hunter has an escape that doesn't require a weapon.
-        if (!bait) {
+        {
           if (m.kind === 'bearer' && d > 1.4 && Math.hypot(q.body.vx, q.body.vz) < 0.45) continue
           if (m.kind === 'hart' && (!s.night || !q.light) && !q.body.run && d > (q.body.crouch ? 2.6 : 10))
             continue
-          if (m.kind === 'widow' && !q.light && d > 3.8) continue
         }
         const sight =
           spec.sight * (q.body.crouch ? 0.6 : 1) * (s.night && !isInside(m.x) ? 1.35 : 1) * (1 + depth * 0.09)
-        if (!bait && (d > sight || !g.sees(eye, { x: q.body.x, y: q.body.y + eyeOf(q.body), z: q.body.z })))
-          continue
-        const v = d - (bait ? 100 : 0) - (q === target ? 3 : 0)
+        if (d > sight || !g.sees(eye, { x: q.body.x, y: q.body.y + eyeOf(q.body), z: q.body.z })) continue
+        const v = d - (q === target ? 3 : 0)
         if (v < score) {
           score = v
           best = q
         }
       }
     if (best) {
-      if (!target && s.time - m.cry > 6 && m.kind !== 'hart' && m.kind !== 'widow' && m.kind !== 'bearer') {
+      if (!target && s.time - m.cry > 6 && m.kind !== 'hart' && m.kind !== 'bearer') {
         m.cry = s.time
         s.event('cry', m, { b: mobIds.indexOf(m.kind) })
       }
@@ -217,8 +216,7 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
       m.seen = s.time
       m.last = { x: best.body.x + best.body.vx * 1.4, y: best.body.y, z: best.body.z + best.body.vz * 1.4 }
     } else if (m.kind !== 'listener') {
-      const memory =
-        m.kind === 'bearer' ? 0.35 : m.kind === 'hart' || m.kind === 'widow' ? 0.8 : 1.5 + depth * 0.65
+      const memory = m.kind === 'bearer' ? 0.35 : m.kind === 'hart' ? 0.8 : 1.5 + depth * 0.65
       if (s.time - m.seen > memory) target = undefined
     }
     if (!target && m.target) {
@@ -398,6 +396,43 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
       set(m, 'idle')
     }
     return
+  }
+
+  // It does not attack at first. It stands at the far end of the light and looks, and then it is gone.
+  if (m.state === 'lurk') {
+    go(0, undefined)
+    if (!target || m.hp < m.max || d < 5.5 || m.rage > 0) {
+      set(m, target ? 'chase' : 'idle')
+    } else {
+      turn(m, target.body.x, target.body.z, dt, 1.4)
+      const q = target.body,
+        v = look(q.yaw, q.pitch),
+        stared = (v.x * (m.x - q.x) + v.z * (m.z - q.z)) / (d || 1) > 0.86
+      if (stared && visible) m.eyed = (m.eyed ?? 0) + dt
+      if ((m.eyed ?? 0) < 1.5 && m.t < 5.5) return
+      const back = s.random() < 0.6 ? around(s, m, target) : undefined
+      if (back) {
+        // Steps out of sight and comes back through another door.
+        m.goal = { ...back }
+        m.target = ''
+        m.last = { ...q }
+        return set(m, 'flee')
+      }
+      set(m, 'chase')
+    }
+  } else if (
+    target &&
+    visible &&
+    isInside(m.x) &&
+    (m.kind === 'brute' || m.kind === 'bearer' || m.kind === 'skitter') &&
+    (m.state === 'idle' || m.state === 'walk') &&
+    m.hp === m.max &&
+    d > 7 &&
+    s.time - (m.met ?? -99) > 24
+  ) {
+    m.met = s.time
+    m.eyed = 0
+    return set(m, 'lurk')
   }
 
   switch (m.kind) {
@@ -652,7 +687,7 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
     }
     move(0)
     if (m.t < spec.wind * (m.rage > 0 ? 0.7 : 1)) return
-    if ((m.kind === 'brute' || m.kind === 'widow') && d > spec.range * size + 0.8) {
+    if (m.kind === 'brute' && d > spec.range * size + 0.8) {
       // The wind-up turns into a straight charge.
       set(m, 'charge')
       s.event('charge', m)
@@ -672,7 +707,7 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
       s.event('crash', m)
       m.stun = 1.6
     }
-    if (hit || wall || m.t > (m.kind === 'widow' ? 0.63 : 1.15)) set(m, 'rest')
+    if (hit || wall || m.t > 1.15) set(m, 'rest')
     return
   }
   if (m.state === 'rest') {
@@ -686,7 +721,6 @@ export function stepMob(s: Sim, m: Beast, dt: number) {
   if (target) {
     if (m.state !== 'chase') set(m, 'chase')
     if (d < spec.range * size && level && visible) return set(m, 'wind')
-    if (m.kind === 'widow' && visible && level && d > 3 && d < 8 && m.t > 0.6) return set(m, 'wind')
     if (m.kind === 'brute' && visible && level && d > 4.5 && d < 13 && m.t > 1.4) return set(m, 'wind')
     // Blinkers burst forward when eyes turn away, then settle into a normal pursuit.
     const burst = m.kind === 'stalker' && m.t < 1.2

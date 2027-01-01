@@ -17,6 +17,81 @@ export type Indoor = {
   beacons: { g: T.Object3D; room: number }[]
   spin: T.Object3D[]
 }
+// Stencil lettering from flat bars, the kind sprayed on a bulkhead.
+const bars: Record<string, string> = {
+  '0': 'abcdef',
+  '1': 'bc',
+  '2': 'abged',
+  '3': 'abgcd',
+  '4': 'fgbc',
+  '5': 'afgcd',
+  '6': 'afgedc',
+  '7': 'abc',
+  '8': 'abcdefg',
+  '9': 'abcdfg',
+  A: 'abcefg',
+  B: 'abcdefg',
+  C: 'afed',
+  E: 'afged',
+  F: 'afge',
+  H: 'fbgec',
+  L: 'fed',
+  P: 'abfge',
+  '-': 'g',
+}
+export function stencil(
+  c: Clay,
+  text: string,
+  x: number,
+  y: number,
+  z: number,
+  h: number,
+  color: number,
+  glow = 0,
+) {
+  const w = h * 0.52,
+    t = h * 0.15,
+    o: Finish = { rough: 0.9, glow, bevel: 0 }
+  ;[...text].forEach((ch, i) => {
+    const cx = x - (i - (text.length - 1) / 2) * h * 0.8
+    for (const k of bars[ch] ?? '')
+      if (k === 'a' || k === 'd' || k === 'g')
+        c.box(color, cx, y + (k === 'a' ? h / 2 : k === 'd' ? -h / 2 : 0), z, w * 0.86, t, 0.012, o)
+      else
+        c.box(
+          color,
+          cx + (k === 'b' || k === 'c' ? -w / 2 : w / 2),
+          y + (k === 'b' || k === 'f' ? h / 4 : -h / 4),
+          z,
+          t,
+          h * 0.4,
+          0.012,
+          o,
+        )
+  })
+}
+// Slanted warning tape on the face of a bar. Runs along x, or up the bar when `up` is set.
+export function hazard(c: Clay, x: number, y: number, z: number, length: number, wide: number, up = false) {
+  c.box(0x17181b, x, y, z, up ? wide : length, up ? length : wide, 0.012, { rough: 0.9, bevel: 0 })
+  const n = Math.max(2, Math.round(length / (wide * 1.5)))
+  for (let i = 0; i < n; i++) {
+    const u = ((i + 0.5) / n - 0.5) * length * 0.95
+    c.box(
+      0xd69b23,
+      x + (up ? 0 : u),
+      y + (up ? u : 0),
+      z,
+      up ? wide : wide * 0.5,
+      up ? wide * 0.5 : wide,
+      0.022,
+      {
+        rough: 0.85,
+        bevel: 0,
+        rot: [0, 0, up ? 0.42 : 0],
+      },
+    )
+  }
+}
 export function indoor(lv: Level): Indoor {
   const o: Indoor = {
       root: new T.Group(),
@@ -30,23 +105,26 @@ export function indoor(lv: Level): Indoor {
     },
     mood = moods[lv.biome],
     b = lv.biome,
+    organic = b === 'bones' || b === 'flesh',
     r = rng(lv.seed + 99)
   const wallMat = clayMaterial({
-      panels: b !== 'bones',
+      panels: !organic,
       coat: mood.coat,
       coatAmount: b === 'frost' ? 0.5 : 0.42,
       detail: 1.04,
-      wear: b === 'bones' ? 0.2 : 1,
+      wear: organic ? 0.2 : 1,
     }),
     propMat = clayMaterial({
       coat: mood.coat,
       coatAmount: 0.47,
       detail: 0.96,
-      wear: b === 'bones' ? 0.25 : 0.87,
+      wear: organic ? 0.25 : 0.87,
     })
   const steel: Finish = { metal: 0.6, rough: 0.5 },
-    organic = b === 'bones',
-    s: Finish = { metal: b === 'jungle' || organic ? 0 : 0.25, rough: 0.75 }
+    s: Finish = {
+      metal: b === 'jungle' || organic ? 0 : 0.25,
+      rough: b === 'flesh' ? 0.42 : b === 'void' ? 0.35 : 0.75,
+    }
   o.root.add(...o.clusters)
   const walls = lv.rooms.map(() => new Clay()),
     decor = lv.rooms.map(() => new Clay()),
@@ -159,6 +237,85 @@ export function indoor(lv: Level): Indoor {
       o.root.add(ring)
       o.spin.push(ring)
       o.glows.push({ x: q.x, y: 2, z: q.z - 2.4, color: hues[n], power: 9, range: 9, room: n, wired: true })
+    } else if (q.look === 'bed') {
+      // A steel table with straps. Some still have a shape under the sheet.
+      f.box(0x59626a, q.x, 0.6, q.z, q.w, 0.07, q.d, steel)
+      f.box(0x2b2f34, q.x, 0.67, q.z, q.w - 0.1, 0.09, q.d - 0.1, { rough: 0.9, bevel: 0.03 })
+      for (const k of [-1, 1])
+        for (const j of [-1, 1])
+          f.tube(
+            0x59626a,
+            q.x + k * (q.w / 2 - 0.12),
+            0.29,
+            q.z + j * (q.d / 2 - 0.1),
+            0.05,
+            0.58,
+            0.05,
+            steel,
+          )
+      f.limb(0x59626a, [q.x - 1, 0.6, q.z + 0.4], [q.x - 1, 1.9, q.z + 0.4], 0.018, 0.018, steel)
+      f.box(0x6a1f1c, q.x - 1, 1.75, q.z + 0.4, 0.16, 0.24, 0.06, { rough: 0.3 })
+      if (r() < 0.55) {
+        const cloth: Finish = { rough: 1 }
+        f.ball(0x9d9a8e, q.x - 0.74, 0.82, q.z, 0.34, 0.3, 0.3, cloth)
+        f.ball(0x96938a, q.x - 0.2, 0.84, q.z, 0.95, 0.36, 0.56, cloth)
+        f.ball(0x8f8c82, q.x + 0.5, 0.79, q.z, 1.05, 0.24, 0.46, cloth)
+        f.ball(0x8f8c82, q.x + 0.93, 0.84, q.z, 0.2, 0.3, 0.34, cloth)
+        f.ball(0x5a1714, q.x - 0.25, 0.95, q.z - 0.05, 0.44, 0.17, 0.3, cloth)
+        f.limb(0x8b7768, [q.x - 0.3, 0.72, q.z - 0.46], [q.x - 0.1, 0.3, q.z - 0.56], 0.04, 0.03, cloth)
+      } else
+        for (const k of [-0.5, 0, 0.5])
+          f.box(0x3b2a1d, q.x + k, 0.72, q.z, 0.08, 0.05, q.d + 0.03, { rough: 0.9 })
+    } else if (q.look === 'tank') {
+      // Specimen tube. Something folded hangs in the liquid.
+      const lit = r() < 0.6,
+        broken = !lit && r() < 0.5
+      f.tube(0x394048, q.x, 0.22, q.z, 1.4, 0.44, 1.4, { ...steel, sides: 18 })
+      f.tube(0x394048, q.x, 2.84, q.z, 1.4, 0.4, 1.4, { ...steel, sides: 18 })
+      for (let i = 0; i < 4; i++) {
+        const a = i * 1.571 + 0.785
+        f.tube(0x59626a, q.x + Math.cos(a) * 0.6, 1.52, q.z + Math.sin(a) * 0.6, 0.07, 2.3, 0.07, steel)
+      }
+      if (broken) {
+        for (let i = 0; i < 9; i++) {
+          const a = i * 0.7
+          f.box(
+            0x52706c,
+            q.x + Math.cos(a) * 0.53,
+            0.52 + r() * 0.25,
+            q.z + Math.sin(a) * 0.53,
+            0.02,
+            0.3 + r() * 0.5,
+            0.3,
+            {
+              rough: 0.06,
+              rot: [0, -a, r() * 0.3],
+            },
+          )
+        }
+        f.ball(0x1f3a30, q.x, 0.02, q.z - 1, 2.1, 0.03, 1.5, { rough: 0.05 })
+      } else {
+        f.tube(lit ? 0x2c6b58 : 0x16241f, q.x, 1.54, q.z, 1.06, 2.2, 1.06, {
+          sides: 20,
+          rough: 0.06,
+          glow: lit ? 0.22 : 0,
+          bevel: 0.01,
+        })
+        // The shape presses against the glass.
+        const pale = lit ? 0x0c1f19 : 0x0a0f0d,
+          g: Finish = { rough: 0.5 },
+          a = r() * 6.28
+        f.at(q.x, 1.5, q.z, 0, a, 0, () => {
+          f.ball(pale, 0, 0.52, -0.43, 0.34, 0.42, 0.22, g)
+          f.ball(pale, 0, 0.02, -0.4, 0.46, 0.66, 0.26, g)
+          for (const k of [-1, 1]) {
+            f.limb(pale, [k * 0.2, 0.22, -0.44], [k * 0.3, -0.25, -0.44], 0.05, 0.035, g)
+            f.limb(pale, [k * 0.3, -0.25, -0.44], [k * 0.14, 0.34, -0.5], 0.035, 0.03, g)
+            f.limb(pale, [k * 0.13, -0.3, -0.42], [k * 0.22, -0.9, -0.44], 0.06, 0.03, g)
+          }
+        })
+        if (lit) o.glows.push({ x: q.x, y: 1.6, z: q.z, color: 0x58d8a8, power: 1.5, range: 4.6, room: n })
+      }
     } else if (q.look === 'nest') {
       for (let i = 0; i < 9; i++) {
         const a = i * 0.7,
@@ -384,6 +541,222 @@ export function indoor(lv: Level): Indoor {
     // Cover the extra height above the lower lintel.
     c.box(mood.wall, a.x, 5.1, a.z + cell / 2, 3.8, 1.5, 0.5, s)
   }
+  // Pipes, grilles and floor markings near the entrance. The farther down, the more something has happened here.
+  const blood = b === 'void' ? 0x0d0f16 : 0x3d0d0b
+  function dress(n: number) {
+    const a = lv.rooms[n],
+      f = decor[n],
+      h = cell / 2 - 0.26,
+      deep = Math.min(1, (a.level - 1) / 3 + a.depth * 0.02),
+      clear = (x: number, z: number, k: number) =>
+        !lv.ground.chasmAt(x, z, k) && !lv.ground.hit(x, a.y, z, k, 1, 0.1)
+    const walls4 = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]
+    // Solid stretch of wall at offset u, and free of furniture.
+    const bare = (dx: number, dz: number, u: number, y = 1.5) => {
+      const x = a.x + dx * (cell / 2) + (dx ? 0 : u),
+        z = a.z + dz * (cell / 2) + (dz ? 0 : u)
+      return (
+        [-0.5, 0.5].every((k) =>
+          lv.ground.hit(x + (dx ? 0 : k), a.y + y, z + (dz ? 0 : k), 0.02, 0.2, 0.05),
+        ) &&
+        !lv.caches.some((q) => q.room === n && Math.hypot(q.x - x, q.z - z) < 1.7) &&
+        !(lv.breaker && Math.hypot(lv.breaker.x - x, lv.breaker.z - z) < 1.6)
+      )
+    }
+    const face = (dx: number, dz: number, u: number, draw: () => void) =>
+      f.at(
+        a.x + dx * h + (dx ? 0 : u),
+        0,
+        a.z + dz * h + (dz ? 0 : u),
+        0,
+        Math.atan2(-dx, -dz) + Math.PI,
+        0,
+        draw,
+      )
+    if (a.type !== 'hall' && !organic)
+      for (const [dx, dz] of walls4) {
+        const u = (r() - 0.5) * 7
+        if (r() < 0.55 && bare(dx, dz, u))
+          face(dx, dz, u, () => {
+            const k = r()
+            if (k < 0.3) {
+              // Return-air grille, sometimes pushed out from behind.
+              const bent = r() < 0.3 + deep * 0.5
+              f.box(0x0a0b0d, 0, 2.15, 0.01, 1.1, 0.72, 0.03, { rough: 1 })
+              if (!bent || r() < 0.5)
+                f.at(0, bent ? 1.85 : 2.15, bent ? -0.16 : -0.02, bent ? 0.5 : 0, 0, bent ? 0.2 : 0, () => {
+                  for (let i = 0; i < 7; i++)
+                    f.box(0x59626a, 0, -0.3 + i * 0.1, 0, 1.08, 0.035, 0.05, { ...steel, rot: [0.5, 0, 0] })
+                  for (const q of [-1, 1]) f.box(0x59626a, q * 0.56, 0, 0, 0.06, 0.78, 0.07, steel)
+                })
+            } else if (k < 0.65) {
+              // A bundle of risers with valves.
+              for (let i = 0; i < 3; i++) {
+                f.tube(
+                  [0x6d5a45, 0x59626a, 0x7a3a2c][i],
+                  -0.3 + i * 0.3,
+                  a.tall / 2,
+                  -0.1,
+                  0.12 + i * 0.03,
+                  a.tall,
+                  0.12 + i * 0.03,
+                  {
+                    ...steel,
+                    sides: 10,
+                  },
+                )
+                f.box(0x3a3f4a, -0.3 + i * 0.3, 0.9 + i * 0.5, -0.1, 0.22, 0.07, 0.24, steel)
+              }
+              f.ring(0x9c2f22, 0.3, 1.4, -0.26, 0.15, 0.022, { rough: 0.7 })
+            } else if (k < 0.85) {
+              f.box(0x4b525b, 0, 1.55, -0.07, 0.72, 0.95, 0.2, { ...steel, bevel: 0.03 })
+              f.box(0x1a1c20, 0.05, 1.72, -0.18, 0.4, 0.26, 0.02, { rough: 0.3 })
+              hazard(f, 0, 1.17, -0.18, 0.6, 0.1)
+              f.limb(0x1c1e22, [0.2, 1.1, -0.06], [0.24, 0.05, -0.06], 0.02, 0.02)
+            } else stencil(f, 'F' + a.level, 0, 2.05, -0.008, 0.8, 0xc9bfa6)
+          })
+      }
+    // Warning lines where a corridor begins, and a drain in the middle.
+    if (a.type === 'hall' && !organic) {
+      for (const [dx, dz] of walls4)
+        if (r() < 0.5 && !lv.ground.hit(a.x + dx * (cell / 2), a.y + 1, a.z + dz * (cell / 2), 0.3, 0.5, 0.1))
+          f.at(a.x + dx * 2.2, 0.006, a.z + dz * 2.2, Math.PI / 2, 0, dx ? Math.PI / 2 : 0, () =>
+            hazard(f, 0, 0, 0, 3.6, 0.2),
+          )
+      for (const sx of [-1, 1])
+        for (const sz of [-1, 1]) {
+          f.at(a.x + sx * 2.045, 0, a.z + sz * 3.6, 0, (sx * Math.PI) / 2, 0, () => {
+            if (r() < 0.4) stencil(f, 'F' + a.level, 0, 1.75, 0, 0.5, 0xc9bfa6)
+            f.box(0x59626a, 0, 2.5, -0.03, 2.9, 0.09, 0.09, steel)
+            f.box(0x6d5a45, 0, 2.64, -0.05, 2.9, 0.13, 0.13, steel)
+          })
+        }
+    }
+    if (b === 'flesh') {
+      // The walls have grown over. Cords cross the ceiling and hang.
+      for (let i = 0; i < 9; i++) {
+        const [dx, dz] = walls4[i % 4],
+          u = (r() - 0.5) * 9
+        if (!bare(dx, dz, u)) continue
+        face(dx, dz, u, () => {
+          let px = 0,
+            py = 0
+          for (let k = 0; k < 4; k++) {
+            const nx = px + (r() - 0.5) * 0.9,
+              ny = py + 0.9
+            f.limb(0x6e1f20, [px, py, -0.05], [nx, ny, -0.05], 0.11 - k * 0.02, 0.09 - k * 0.02, {
+              rough: 0.25,
+              sides: 6,
+              plain: true,
+            })
+            px = nx
+            py = ny
+          }
+          if (r() < 0.45)
+            f.ball(0xd8b49a, 0.3, 1.5, -0.07, 0.26, 0.26, 0.16, { rough: 0.1 }).ball(
+              0x160505,
+              0.3,
+              1.5,
+              -0.15,
+              0.11,
+              0.13,
+              0.05,
+              { rough: 0.05 },
+            )
+        })
+      }
+      for (let i = 0; i < 5; i++) {
+        const x = a.x + (r() - 0.5) * 9,
+          z = a.z + (r() - 0.5) * 9
+        f.limb(0x7a2a28, [x, a.tall, z], [x + 0.1, a.tall - 0.5 - r() * 0.9, z], 0.05, 0.015, {
+          rough: 0.2,
+          sides: 6,
+        })
+      }
+    }
+    if (a.type === 'hooks' || (deep > 0.55 && a.type === 'pillars')) {
+      // Chains from the ceiling. Some carry a wrapped body at head height.
+      for (let i = 0; i < 9; i++) {
+        const x = a.x + ((i % 3) - 1) * 2.9 + (r() - 0.5),
+          z = a.z + (Math.floor(i / 3) - 1) * 2.9 + (r() - 0.5),
+          low = a.tall - 0.9 - r() * 0.7
+        if (!clear(x, z, 0.3)) continue
+        for (let y = a.tall - 0.05, k = 0; y > low; y -= 0.11, k++)
+          f.box(0x4b4038, x, y, z, k % 2 ? 0.02 : 0.055, 0.1, k % 2 ? 0.055 : 0.02, { ...steel, bevel: 0 })
+        if (a.type === 'hooks' && r() < 0.5) {
+          const cloth: Finish = { rough: 0.95 },
+            t = low - 0.1
+          f.ball(0x7d786a, x, t - 0.15, z, 0.34, 0.42, 0.34, cloth)
+          f.ball(0x757062, x, t - 0.78, z, 0.56, 1.1, 0.48, cloth)
+          f.ball(0x6a6558, x, t - 1.45, z, 0.4, 0.8, 0.36, cloth)
+          f.ball(blood, x + 0.05, t - 1.7, z, 0.33, 0.36, 0.33, { rough: 0.5 })
+          for (const k of [-0.45, -0.95, -1.4])
+            f.ring(0x3b2f22, x, t + k, z, 0.24, 0.018, { rough: 1, rot: [1.57, 0.1, 0] })
+          f.ball(blood, x, 0.012, z, 0.9 + r() * 0.6, 0.02, 0.8, { rough: 0.25 })
+        } else f.ring(0x6a5f55, x, low - 0.1, z, 0.09, 0.017, steel)
+      }
+    }
+    // Traces.
+    if (r() < deep * 0.75) {
+      const t = r() * 6.28,
+        len = 1.5 + r() * 2.5,
+        x0 = a.x + (r() - 0.5) * 4,
+        z0 = a.z + (r() - 0.5) * 4
+      for (let i = 0; i < 9; i++) {
+        const x = x0 + Math.cos(t) * len * (i / 8),
+          z = z0 + Math.sin(t) * len * (i / 8)
+        if (clear(x, z, 0.35))
+          f.ball(blood, x, 0.008, z, 0.62 - i * 0.03, 0.014, 0.34, {
+            rough: 0.35,
+            rot: [0, -t + (r() - 0.5) * 0.3, 0],
+          })
+      }
+    }
+    if (a.type !== 'hall' && r() < deep * 0.8) {
+      const [dx, dz] = walls4[Math.floor(r() * 4)],
+        u = (r() - 0.5) * 7
+      if (bare(dx, dz, u))
+        face(dx, dz, u, () => {
+          if (r() < 0.5)
+            for (let i = 0; i < 5; i++)
+              f.box(
+                0x0c0b0b,
+                -0.26 + i * 0.13,
+                1.5 - Math.abs(i - 2) * 0.07,
+                0,
+                0.022,
+                0.9 + r() * 0.3,
+                0.014,
+                {
+                  rough: 1,
+                  bevel: 0,
+                  rot: [0, 0, 0.28],
+                },
+              )
+          else
+            for (let i = 0; i < 23; i++)
+              f.box(
+                0xb9b09a,
+                -0.8 + (i % 12) * 0.13,
+                1.72 - Math.floor(i / 12) * 0.34,
+                0,
+                0.018,
+                0.24,
+                0.012,
+                {
+                  rough: 1,
+                  bevel: 0,
+                  rot: [0, 0, i % 6 === 5 ? 1.1 : (r() - 0.5) * 0.15],
+                },
+              )
+        })
+    }
+  }
   const joins = new Set<string>()
   // Emergency tape and depth lights stay visible with the breaker off. They
   // share the room mesh, so even a long shaft costs no extra lights or draws.
@@ -492,6 +865,7 @@ export function indoor(lv: Level): Indoor {
         })
     }
     fixture(n)
+    dress(n)
     // Green signs mark the doors that lead back to the main entrance.
     for (const k of lv.links.get(n) ?? []) {
       const t = lv.rooms[k],
@@ -524,7 +898,21 @@ export function indoor(lv: Level): Indoor {
       if (p.kind === 'frame') {
         for (const k of [-1, 1]) c.box(mood.trim, k * 1.27, 1.35, 0, 0.18, 2.7, 0.72, { ...s, bevel: 0.04 })
         c.box(mood.trim, 0, 2.74, 0, 2.7, 0.18, 0.72, { ...s, bevel: 0.04 })
-        c.box(0xe9b949, 0, 0.012, 0, 2.3, 0.02, 0.5, { rough: 0.9 })
+        c.box(0x22252a, 0, 0.012, 0, 2.36, 0.02, 0.66, { rough: 0.8 })
+        for (let i = 0; i < 7; i++)
+          c.box(0xd69b23, -0.99 + i * 0.33, 0.022, 0, 0.15, 0.012, 0.62, {
+            rough: 0.9,
+            bevel: 0,
+            rot: [0, 0.5, 0],
+          })
+        for (const z of [-1, 1])
+          c.at(0, 0, z * 0.365, 0, z > 0 ? Math.PI : 0, 0, () => {
+            for (const k of [-1, 1]) hazard(c, k * 1.27, 0.72, 0, 1.3, 0.16, true)
+            if (organic) return
+            // Sector plate, with the floor number first.
+            c.box(0x23272c, 0, 3.02, 0, 0.96, 0.4, 0.05, { ...steel, bevel: 0.02 })
+            stencil(c, 'F' + lv.rooms[n].level + (n % 10), 0, 3.02, -0.035, 0.24, 0xe8a13a, 0.35)
+          })
       } else {
         for (const k of [-1, 1]) {
           c.box(0x6d7480, k * 0.66, 0.6, 0, 0.14, 1.24, 0.66, steel)
@@ -554,6 +942,8 @@ export function indoor(lv: Level): Indoor {
     c.at(g.in.x + dx * 0.68, 0, g.in.z + dz * 0.68, 0, dx ? Math.PI / 2 : 0, 0, () => {
       c.box(0x3a3f4a, 0, 1.4, 0, 2.5, 2.8, 0.14, steel)
       c.box(0x15171c, 0, 1.4, 0, 0.05, 2.7, 0.18)
+      for (const z of [-1, 1])
+        c.at(0, 0, z * 0.08, 0, z > 0 ? Math.PI : 0, 0, () => hazard(c, 0, 0.5, 0, 2.4, 0.24))
       for (const k of [-1, 1])
         c.box(0xe9b949, k * 1.3, 1.4, 0, 0.16, 2.9, 0.24, { rough: 0.7 }).box(
           0x3dff8a,
@@ -590,8 +980,14 @@ export function indoor(lv: Level): Indoor {
     g.rotation.y = d.along === 'z' ? Math.PI / 2 : 0
     c.box(0x5a6270, 0, 1.36, 0, 2.44, 2.72, 0.3, { ...steel, bevel: 0.05 })
     c.box(0x3a3f4a, 0, 1.36, 0, 0.08, 2.7, 0.34, steel)
-    for (let i = 0; i < 7; i++)
-      c.box(i % 2 ? 0x22252d : 0xe9b949, -0.99 + i * 0.33, 0.4, 0, 0.33, 0.24, 0.33, { rough: 0.7 })
+    const deepRoom = lv.rooms[d.room]
+    for (const z of [-1, 1])
+      c.at(0, 0, z * 0.165, 0, z > 0 ? Math.PI : 0, 0, () => {
+        hazard(c, 0, 0.34, 0, 2.36, 0.26)
+        hazard(c, 0, 2.5, 0, 2.36, 0.16)
+        for (const y of [0.9, 1.9]) c.box(0x3f464f, 0, y, 0, 2.3, 0.07, 0.05, steel)
+        stencil(c, 'F' + deepRoom.level, -0.62, 1.42, -0.012, 0.58, 0xd9d2c0)
+      })
     for (const z of [-1, 1]) c.box(0xff4a3a, 0.5, 1.5, z * 0.17, 0.26, 0.36, 0.03, { glow: 2.4 })
     solid(g, c, doorMat)
     o.root.add(g)

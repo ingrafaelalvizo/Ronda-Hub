@@ -440,3 +440,529 @@ export function lid(
       )
   k.into(clay)
 }
+
+// ---- Anatomy for the creatures ---- Small parts are short sweeps, far cheaper than balls.
+export type Coat = (a: number, y: number, t?: number) => number
+const hue = new T.Color(),
+  hue2 = new T.Color()
+export const blend = (a: number, b: number, k: number) =>
+  hue
+    .setHex(a)
+    .lerp(hue2.setHex(b), Math.max(0, Math.min(1, k)))
+    .getHex()
+// Mottled skin with bruises and thin veins. `f` is the grain: higher for small bodies.
+export const mottle =
+  (base: number, dark: number, vein = dark, f = 1, seed = 0): Coat =>
+  (a, y) => {
+    const u = y * f,
+      n =
+        Math.sin(a * 2 + u * 7 + seed) + Math.sin(a * 3 - u * 12 + seed * 2) + Math.sin(a * 5 + u * 23) * 0.5,
+      line = Math.abs(Math.sin(a * 2.5 + Math.sin(u * 9 + seed) * 1.5 + u * 4))
+    return blend(blend(base, dark, n * 0.36 + 0.2), vein, line < 0.08 ? 0.5 : 0)
+  }
+export const knob = (
+  clay: Clay,
+  [x, y, z]: P3,
+  r: number,
+  color: number,
+  o: Finish & { flat?: number; seg?: number; long?: P3 } = {},
+) => {
+  const [u, v, w] = o.long ?? [0, r * 0.5, 0]
+  sweep(
+    clay,
+    [
+      [x - u, y - v, z - w],
+      [x + u, y + v, z + w],
+    ],
+    [r, r],
+    color,
+    { seg: 7, sub: 1, up: [0.01, 0.02, 1], ...o },
+  )
+}
+// A wet eye with one pinpoint of returned light.
+export function glint(
+  clay: Clay,
+  p: P3,
+  r: number,
+  color = 0x070708,
+  spark = 0xfff3dc,
+  size = 0.2,
+  glow = 2.6,
+) {
+  knob(clay, p, r, color, { rough: 0.05, seg: 10, long: [0, r * 0.12, 0] })
+  knob(clay, [p[0], p[1] + r * 0.1, p[2] - r * 1.02], r * size, spark, {
+    glow,
+    seg: 6,
+    long: [0, r * size * 0.2, 0],
+  })
+}
+// Hand with the wrist at the origin, fingers down and the palm to +z. The thumb sits on side `s`.
+export function hand(
+  clay: Clay,
+  s: number,
+  o: Finish & {
+    color: number
+    tip?: number
+    long?: number
+    spread?: number
+    curl?: number
+    thin?: number
+    fingers?: number
+    lite?: boolean
+  },
+) {
+  const { color, tip = color, long = 1, spread = 1, curl = 0.4, thin = 1, fingers = 4 } = o,
+    f: Finish = { rough: o.rough ?? 0.4 },
+    tone = (t: number) =>
+      t > 0.9
+        ? blend(tip, 0x17110f, 0.75)
+        : blend(color, tip, t * 0.9 + (Math.abs(Math.sin(t * 9.4)) < 0.25 ? 0.15 : 0))
+  sweep(
+    clay,
+    [
+      [0, 0.025, 0],
+      [0, -0.035, 0.002],
+      [0, -0.092, 0],
+    ],
+    [0.02, 0.036 * thin, 0.041 * thin],
+    color,
+    { ...f, flat: 0.44, seg: o.lite ? 6 : 9, sub: o.lite ? 1 : 3, up: [0, 0, 1] },
+  )
+  for (let i = 0; i < fingers; i++) {
+    const u = (i - (fingers - 1) / 2) * s,
+      l = (0.082 - Math.abs(i - (fingers - 1) * 0.4) * 0.008) * long,
+      x = u * 0.0215 * thin,
+      out = u * 0.13 * spread,
+      pt = (d: number, bend: number): P3 => [
+        x + Math.sin(out) * d * l,
+        -0.088 - Math.cos(bend) * d * l,
+        Math.sin(bend) * d * l,
+      ]
+    const a = pt(0.02, 0),
+      b = pt(0.55, curl * -0.25),
+      c = pt(0.98, curl * 0.35),
+      d = pt(1.35, curl * 0.95)
+    sweep(
+      clay,
+      [a, b, c, d],
+      [0.0115, 0.0085, 0.0102, 0.0072, 0.009, 0.0062, 0.0018].map((r) => r * thin),
+      tone,
+      { ...f, seg: o.lite ? 4 : 6, sub: o.lite ? 2 : 3, up: [0, 0, 1] },
+    )
+    if (o.lite) continue
+    // Tendon over the back of the hand.
+
+    sweep(
+      clay,
+      [
+        [x * 0.45, -0.01, -0.012],
+        [x, -0.086, -0.0135],
+      ],
+      [0.003, 0.0055],
+      color,
+      { ...f, seg: 4, sub: 1 },
+    )
+  }
+  sweep(
+    clay,
+    [
+      [s * 0.022 * thin, -0.022, 0.004],
+      [s * 0.055 * thin, -0.052 - 0.01 * long, 0.014],
+      [s * (0.064 + 0.012 * long) * thin, -0.07 - 0.035 * long, 0.018 + 0.01 * curl],
+    ],
+    [0.015, 0.011, 0.0115, 0.002].map((r) => r * thin),
+    tone,
+    { ...f, seg: o.lite ? 4 : 6, sub: o.lite ? 2 : 3, up: [0, 0, 1] },
+  )
+}
+// Ribs under tight skin. They follow a loft from the breastbone to the spine and sag toward the front.
+export function ribs(
+  clay: Clay,
+  rings: Ring[],
+  o: Finish & {
+    n: number
+    from: number
+    to: number
+    r: number
+    color: number
+    sag?: number
+    off?: number
+    end?: number
+  },
+  at?: P3,
+  rot?: P3,
+) {
+  const draw = () => {
+    for (let i = 0; i < o.n; i++)
+      for (const s of [-1, 1]) {
+        const y = o.from + ((o.to - o.from) * i) / (o.n - 1),
+          start = 0.32 + ((i * 7) % 3) * 0.07
+        sweep(
+          clay,
+          [0, 0.33, 0.66, 1].map((u) =>
+            on(
+              rings,
+              s * (start + ((o.end ?? 2.8) - start) * u),
+              y - (o.sag ?? 0.05) * (1 - u) ** 1.5,
+              (o.off ?? -0.12) * o.r,
+            ),
+          ),
+          [o.r * 0.55, o.r, o.r, o.r * 0.7],
+          o.color,
+          { rough: o.rough ?? 0.4, seg: 5, sub: 2 },
+        )
+      }
+  }
+  if (at) clay.at(...at, ...(rot ?? [0, 0, 0]), draw)
+  else draw()
+}
+// Row of small uneven teeth along a path. `h` is signed: up is positive.
+export function teeth(
+  clay: Clay,
+  n: number,
+  at: (u: number) => P3,
+  h: number,
+  w: number,
+  color = 0x9c8a63,
+  seed = 1,
+) {
+  for (let i = 0; i < n; i++) {
+    const [x, y, z] = at(n > 1 ? (i / (n - 1)) * 2 - 1 : 0),
+      k = Math.sin(i * 12.9 + seed * 4.1),
+      q = Math.sin(i * 7.3 + seed * 9.7)
+    if (q > 0.93) continue
+    sweep(
+      clay,
+      [
+        [x, y - h * 0.3, z],
+        [x + k * w * 0.35, y + h * (0.72 + q * 0.22), z + k * w * 0.3],
+      ],
+      [w * 0.5, w * (0.46 + k * 0.1)],
+      (t) => blend(0x3d2519, color, t * 1.5 + k * 0.2),
+      { rough: 0.25, seg: 5, sub: 1, flat: 0.62, up: [0, 0, 1] },
+    )
+  }
+}
+// Thin wet hair or skin that hangs down.
+export function strand(
+  clay: Clay,
+  [x, y, z]: P3,
+  length: number,
+  out: [number, number],
+  r: number,
+  color: number,
+  seed = 0,
+) {
+  const w = Math.sin(seed * 5.3) * length * 0.07
+  sweep(
+    clay,
+    [
+      [x, y, z],
+      [x + out[0], y - length * 0.3, z + out[1]],
+      [x + out[0] * 1.1 + w, y - length * 0.7, z + out[1] * 1.1 - w],
+      [x + out[0] * 0.9, y - length, z + out[1] * 0.9 + w],
+    ],
+    [r, r * 0.9, r * 0.6, r * 0.1],
+    color,
+    { rough: 0.3, seg: 3, sub: 2, flat: 0.5 },
+  )
+}
+// Gaunt human face without a lower jaw, chin line near y 0 and crown near 0.24. Width and depth stay human.
+export type Visage = {
+  skin: number
+  dark?: number
+  tall?: number // stretches the face
+  seg?: number
+  nose?: number // 1 keeps a nose, 0 leaves two slits
+  eyes?: 'pin' | 'white' | 'shut' | 'hole'
+  gape?: number // width of the mouth
+  rough?: number
+  skew?: number // lowers one eye and drags the mouth
+  teeth?: number
+  hair?: boolean // darkens the scalp
+}
+export const visageRings = (k = 1): Ring[] => [
+  { y: 0.022 * k, w: 0.034, d: 0.046, z: -0.022 },
+  { y: 0.05 * k, w: 0.05, d: 0.066, z: -0.014 },
+  { y: 0.1 * k, w: 0.064, d: 0.08, z: -0.002 },
+  { y: 0.155 * k, w: 0.073, d: 0.093, z: 0.008 },
+  { y: 0.205 * k, w: 0.064, d: 0.084, z: 0.014 },
+  { y: 0.238 * k, w: 0.034, d: 0.046, z: 0.018 },
+  { y: 0.246 * k, w: 0.004, d: 0.006, z: 0.02 },
+]
+export function visage(clay: Clay, o: Visage) {
+  const k = o.tall ?? 1,
+    { skin, nose = 1, eyes: look = 'pin', gape = 1, skew = 0 } = o,
+    dark = o.dark ?? blend(skin, 0x2a1518, 0.75),
+    deep = look === 'shut' ? 0.35 : 1,
+    ey = (s: number) => (0.118 + s * skew * 0.008) * k
+  const coat = mottle(skin, blend(skin, dark, 0.45), blend(skin, 0x3b2b45, 0.6), 9, 3)
+  const f: Face = {
+    rings: visageRings(k),
+    dents: [
+      [0.03, 0.137 * k, 0.02, 0.008 * k, 0.007],
+      [0.05, 0.096 * k, 0.014, 0.01 * k, 0.007],
+      [0.044, 0.06 * k, 0.014, 0.02 * k, -0.017],
+      [0.06, 0.15 * k, 0.014, 0.02 * k, -0.009],
+      ...(nose
+        ? ([
+            [0, 0.1 * k, 0.0075, 0.017 * k, 0.013 * nose],
+            [0, 0.083 * k, 0.011, 0.007 * k, 0.017 * nose],
+          ] as Dent[])
+        : ([[0, 0.088 * k, 0.014, 0.012 * k, -0.007]] as Dent[])),
+      [0, 0.03 * k, 0.03 * gape, 0.02 * k, -0.034],
+      [0.03, 0.118 * k, 0.0165, 0.0135 * k, look === 'shut' ? -0.006 : -0.024],
+    ],
+    eye: [0.03, 0.118 * k, 0.012],
+    skin,
+    rough: o.rough ?? 0.34,
+    seg: o.seg ?? 46,
+    paint: (x, y, _z, a, base) => {
+      const scalp = o.hair ? (y / k - 0.165 - Math.cos(a) * 0.035) * 32 : 0
+      if (Math.cos(a) < -0.1) return void base.setHex(blend(coat(a, y), 0x0f0c0b, scalp))
+      let hole = 0
+      for (const s of [-1, 1])
+        hole = Math.max(hole, Math.exp(-(((x - s * 0.03) / 0.019) ** 2) - ((y - ey(s)) / (0.0165 * k)) ** 2))
+      const mouth = Math.exp(-((x / (0.03 * gape)) ** 4) - ((y - 0.022 * k) / (0.024 * k)) ** 2),
+        slit = nose
+          ? 0
+          : Math.exp(-(((Math.abs(x) - 0.008) / 0.004) ** 2) - ((y - 0.086 * k) / (0.009 * k)) ** 2)
+      base.setHex(coat(a, y)).multiplyScalar(1 + Math.max(-0.6, Math.min(0.1, dentAt(f, x, y) * 22)))
+      base.lerp(hue.setHex(0x050203), Math.min(0.97, hole * 1.5 * deep))
+      base.lerp(hue.setHex(0x0d0304), Math.min(1, mouth * 1.5 + slit))
+      if (scalp > 0) base.lerp(hue.setHex(0x0f0c0b), Math.min(1, scalp))
+    },
+  }
+  skull(clay, f)
+  if (look === 'shut')
+    for (const s of [-1, 1]) {
+      // Skin grown over the sockets, with a puckered seam.
+      const at = (x: number, y: number): P3 => [x, y, depth(f, x, y) - 0.0005]
+      sweep(
+        clay,
+        [at(s * 0.014, ey(s)), at(s * 0.03, ey(s) - 0.003), at(s * 0.046, ey(s) + 0.001)],
+        [0.001, 0.0026, 0.001],
+        blend(skin, 0x3a1a1e, 0.7),
+        { seg: 4, sub: 3, rough: 0.4 },
+      )
+      for (let i = 0; i < 4; i++) {
+        const x = s * (0.018 + i * 0.008)
+        sweep(
+          clay,
+          [at(x - 0.001, ey(s) + 0.006), at(x + 0.001, ey(s) - 0.009)],
+          [0.0008, 0.001],
+          blend(skin, 0x3a1a1e, 0.55),
+          { seg: 3, sub: 1 },
+        )
+      }
+    }
+  else if (look !== 'hole')
+    for (const s of [-1, 1]) {
+      const p: P3 = [s * 0.03, ey(s), depth(f, s * 0.03, ey(s)) + 0.0045]
+      if (look === 'pin') glint(clay, p, 0.0115)
+      else {
+        knob(clay, p, 0.0135, 0x8f8878, { rough: 0.06, seg: 12, long: [0, 0.0008, 0] })
+        knob(clay, [p[0] - s * 0.002, p[1], p[2] - 0.0133], 0.0026, 0x050304, {
+          rough: 0.05,
+          seg: 7,
+          long: [0, 0.0004, 0],
+        })
+        knob(clay, [p[0] + 0.0035, p[1] + 0.004, p[2] - 0.0122], 0.0013, 0xfff3dc, {
+          glow: 2.2,
+          seg: 5,
+          long: [0, 0.0002, 0],
+        })
+      }
+    }
+  if (o.teeth !== 0)
+    teeth(
+      clay,
+      o.teeth ?? 15,
+      (u) => {
+        const x = u * 0.033 * gape,
+          y = (0.05 - u * u * 0.006) * k + skew * u * 0.003
+        return [x, y, -0.014 - 0.043 * Math.sqrt(1 - (u * 0.85) ** 2)]
+      },
+      -0.0125 * k,
+      0.0052 * gape,
+      0x94835c,
+      skin % 7,
+    )
+  return f
+}
+// Lower jaw for a visage. The hinge is at the origin, below the ears: place it at y 0.055, z 0.01.
+export function jawbone(
+  clay: Clay,
+  o: { skin: number; gape?: number; n?: number; long?: number; rough?: number },
+) {
+  const { skin, gape = 1, long = 1 } = o,
+    rough = o.rough ?? 0.34,
+    coat = mottle(skin, blend(skin, 0x3a1c20, 0.5), blend(skin, 0x3b2b45, 0.6), 9, 1),
+    w = 0.5 + gape * 0.5
+  loft(
+    clay,
+    [
+      { y: 0, w: 0.05 * w, d: 0.02 },
+      { y: 0.04 * long, w: 0.046 * w, d: 0.018 },
+      { y: 0.072 * long, w: 0.032 * w, d: 0.02 },
+      { y: 0.088 * long, w: 0.017 * w, d: 0.016 },
+    ],
+    {
+      color: (a, y) => (Math.cos(a) < -0.35 ? 0x1b0608 : coat(a, y)),
+      rough,
+      seg: 18,
+      sub: 3,
+      round: [0.5, 0.9],
+    },
+    [0, -0.034, 0.002],
+    [-Math.PI / 2, 0, 0],
+  )
+  for (const s of [-1, 1])
+    sweep(
+      clay,
+      [
+        [s * 0.055 * w, 0.006, 0.004],
+        [s * 0.052 * w, -0.018, -0.012],
+        [s * 0.042 * w, -0.03, -0.045 * long],
+      ],
+      [0.007, 0.01, 0.009],
+      blend(skin, 0x3a1c20, 0.2),
+      { rough, seg: 6, sub: 2 },
+    )
+  // Tongue and lower teeth.
+  sweep(
+    clay,
+    [
+      [0, -0.022, 0.002],
+      [0.004, -0.012, -0.035 * long],
+      [0.002, -0.02, -0.07 * long],
+    ],
+    [0.018, 0.019, 0.008],
+    0x35131a,
+    { rough: 0.15, flat: 0.45, seg: 7, sub: 2 },
+  )
+  teeth(
+    clay,
+    o.n ?? 14,
+    (u) => [u * 0.036 * w, -0.018, -0.03 * long - 0.048 * long * Math.sqrt(1 - (u * 0.85) ** 2)],
+    0.012,
+    0.005 * gape,
+    0x8c7b55,
+    5,
+  )
+}
+// Strings of skin that still join the jaw to the face.
+export function sinew(clay: Clay, skin: number, n = 3, drop = 0.05) {
+  for (const s of [-1, 1])
+    for (let i = 0; i < n; i++)
+      sweep(
+        clay,
+        [
+          [s * (0.05 - i * 0.003), 0.062, -0.006 - i * 0.016],
+          [s * (0.047 - i * 0.004), 0.062 - drop * 0.5, -0.004 - i * 0.014],
+          [s * (0.05 - i * 0.003), 0.062 - drop, -0.008 - i * 0.012],
+        ],
+        [0.004, 0.0014, 0.0035],
+        blend(skin, 0x3b1418, 0.6),
+        { rough: 0.25, seg: 4, sub: 2 },
+      )
+}
+// Ear about one unit tall with its root at the origin. It opens to the front and leans to side `s`.
+export function auricle(clay: Clay, s: number, skin: number, inner: number, torn = 0, small = false) {
+  const f: Finish = { rough: 0.42 },
+    rim = blend(skin, 0x35191c, 0.3),
+    z: P3 = [0, 0, 1]
+  sweep(
+    clay,
+    [
+      [s * 0.1, -0.4, 0],
+      [s * 0.17, -0.16, 0.02],
+      [s * 0.21, 0.1, 0.05],
+      [s * 0.2, 0.32, 0.04],
+      [s * 0.15, 0.52, 0],
+    ],
+    [0.06, 0.13, 0.2, 0.235, 0.21, 0.09],
+    (t) =>
+      blend(
+        blend(inner, skin, Math.abs(t - 0.5) * 1.5 + Math.sin(t * 21) * 0.12),
+        0x120708,
+        1.1 - Math.abs(t - 0.36) * 5,
+      ),
+    { ...f, flat: 0.13, seg: small ? 8 : 14, sub: small ? 2 : 5, up: z },
+  )
+  sweep(
+    clay,
+    [
+      [s * 0.06, -0.42, -0.02],
+      [s * 0.19, -0.42, -0.02],
+      [s * 0.31, -0.16, -0.01],
+      [s * (0.43 - torn * 0.07), 0.1, 0.02],
+      [s * 0.43, 0.34, 0.01],
+      [s * (0.3 - torn * 0.05), 0.55, -0.04],
+      [s * 0.08, 0.56, -0.05],
+      [s * -0.05, 0.36, -0.04],
+      [s * 0.02, 0.14, -0.05],
+      [s * 0.16, 0.06, -0.04],
+    ],
+    [0.03, 0.05, 0.026, 0.018, 0.021, 0.026, 0.024, 0.027, 0.024, 0.01],
+    (t) => blend(skin, rim, Math.sin(t * 17) * 0.5 + 0.5),
+    { ...f, seg: small ? 5 : 7, sub: small ? 1 : 4, up: z },
+  )
+  for (const q of small ? [0] : [0, 1])
+    sweep(
+      clay,
+      [
+        [s * 0.11, -0.24, -0.03],
+        [s * 0.25, -0.08, -0.05],
+        [s * 0.29, 0.14, -0.04],
+        [s * (q ? 0.28 : 0.15), 0.36, -0.03],
+      ],
+      [0.014, 0.022, 0.018, 0.006],
+      blend(skin, inner, 0.4),
+      { ...f, seg: 6, sub: 3, up: z },
+    )
+  knob(clay, [s * 0.02, -0.04, -0.06], 0.036, skin, { ...f, long: [0, 0.04, 0] })
+  if (small) return
+  // Veins that branch behind the thin skin.
+  for (let i = 0; i < 4; i++)
+    sweep(
+      clay,
+      [
+        [s * 0.12, -0.02 + i * 0.03, 0.0],
+        [s * (0.24 + (i % 2) * 0.05), 0.02 + i * 0.13, -0.012],
+        [s * (0.38 - i * 0.05), 0.1 + i * 0.13, -0.008],
+      ],
+      [0.009, 0.006, 0.002],
+      blend(inner, 0x3a0d14, 0.7),
+      { seg: 4, sub: 2, rough: 0.3 },
+    )
+}
+// Human foot, ankle at the origin and toes toward -z.
+export function foot(clay: Clay, color: number, tip: number, o: { size?: number; rough?: number } = {}) {
+  const k = o.size ?? 1,
+    f: Finish = { rough: o.rough ?? 0.42 }
+  sweep(
+    clay,
+    [
+      [0, 0.03 * k, 0],
+      [0, -0.03 * k, 0.025 * k],
+      [0, -0.045 * k, -0.07 * k],
+      [0, -0.058 * k, -0.16 * k],
+    ],
+    [0.03 * k, 0.034 * k, 0.034 * k, 0.04 * k],
+    (t) => blend(color, tip, t * 0.5),
+    { ...f, flat: 0.62, seg: 8, sub: 2 },
+  )
+  for (let i = 0; i < 5; i++)
+    sweep(
+      clay,
+      [
+        [(i - 2) * 0.016 * k, -0.06 * k, -0.17 * k],
+        [(i - 2) * 0.021 * k, -0.052 * k, -0.21 * k],
+        [(i - 2) * 0.022 * k, -0.068 * k, -0.245 * k + Math.abs(i - 1) * 0.008 * k],
+      ],
+      [0.011 * k, 0.01 * k, 0.003 * k],
+      (t) => (t > 0.85 ? 0x1d1614 : tip),
+      { ...f, seg: 5, sub: 2 },
+    )
+}

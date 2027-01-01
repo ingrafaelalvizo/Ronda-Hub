@@ -10,17 +10,20 @@ function tick(b: Body, bits = 0) {
 }
 
 describe('weapon power packs', () => {
-  it.each(['blasters', 'scatter', 'arc', 'zapper'] as const)('pauses %s even with a held trigger', (id) => {
-    const b = body('quill')
-    equip(b, id)
-    const spec = weapons[id].pack!
-    for (let n = 0; !b.recharge && n < 600; n++) tick(b, bit.fire)
-    expect(b).toMatchObject({ cells: 0, shots: spec.cells, recharge: spec.seconds })
-    for (let n = 1; n < spec.seconds * 60; n++) tick(b, bit.fire)
-    expect(b.shots).toBe(spec.cells)
-    for (let n = 0; n < 3; n++) tick(b, bit.fire)
-    expect(b).toMatchObject({ shots: spec.cells + 1, cells: spec.cells - 1, recharge: 0 })
-  })
+  it.each(['blasters', 'scatter', 'pistol', 'smg', 'rifle'] as const)(
+    'pauses %s even with a held trigger',
+    (id) => {
+      const b = body('quill')
+      equip(b, id)
+      const spec = weapons[id].pack!
+      for (let n = 0; !b.recharge && n < 600; n++) tick(b, bit.fire)
+      expect(b).toMatchObject({ cells: 0, shots: spec.cells, recharge: spec.seconds })
+      for (let n = 1; n < spec.seconds * 60; n++) tick(b, bit.fire)
+      expect(b.shots).toBe(spec.cells)
+      for (let n = 0; n < 3; n++) tick(b, bit.fire)
+      expect(b).toMatchObject({ shots: spec.cells + 1, cells: spec.cells - 1, recharge: 0 })
+    },
+  )
   it('topping up early cannot be skipped by drawing or reselecting the same gun', () => {
     const b = body('quill')
     equip(b, 'blasters')
@@ -46,7 +49,7 @@ describe('weapon power packs', () => {
     expect(b.cells).toBe(weapons.blasters.pack!.cells)
     expect(b.shots).toBe(1)
     b.lock = Lock.free
-    equip(b, 'axe')
+    equip(b, 'sword')
     for (let n = 0; n < 150; n++) tick(b, bit.fire)
     expect(b.shots).toBeGreaterThan(3)
     expect(b.recharge).toBe(0)

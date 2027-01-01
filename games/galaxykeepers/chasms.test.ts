@@ -16,7 +16,7 @@ function crossing(bot = false) {
   if (!bot) s.join('f', 'Friend')
   s.phase = 'ground'
   s.at = 'moss'
-  s.level = generate(s.at, 38)
+  s.level = generate(s.at, 37)
   s.nav = new Nav(s.level)
   s.spawnIn = s.gloamAt = s.skinAt = 90
   const gap = s.level.ground.chasms[0]
@@ -52,7 +52,7 @@ describe('facility chasms', () => {
   })
 
   it('lines up the rendered platforms, depth and collision rays', () => {
-    const lv = generate('moss', 35)
+    const lv = generate('moss', 41)
     const g = lv.ground
     const gap = g.chasms[0]
     const mesh = indoor(lv).clusters[lv.rooms.indexOf(gap)]
@@ -69,7 +69,7 @@ describe('facility chasms', () => {
   })
 
   it('allows every hero to jump in either direction with a full bag and heavy cargo', () => {
-    const g = generate('moss', 38).ground
+    const g = generate('moss', 37).ground
     const q = g.chasms[0]
     for (const id of heroIds)
       for (const sign of [-1, 1]) {
@@ -106,7 +106,7 @@ describe('facility chasms', () => {
   })
 
   it('does not predict a last-second step back onto a ledge after falling', () => {
-    const g = generate('moss', 38).ground
+    const g = generate('moss', 37).ground
     const gap = g.chasms[0]
     const b = body('gamory')
     Object.assign(b, { x: gap.x - 2, y: gap.y, z: gap.z })
@@ -133,6 +133,7 @@ describe('facility chasms', () => {
     s.leave(friend.id)
     const mob = s.addMob('skitter', { x: gap.x - 4, y: gap.y, z: gap.z })!
     mob.yaw = yaw
+    mob.met = 0 // It has already stood and watched.
     let peak = 0
     for (let tick = 0; tick < 100; tick++) {
       s.time += dt

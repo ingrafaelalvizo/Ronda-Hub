@@ -1,6 +1,6 @@
 // The crew: sculpted bodies in layered clothes, faces that blink and react, and their animation.
 import * as T from 'three'
-import { clayMaterial, solid, type Clay, type ClayMaterial, type Finish } from './clay'
+import { clayMaterial, solid, type Clay, type ClayMaterial } from './clay'
 import { isLab, type HeroId, type WeaponId } from './data'
 import { joint, shape, weapon } from './models'
 import {
@@ -18,8 +18,27 @@ import {
   type Ring,
 } from './sculpt'
 import { Lock } from './walk'
+import {
+  band,
+  bell,
+  blend,
+  boot,
+  brass,
+  buckle,
+  cloth,
+  fist,
+  leather,
+  lump,
+  pouch,
+  shade,
+  steel,
+  wear,
+  type Costume,
+  type Part,
+} from './costumes'
 import type { Gesture } from './crewbot'
-import { dyeOf, dyes, gearOf } from './wardrobe'
+import { costumeOf, dyeOf, dyes, gearOf } from './wardrobe'
+import { afterBlend, beforeBlend, flicker, type Blend } from './ragdoll'
 
 export type Rig = {
   root: T.Group
@@ -44,6 +63,13 @@ export type Rig = {
   weapon?: { key: string; meshes: T.Object3D[] }
   outfit?: number
   headgear?: T.Mesh
+  parts: { mesh: T.Mesh; part: Part; side: number }[] // what a costume replaces
+  costume: number
+  belly: number // how far the front reaches from the hips, for lying face down
+  torn: number // suit damage, 0 to 1
+  scars?: { crack: T.Mesh; lamp: T.Mesh }
+  blend?: Blend // left by a ragdoll that just stopped
+  grip: T.Quaternion // where the weapon points, seen from the chest
   a: {
     phase: number
     swing: number
@@ -57,9 +83,10 @@ export type Rig = {
     nod: number
     hurt: number
     dance: number
+    aim: number // 0 low ready, 1 sights at the eye
+    hold: number // 0 hands still on their way to the weapon
   }
 }
-type Part = 'hips' | 'chest' | 'head' | 'armUp' | 'armLow' | 'legUp' | 'legLow' | 'tail' | 'skirt'
 type Build = {
   leg: [number, number] // thigh, shin
   arm: [number, number]
@@ -77,181 +104,6 @@ type Build = {
   fist: number // size of the hand
   draw: (part: Part, c: Clay, side: number) => void
 }
-const cloth: Finish = { rough: 0.92 },
-  leather: Finish = { rough: 0.5 },
-  steel: Finish = { metal: 0.85, rough: 0.35 },
-  brass: Finish = { metal: 0.9, rough: 0.3 }
-const shade = (hex: number, k: number) => new T.Color(hex).multiplyScalar(k).getHex()
-const blend = (a: number, b: number, k: number) => new T.Color(a).lerp(new T.Color(b), k).getHex()
-const lump = (a: number, at: number, w: number) =>
-  Math.exp(-((Math.atan2(Math.sin(a - at), Math.cos(a - at)) / w) ** 2))
-const bell = (v: number, at: number, w: number) => Math.exp(-(((v - at) / w) ** 2))
-
-// ---- Shared pieces ----
-// A fist closed around a grip at the hand joint. The grip runs along z.
-function fist(
-  c: Clay,
-  s: number,
-  size: number,
-  y: number,
-  color: number,
-  o: Finish & { tips?: number; claws?: number } = {},
-) {
-  const f: Finish = { rough: 0.55, ...o }
-  c.at(
-    0,
-    y,
-    -0.02,
-    0,
-    0,
-    0,
-    () => {
-      loft(
-        c,
-        [
-          { y: 0.095, w: 0.026, d: 0.03 },
-          { y: 0.06, w: 0.031, d: 0.041, x: s * 0.008 },
-          { y: 0.022, w: 0.025, d: 0.046, x: s * 0.024, n: 2.5 },
-          { y: -0.012, w: 0.016, d: 0.043, x: s * 0.034, n: 2.6 },
-        ],
-        { color, ...f, seg: 16, round: [0.4, 0.5] },
-      )
-      for (let i = 0; i < 4; i++) {
-        const z = -0.033 + i * 0.0225,
-          r = 0.0128 - Math.abs(i - 1.3) * 0.0009
-        sweep(
-          c,
-          [
-            [s * 0.036, 0.004, z],
-            [s * 0.033, -0.027, z],
-            [s * 0.004, -0.043, z],
-            [-s * 0.027, -0.026, z],
-            [-s * 0.027, 0.0, z],
-          ],
-          [r * 1.12, r, r * 0.92, r * 0.85],
-          o.tips ? (t) => (t > 0.45 ? o.tips! : color) : color,
-          { ...f, seg: 7, sub: 3 },
-        )
-        if (o.claws)
-          sweep(
-            c,
-            [
-              [-s * 0.027, 0.002, z],
-              [-s * 0.02, 0.018, z],
-            ],
-            [r * 0.6, 0.001],
-            o.claws,
-            { rough: 0.35, seg: 5, sub: 2 },
-          )
-      }
-      sweep(
-        c,
-        [
-          [s * 0.004, 0.055, -0.034],
-          [-s * 0.027, 0.035, -0.05],
-          [-s * 0.034, 0.006, -0.056],
-          [-s * 0.014, -0.016, -0.057],
-        ],
-        [0.016, 0.015, 0.0135, 0.0115],
-        o.tips ? (t) => (t > 0.6 ? o.tips! : color) : color,
-        { ...f, seg: 8, sub: 3 },
-      )
-    },
-    size,
-  )
-}
-// Boot with a separate sole. The toe points to the front.
-function boot(
-  c: Clay,
-  floor: number,
-  size: number,
-  color: number,
-  sole: number,
-  top: Ring[],
-  o: Finish & { cap?: number } = {},
-) {
-  const f: Finish = { rough: 0.5, ...o }
-  c.at(
-    0,
-    floor,
-    0,
-    0,
-    0,
-    0,
-    () => {
-      const lie: [number, number, number] = [-Math.PI / 2, 0, 0]
-      loft(
-        c,
-        [
-          { y: -0.078, w: 0.036, d: 0.034, z: 0.042 },
-          { y: -0.05, w: 0.047, d: 0.05, z: 0.054 },
-          { y: 0.0, w: 0.048, d: 0.058, z: 0.062 },
-          { y: 0.06, w: 0.049, d: 0.044, z: 0.05 },
-          { y: 0.12, w: 0.056, d: 0.034, z: 0.043 },
-          { y: 0.165, w: 0.05, d: 0.026, z: 0.037 },
-          { y: 0.19, w: 0.03, d: 0.018, z: 0.031 },
-        ],
-        { color: (_a, y) => (o.cap && y > 0.11 ? o.cap : color), ...f, seg: 18, round: [0.4, 0.7] },
-        [0, 0, 0],
-        lie,
-      )
-      loft(
-        c,
-        [
-          { y: -0.09, w: 0.036, d: 0.013, z: 0.013, n: 3 },
-          { y: -0.05, w: 0.053, d: 0.014, z: 0.014, n: 3 },
-          { y: 0.05, w: 0.05, d: 0.013, z: 0.013, n: 3 },
-          { y: 0.12, w: 0.062, d: 0.014, z: 0.014, n: 3 },
-          { y: 0.19, w: 0.045, d: 0.013, z: 0.014, n: 3 },
-        ],
-        { color: sole, rough: 0.9, seg: 18, round: [0.4, 1.2] },
-        [0, 0, 0],
-        lie,
-      )
-    },
-    size,
-  )
-  loft(c, top, { color, ...f, seg: 18 })
-}
-const band = (
-  c: Clay,
-  y: number,
-  w: number,
-  d: number,
-  h: number,
-  color: number,
-  f: Finish = leather,
-  z = 0,
-  x = 0,
-) =>
-  loft(
-    c,
-    [
-      { y: y - h / 2, w: w * 0.96, d: d * 0.96, z, x },
-      { y: y - h * 0.36, w, d, z, x },
-      { y: y + h * 0.36, w, d, z, x },
-      { y: y + h / 2, w: w * 0.96, d: d * 0.96, z, x },
-    ],
-    { color, ...f, seg: 24, sub: 1 },
-  )
-function buckle(c: Clay, x: number, y: number, z: number, w: number, h: number, color = 0xc9a14a) {
-  c.box(color, x, y, z, w, h, 0.014, { ...brass, bevel: 0.006 }).box(
-    0x2a211b,
-    x,
-    y,
-    z - 0.004,
-    w * 0.55,
-    h * 0.5,
-    0.012,
-    { rough: 0.6, bevel: 0.003 },
-  )
-}
-const pouch = (c: Clay, x: number, y: number, z: number, yaw: number, w: number, h: number, color: number) =>
-  c.at(x, y, z, 0, yaw, 0, () => {
-    c.box(color, 0, 0, 0, w, h, 0.045, { ...leather, bevel: 0.012 })
-      .box(shade(color, 0.8), 0, h * 0.2, -0.006, w * 1.06, h * 0.55, 0.045, { ...leather, bevel: 0.012 })
-      .ball(0xc9a14a, 0, -h * 0.02, -0.031, 0.012, 0.012, 0.008, brass)
-  })
 // Human style head. Every hero shifts the numbers.
 const headRings = (w: number, d: number, h: number, jaw: number, chin: number): Ring[] => [
   { y: -0.012, w: jaw * 0.55, d: 0.045, z: 0.006 },
@@ -2427,8 +2279,8 @@ const lab: Build = {
 }
 const builds: Record<HeroId, Build> = {
   tech: lab,
-  medic: lab,
   scout: lab,
+  soldier: lab,
   quill: {
     leg: [0.42, 0.42],
     arm: [0.28, 0.27],
@@ -2509,8 +2361,8 @@ const builds: Record<HeroId, Build> = {
 }
 const fabrics = {
   tech: enamel,
-  medic: enamel,
   scout: enamel,
+  soldier: enamel,
   quill: Q.coat,
   gamory: G.plum,
   daxer: D.hide,
@@ -2518,19 +2370,25 @@ const fabrics = {
   root: B.moss,
 }
 
+const suitOf = (id: HeroId, outfit: number) => (isLab(id) ? costumeOf(outfit) : 0)
 export function uniformColour(material: ClayMaterial, id: HeroId, outfit: number) {
   const color = dyes[dyeOf(outfit)][1]
-  material.userData.fabric.value.setHex(color ? fabrics[id] : 0)
+  material.userData.fabric.value.setHex(color ? (wear[suitOf(id, outfit)]?.fabric ?? fabrics[id]) : 0)
   material.userData.dye.value.setHex(color)
 }
 
 // Fit the hardware around the eyes and temples of each different head.
-function helmet(c: Clay, id: HeroId, gear: number) {
+function helmet(c: Clay, id: HeroId, gear: number, costume = 0) {
   const f = builds[id].face,
     [ex, ey] = f.eye,
-    width = isLab(id) ? 0.17 : Math.max(...f.rings.map((q) => q.w)) + (id === 'gamory' ? 0.022 : 0.011),
-    z = isLab(id) ? -0.221 : depth(f, ex, ey) - (id === 'rocky' ? 0.047 : 0.035),
-    accent = fabrics[id],
+    slim = costume > 0, // a bare welding mask instead of the round helmet
+    width = slim
+      ? 0.126
+      : isLab(id)
+        ? 0.17
+        : Math.max(...f.rings.map((q) => q.w)) + (id === 'gamory' ? 0.022 : 0.011),
+    z = slim ? -0.185 : isLab(id) ? -0.221 : depth(f, ex, ey) - (id === 'rocky' ? 0.047 : 0.035),
+    accent = wear[costume]?.fabric ?? fabrics[id],
     shell = 0x253148,
     alloy = 0x8593a8,
     light = 0x85fbff
@@ -2553,7 +2411,7 @@ function helmet(c: Clay, id: HeroId, gear: number) {
       c.box(alloy, side * width, ey, z * 0.48, 0.013, 0.038, 0.064, steel)
     }
   } else {
-    const top = isLab(id) ? 0.271 : id === 'rocky' ? 0.155 : id === 'root' ? 0.245 : 0.211
+    const top = slim ? 0.222 : isLab(id) ? 0.271 : id === 'rocky' ? 0.155 : id === 'root' ? 0.245 : 0.211
     if (gear === 4) {
       c.dome(accent, 0, top, 0.01, width * 2.43, 0.29, width * 2.47, cloth)
       c.tube(shell, 0, top, 0.01, width * 2.5, 0.053, width * 2.5, cloth)
@@ -2573,55 +2431,180 @@ function helmet(c: Clay, id: HeroId, gear: number) {
   }
 }
 
+// Part geometry is shared by everyone in the same suit. A number per part keeps the damage of two limbs from matching.
+function tailored(id: HeroId, costume: number, part: Part, side = 0) {
+  const suit = wear[isLab(id) ? costume : 0],
+    name = isLab(id) ? 'lab' + (suit ? costume : '') : id,
+    sided = ['armUp', 'armLow', 'legUp', 'legLow', 'skirt'].includes(part),
+    draw = suit?.draw ?? builds[id].draw
+  return seeded(
+    shape(`h/${name}/${part}${side}`, (c) => draw(part, c, side)),
+    bodyParts.indexOf(part) * 2 + (sided && side > 0 ? 1 : 0) + 1 + (skinOf[id]?.includes(part) ? 32 : 0),
+  )
+}
+// Bare skin and fur bruise and get dirty, only cloth and bark tear.
+const skinOf: Partial<Record<HeroId, Part[]>> = {
+  quill: ['head'],
+  gamory: ['head', 'armUp', 'armLow'],
+  daxer: ['head', 'chest', 'armUp', 'armLow'],
+  rocky: ['head', 'tail', 'armUp'],
+}
+const bodyParts: Part[] = ['hips', 'chest', 'head', 'armUp', 'armLow', 'legUp', 'legLow', 'tail', 'skirt']
+function seeded(g: T.BufferGeometry, n: number) {
+  if (!g.hasAttribute('seed'))
+    g.setAttribute('seed', new T.BufferAttribute(new Uint8Array(g.getAttribute('position').count).fill(n), 1))
+  return g
+}
+const reach = (r: Rig) =>
+  Math.max(
+    ...r.parts
+      .filter((q) => q.part === 'hips' || q.part === 'chest')
+      .map(({ mesh: { geometry: g } }) => {
+        if (!g.boundingBox) g.computeBoundingBox()
+        return -g.boundingBox!.min.z
+      }),
+  )
+
+// Changes the clothes of a living rig. Joints, pose and animation stay as they are.
+function dress(r: Rig, id: HeroId, costume: number) {
+  if (r.costume === costume) return
+  r.costume = costume
+  const hem = r.parts.filter((q) => q.part === 'skirt')
+  if (isLab(id) && !!wear[costume]?.skirt !== hem.length > 0) {
+    if (hem.length) {
+      for (const g of r.skirt.splice(0)) g.removeFromParent()
+      r.parts = r.parts.filter((q) => q.part !== 'skirt')
+    } else
+      for (const side of [-1, 1]) {
+        const g = joint(r.hips, 0, 0.03, 0)
+        r.skirt.push(g)
+        r.parts.push({
+          mesh: solid(g, tailored(id, costume, 'skirt', side), r.material),
+          part: 'skirt',
+          side,
+        })
+      }
+  }
+  for (const q of r.parts) q.mesh.geometry = tailored(id, costume, q.part, q.side)
+  r.belly = reach(r)
+  if (r.scars) {
+    r.scars.crack.removeFromParent()
+    r.scars.lamp.removeFromParent()
+    r.scars = undefined
+    damageSuit(r, r.torn)
+  }
+}
 export function outfitHero(r: Rig, id: HeroId, outfit: number) {
   if (r.outfit === outfit) return
   uniformColour(r.material, id, outfit)
-  const gear = gearOf(outfit)
-  if (gear !== gearOf(r.outfit ?? 0)) {
+  const costume = suitOf(id, outfit),
+    gear = wear[costume]?.sealed ? 0 : gearOf(outfit),
+    key = gear ? `gear/${id}${gear}${costume ? '/' + costume : ''}` : ''
+  dress(r, id, costume)
+  if (key !== (r.headgear?.name ?? '')) {
     r.headgear?.removeFromParent()
-    r.headgear = gear
-      ? solid(
-          r.head,
-          shape('gear/' + id + gear, (c) => helmet(c, id, gear)),
-          r.material,
-          false,
-        )
-      : undefined
+    r.headgear = undefined
+    if (gear) {
+      r.headgear = solid(
+        r.head,
+        shape(key, (c) => helmet(c, id, gear, costume)),
+        r.material,
+        false,
+      )
+      r.headgear.name = key
+    }
   }
   r.outfit = outfit
 }
 
+// ---- Suit damage ---- 0 is factory fresh, 1 is barely holding together.
+const standard: Pick<Costume, 'visor' | 'lamp'> = {
+  visor: { at: [0, 0.178, -0.078], r: [0.1515, 0.107, 0.1385], span: 0.07 },
+  lamp: [-0.129, 0.392, -0.122],
+}
+export function damageSuit(r: Rig, torn: number) {
+  r.torn = Math.max(0, Math.min(1, torn))
+  r.material.userData.torn.value = r.torn
+  // Only lab suits have glass to crack and a lamp to short out.
+  if (r.torn > 0.5 && !r.scars && !r.face.root.parent) {
+    const { visor, lamp } = wear[r.costume] ?? standard,
+      name = 'scar/' + r.costume
+    r.scars = {
+      crack: solid(
+        r.head,
+        shape(name, (c) => cracks(c, visor)),
+        r.material,
+        false,
+      ),
+      lamp: solid(
+        r.chest,
+        shape(name + 'lamp', (c) =>
+          c
+            .ball(0x1b1e20, ...lamp, 0.036, 0.036, 0.016, { rough: 0.5 })
+            .ball(0xff3a22, lamp[0], lamp[1], lamp[2] - 0.006, 0.024, 0.024, 0.014, { glow: 3.2 }),
+        ),
+        r.material,
+        false,
+      ),
+    }
+  }
+  if (r.scars) {
+    r.scars.crack.visible = r.torn > 0.5
+    r.scars.lamp.visible = r.torn > 0.7
+  }
+}
+// A star of thin lines from one impact, laid over the curved glass.
+function cracks(c: Clay, { at, r, span }: Costume['visor']) {
+  const rand = (n: number) => Math.abs(Math.sin(n * 78.233) * 43758.5453) % 1,
+    hx = span * 0.32,
+    hy = span * 0.24,
+    spot = (a: number, l: number): [number, number, number] => {
+      const x = hx + Math.cos(a) * l,
+        y = hy + Math.sin(a) * l,
+        d = Math.max(0.02, 1 - (x / r[0]) ** 2 - (y / r[1]) ** 2)
+      return [at[0] + x, at[1] + y, at[2] - Math.sqrt(d) * r[2] - 0.0006]
+    },
+    line = (points: [number, number, number][], w: number) =>
+      sweep(c, points, [w, w * 0.8, w * 0.25], 0xd9ecf0, { rough: 0.25, glow: 0.22, seg: 4, sub: 1 })
+  const rays = 9,
+    turn = (i: number) => (i / rays) * 6.2832 + (rand(i + 1) - 0.5) * 0.5
+  for (let i = 0; i < rays; i++) {
+    const a = turn(i),
+      l = span * (0.5 + rand(i + 20) * 0.75)
+    line(
+      [0, 0.3, 0.62, 1].map((u, j) => spot(a + (rand(i * 7 + j) - 0.5) * 0.34 * (j ? 1 : 0), l * u)),
+      span * 0.016,
+    )
+    if (i % 3 !== 1) line([spot(a, l * 0.34), spot(turn(i + 1), l * 0.3)], span * 0.01)
+    if (i % 2) line([spot(a, l * 0.62), spot(a + 0.35, l * 0.95)], span * 0.009)
+  }
+}
+
 // Forearm and hand for the first-person view, grip at the origin and the fingers toward -z.
-export function forearm(id: HeroId, side: number, material: T.Material) {
+export function forearm(id: HeroId, side: number, material: T.Material, costume = 0) {
   const b = builds[id],
     g = new T.Group(),
-    m = solid(
-      g,
-      shape(`h/${isLab(id) ? 'lab' : id}/armLow${side}`, (c) => b.draw('armLow', c, side)),
-      material,
-      false,
-    )
+    m = solid(g, tailored(id, costume, 'armLow', side), material, false)
   m.rotation.x = Math.PI / 2
   m.position.set(0, -0.02, b.arm[1] * 0.92)
   // The upper arm leads out of the frame, so the sleeve never ends on screen.
   const up = joint(g, 0, -0.02, b.arm[1] * 0.92)
   up.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(side * 0.35, -0.6, 0.72).normalize())
-  solid(
-    up,
-    shape(`h/${isLab(id) ? 'lab' : id}/armUp${side}`, (c) => b.draw('armUp', c, side)),
-    material,
-    false,
-  ).position.y = b.arm[0]
+  solid(up, tailored(id, costume, 'armUp', side), material, false).position.y = b.arm[0]
   return g
 }
-export function hero(id: HeroId): Rig {
+export function hero(id: HeroId, costume = 0): Rig {
   const b = builds[id],
     material = clayMaterial({ rim: 0.16, detail: id === 'root' ? 0.5 : id === 'rocky' ? 0.4 : 0.2 })
   const root = new T.Group()
+  root.rotation.order = 'YXZ' // falling happens in the direction someone faces
   const put = (parent: T.Object3D, part: string, draw: (c: Clay) => void) =>
     solid(parent, shape(`h/${isLab(id) ? 'lab' : id}/${part}`, draw), material)
-  const limb = (parent: T.Object3D, part: Part, side = 0) =>
-    put(parent, part + side, (c) => b.draw(part, c, side))
+  const parts: Rig['parts'] = []
+  const limb = (parent: T.Object3D, part: Part, side = 0) => {
+    const mesh = solid(parent, tailored(id, 0, part, side), material)
+    parts.push({ mesh, part, side })
+  }
   const leg = b.leg[0] + b.leg[1]
   const hips = joint(root, 0, leg, 0)
   limb(hips, 'hips')
@@ -2720,7 +2703,7 @@ export function hero(id: HeroId): Rig {
   face.traverse((o) => {
     o.castShadow = false
   })
-  return {
+  const rig: Rig = {
     root,
     hips,
     chest,
@@ -2745,8 +2728,18 @@ export function hero(id: HeroId): Rig {
       nod: 0,
       hurt: 0,
       dance: 0,
+      aim: 0,
+      hold: 0,
     },
+    parts,
+    costume: 0,
+    belly: 0,
+    torn: 0,
+    grip: new T.Quaternion(),
   }
+  rig.belly = reach(rig)
+  if (isLab(id)) dress(rig, id, wear[costume] ? costume : 0)
+  return rig
 }
 
 // ---- Animation ----
@@ -2767,6 +2760,7 @@ export type Pose = {
   hero: HeroId
   fear?: number // 0 calm, 1 terrified
   hurt?: boolean // took a hit since the last frame
+  aim?: boolean // sights at the eye
   gaze?: { yaw: number; pitch: number } // where the eyes want to look, relative to the body
 }
 const mix = (o: T.Object3D, x: number, y: number, z: number, k: number) => {
@@ -2775,7 +2769,154 @@ const mix = (o: T.Object3D, x: number, y: number, z: number, k: number) => {
   o.rotation.z += (z - o.rotation.z) * k
 }
 const cap = (v: number, m: number) => Math.max(-m, Math.min(m, v))
+
+// ---- Two hands on one weapon ----
+// Where the left hand holds on, seen from the grip in the right hand. The muzzle points to -z.
+const support: Partial<Record<WeaponId, [number, number, number]>> = {
+  scatter: [-0.012, -0.03, -0.42],
+  rifle: [-0.012, -0.03, -0.36],
+  smg: [-0.012, -0.03, -0.27],
+  pistol: [-0.05, -0.04, -0.01],
+  bat: [0, 0, 0.1],
+  stick: [0, 0, 0.1],
+}
+const v1 = new T.Vector3(),
+  v2 = new T.Vector3(),
+  v3 = new T.Vector3(),
+  at = new T.Vector3(),
+  aim = new T.Quaternion(),
+  trunk = new T.Quaternion(),
+  turn = new T.Quaternion(),
+  wrist = new T.Quaternion(),
+  tilt = new T.Euler(0, 0, 0, 'YXZ'),
+  from = new T.Matrix4(),
+  into = new T.Matrix4(),
+  muzzleWay = new T.Vector3(0, 0, -1)
+const span = (arm: Rig['arms'][number]) =>
+  -arm.low.position.y + Math.hypot(arm.hand.position.y, arm.hand.position.z)
+// Bends one arm so that its hand lands on a spot in the chest. The elbow falls toward `pole`.
+function bend(arm: Rig['arms'][number], to: T.Vector3, pole: [number, number, number], k: number) {
+  const a = -arm.low.position.y,
+    { y: hy, z: hz } = arm.hand.position,
+    b = Math.hypot(hy, hz),
+    way = v1.copy(to).sub(arm.up.position),
+    d = Math.min(Math.max(way.length(), Math.abs(a - b) + 0.02), (a + b) * 0.995),
+    flex = Math.PI - Math.acos(cap((a * a + b * b - d * d) / (2 * a * b), 1)) - Math.atan2(-hz, -hy)
+  way.normalize()
+  // The same triangle twice: in the arm's own frame, and where it should be.
+  const y = -a + hy * Math.cos(flex) - hz * Math.sin(flex),
+    z = hy * Math.sin(flex) + hz * Math.cos(flex)
+  v2.set(0, y, z).normalize()
+  v3.set(0, v2.z, -v2.y)
+  from.makeBasis(v2, v3, at.crossVectors(v2, v3))
+  v3.set(...pole)
+    .addScaledVector(way, -(pole[0] * way.x + pole[1] * way.y + pole[2] * way.z))
+    .normalize()
+  into.makeBasis(way, v3, at.crossVectors(way, v3)).multiply(from.transpose())
+  arm.up.quaternion.slerp(turn.setFromRotationMatrix(into), k)
+  mix(arm.low, flex, 0, 0, k)
+}
+// Places a weapon in front of the body, then brings both arms to it.
+function grasp(r: Rig, p: Pose, dt: number, k: number, breath: number, run: number) {
+  const a = r.a,
+    club = p.weapon === 'bat' || p.weapon === 'stick',
+    small = p.weapon === 'pistol',
+    size = r.head.position.y / 0.48,
+    gun = p.hero === 'rocky' ? (small ? 0.85 : 0.7) : 1,
+    up = a.aim,
+    since = a.swing,
+    [L, R] = r.arms,
+    wide = R.up.position.x / size - 0.224 // broad shoulders hold it further out
+  tilt.set(0, 0, 0)
+  if (club) {
+    // Ready over the right shoulder, a flat cut across, and back. Every other swing returns from the left.
+    const q = since / 0.46,
+      side = p.shots % 2 ? 1 : -1
+    let way = 0.5,
+      high = 0.92,
+      hand = 0.13,
+      front = -0.2,
+      level = 0.2
+    if (q < 1) {
+      const back = Math.min(1, q / 0.2),
+        cut = Math.max(0, Math.min(1, (q - 0.2) / 0.3)),
+        ease = cut * cut * (3 - 2 * cut)
+      way = side * (1.9 * back - ease * 3.5)
+      high = 0.75 * (1 - ease) - 0.12 * ease
+      hand = side * (0.16 - ease * 0.3)
+      front = -0.22 - Math.sin(ease * Math.PI) * 0.16
+      level = 0.3 - ease * 0.1
+      r.chest.rotation.y += side * (0.5 - ease * 1.1) * 0.6 * k
+    } else if (a.swing > 2.4) [way, high, hand, front, level] = [-0.75, 0.55, 0.14, -0.24, 0.05]
+    const flat = Math.sqrt(1 - high * high)
+    at.set(Math.sin(way) * flat, high, -Math.cos(way) * flat)
+    if (q >= 1 && a.swing <= 2.4) at.set(0.3, 0.86, 0.4).normalize()
+    aim.setFromUnitVectors(muzzleWay, at)
+    at.set(hand, level + breath * 0.006, front)
+  } else {
+    const kick = Math.max(0, 1 - since * (small ? 9 : 6)),
+      bob = Math.sin(a.phase * 4) * 0.012 * run
+    if (small) {
+      tilt.set((-0.62 + p.pitch * 0.4) * (1 - up) + p.pitch * up, 0.16 * (1 - up), 0)
+      at.set(0.05 - 0.03 * up, 0.1 + 0.36 * up, -0.31 - 0.11 * up)
+    } else {
+      // Low ready: stock near the shoulder, muzzle down and across. Aiming brings the stock up to the cheek.
+      tilt.set(
+        (-0.55 + p.pitch * 0.4) * (1 - up) + p.pitch * up,
+        (0.5 + run * 0.2) * (1 - up),
+        0.1 * (1 - up),
+      )
+      at.set(0.15 - 0.035 * up + wide * 0.5, 0.19 + 0.245 * up, -0.27 - 0.06 * up)
+    }
+    tilt.x += kick * (small ? 0.22 : 0.1)
+    at.z += kick * (small ? 0.03 : 0.055)
+    at.y += bob + breath * 0.004 + p.pitch * 0.12 * up
+    aim.setFromEuler(tilt)
+  }
+  // The pose is meant for an upright trunk. Undo what the chest and hips add.
+  trunk.copy(r.hips.quaternion).multiply(r.chest.quaternion).invert()
+  at.multiplyScalar(size).applyQuaternion(trunk)
+  aim.premultiply(trunk)
+  // A swing must be crisp, a change of stance may take its time.
+  const fast = club && since < 0.5 ? 1 - Math.exp(-dt * 34) : k
+  a.hold += (1 - a.hold) * (1 - Math.exp(-dt * 9))
+  r.grip.slerp(aim, a.hold > 0.05 ? fast : 1)
+  const sure = fast + (1 - fast) * a.hold ** 3
+  const hand = v1.copy(at)
+  bend(R, hand.clone(), [0.55, -1, 0.35], fast)
+  // The left hand follows the weapon itself, and slides back when the arm is too short.
+  wrist.copy(R.up.quaternion).multiply(R.low.quaternion)
+  const grip = R.hand.position
+    .clone()
+    .applyQuaternion(R.low.quaternion)
+    .add(R.low.position)
+    .applyQuaternion(R.up.quaternion)
+    .add(R.up.position)
+  const [sx, sy, sz] = support[p.weapon]!,
+    pump =
+      p.weapon === 'scatter' && since > 0.16 && since < 0.52
+        ? Math.sin(((since - 0.16) / 0.36) * Math.PI)
+        : 0,
+    most = span(L) * 0.985,
+    spot = new T.Vector3()
+  for (let i = 0; i < 9; i++) {
+    spot
+      .set(sx, sy, (club ? sz : sz * (1 - i * 0.1)) + pump * 0.1)
+      .multiplyScalar(gun)
+      .applyQuaternion(r.grip)
+      .add(grip)
+    if (club || spot.distanceTo(L.up.position) < most) break
+  }
+  bend(L, spot, club ? [-0.5, -1, 0.1] : [-0.75, -1, 0.1], sure)
+  for (const m of r.weapon?.meshes ?? []) m.quaternion.copy(wrist.invert().multiply(r.grip))
+}
+// World position of the muzzle, `length` ahead of the grip. Falls back to the hand.
+export function muzzleOf(r: Rig, right: boolean, length: number, out = new T.Vector3()) {
+  const m = r.weapon?.meshes[right ? r.weapon.meshes.length - 1 : 0]
+  return (m ?? r.arms[right ? 1 : 0].hand).localToWorld(out.set(0, m ? 0.06 : -length, m ? -length : 0))
+}
 export function animate(r: Rig, p: Pose, dt: number, t: number) {
+  beforeBlend(r)
   const a = r.a,
     k = 1 - Math.exp(-dt * 14),
     slow = 1 - Math.exp(-dt * 5),
@@ -2799,12 +2940,23 @@ export function animate(r: Rig, p: Pose, dt: number, t: number) {
   a.fear += ((down || held ? 1 : (p.fear ?? 0)) - a.fear) * slow
   if (p.hurt) a.hurt = 1
   a.hurt = Math.max(0, a.hurt - dt * 1.6)
+  const both = !!support[p.weapon],
+    gun = (both && p.weapon !== 'bat' && p.weapon !== 'stick') || p.weapon === 'blasters',
+    long = gun && p.weapon !== 'pistol' && p.weapon !== 'blasters',
+    armed = gun && !p.lock && !p.busy && !p.helping && !p.gesture,
+    // Shots from the hip lift the weapon too, just not all the way to the eye.
+    raise = !armed ? 0 : p.aim ? 1 : a.swing < 1.3 ? 0.72 : 0
+  a.aim += (raise - a.aim) * (1 - Math.exp(-dt * (raise > a.aim ? 16 : 7)))
+  // Shooters stand sideways, so the left hand reaches the barrel.
+  const blade = armed && long ? -0.2 - a.aim * 0.36 : 0
   const run = Math.min(1, a.speed / 6.5),
     walk = Math.min(1, a.speed / 1.5),
     back = ahead < -0.4 ? -1 : 1,
     w = Math.sin(a.phase * 2)
   a.fall += ((down ? 1 : 0) - a.fall) * (1 - Math.exp(-dt * 7))
   r.root.rotation.x = a.fall * -1.45
+  const crawling = down ? Math.min(1, a.speed * 1.6) : 0,
+    rising = down ? 0 : Math.sin(Math.min(1, a.fall) * Math.PI)
   const breath = Math.sin(t * (1.7 + a.fear * 2.6 + run * 2)),
     tremble = a.fear > 0.55 && !p.shots ? Math.sin(t * 41) * (a.fear - 0.55) * 0.012 : 0
   const gesture = p.ground && !p.lock && !p.busy && !p.helping ? p.gesture : undefined
@@ -2818,19 +2970,40 @@ export function animate(r: Rig, p: Pose, dt: number, t: number) {
   r.hips.position.y =
     r.tall -
     drop -
-    a.fall * r.tall * 0.82 +
+    a.fall * r.tall * 0.82 -
+    rising * r.tall * 0.03 +
     Math.abs(Math.cos(a.phase * 2)) * 0.045 * run * size +
     breath * 0.004 * size
   // Weight rests on one leg while standing.
   const rest = (1 - walk) * (down || seat ? 0 : 1),
     lean = Math.sin(t * 0.37 + r.tall * 11) * rest
   r.hips.position.x = (lean * 0.018 + sway * 0.068) * size
-  mix(r.hips, 0, side * 0.03 * back + sway * 0.2, w * 0.05 * run + lean * -0.03 - sway * 0.11, k)
+  // Face down, the belly carries the weight.
+  r.hips.position.z = a.fall * r.belly * 0.94
+  mix(
+    r.hips,
+    0,
+    side * 0.03 * back + sway * 0.2 + w * 0.16 * crawling,
+    w * 0.05 * run + lean * -0.03 - sway * 0.11 + w * 0.13 * crawling,
+    k,
+  )
   mix(
     r.chest,
-    -0.14 * run * back - a.crouch * 0.35 + p.pitch * 0.18 - a.fear * 0.07 + a.hurt * 0.16 + breath * 0.012,
-    w * -0.13 * run + tremble - sway * 0.48 + (speaking ? Math.sin(t * 3) * 0.09 : 0),
-    -side * 0.012 + lean * 0.035 + sway * 0.26,
+    -0.14 * run * back * (1 - crawling) -
+      a.crouch * 0.35 +
+      p.pitch * 0.18 -
+      a.fear * 0.07 * (1 - crawling) +
+      a.hurt * 0.16 +
+      breath * 0.012 +
+      crawling * 0.16 -
+      a.aim * (long ? 0.1 : 0.05) -
+      rising * 0.5,
+    w * -0.13 * run * (1 - crawling) +
+      tremble -
+      sway * 0.48 +
+      (speaking ? Math.sin(t * 3) * 0.09 : 0) +
+      blade,
+    -side * 0.012 + lean * 0.035 + sway * 0.26 - w * 0.2 * crawling,
     k,
   )
   const wide = 1 + breath * 0.009
@@ -2846,9 +3019,16 @@ export function animate(r: Rig, p: Pose, dt: number, t: number) {
   a.nod += (cap(look.pitch, 0.6) - a.nod) * slow
   mix(
     r.head,
-    p.pitch * 0.45 + a.crouch * 0.25 + a.nod * 0.6 - a.hurt * 0.2 + nod - bounce * 0.2,
-    a.turn * 0.72,
-    lean * 0.04 - a.turn * 0.06 - sway * 0.24,
+    p.pitch * 0.45 +
+      a.crouch * 0.25 +
+      a.nod * 0.6 * (1 - a.aim) -
+      a.hurt * 0.2 +
+      nod -
+      bounce * 0.2 +
+      crawling * 0.45 -
+      a.aim * (long ? 0.06 : 0),
+    a.turn * 0.72 * (1 - a.aim) - blade * 0.95,
+    (lean * 0.04 - a.turn * 0.06) * (1 - a.aim) - sway * 0.24 - (long ? a.aim * 0.2 : 0),
     k,
   )
   if (r.face.root.visible) {
@@ -2880,7 +3060,7 @@ export function animate(r: Rig, p: Pose, dt: number, t: number) {
         (speaking ? 0.42 + Math.sin(t * 19) * 0.34 : 0) +
         (held ? 0.9 : 0) +
         Math.max(0, a.fear - 0.45) * 0.75 +
-        (a.swing < 0.3 && ['none', 'sword', 'knife', 'axe'].includes(p.weapon) ? 0.45 : 0),
+        (a.swing < 0.3 && ['none', 'sword', 'knife'].includes(p.weapon) ? 0.45 : 0),
     )
     f.mouth.scale.y += (0.07 + open * 0.93 - f.mouth.scale.y) * k
     if (f.teeth) f.teeth.visible = f.mouth.scale.y > 0.3
@@ -2897,18 +3077,27 @@ export function animate(r: Rig, p: Pose, dt: number, t: number) {
         z = Math.min(1, k * 1.4)
       mix(
         l.up,
-        f * stride + a.crouch * 0.95 + rest * (i ? 0.05 : -0.02) + a.fall * (i ? 0.3 : 0.05) + bounce * 0.45,
+        f * stride * (1 - crawling) +
+          a.crouch * 0.95 * (1 - a.fall) +
+          rest * (i ? 0.05 : -0.02) +
+          a.fall * (i ? 0.16 : 0.05) +
+          crawling * (0.1 + f * 0.16) +
+          bounce * 0.45 +
+          rising * (i ? 1.5 : 0.9) -
+          (armed && long ? q * 0.1 * rest : 0),
         rest * q * -0.12,
-        q * (0.035 + rest * 0.035) + sway * 0.04,
+        q * (0.035 + rest * 0.035 + a.fall * 0.1 + crawling * (0.34 + f * 0.34)) + sway * 0.04,
         z,
       )
       mix(
         l.low,
-        -lift * Math.min(1.35, a.speed * 0.2) -
-          a.crouch * 1.5 -
+        -lift * Math.min(1.35, a.speed * 0.2) * (1 - crawling) -
+          a.crouch * 1.5 * (1 - a.fall) -
           rest * 0.04 -
-          a.fall * (i ? 0.5 : 0.1) -
-          bounce * 0.8,
+          a.fall * (i ? 0.42 : 0.24) -
+          crawling * (0.55 + f * 0.45) -
+          bounce * 0.8 -
+          rising * (i ? 1.9 : 1.7),
         0,
         q * -0.02 * rest,
         z,
@@ -2929,10 +3118,44 @@ export function animate(r: Rig, p: Pose, dt: number, t: number) {
   })
   const [L, R] = r.arms
   const armSwing = w * 0.55 * run * back
-  const ranged = ['blasters', 'zapper', 'scatter', 'arc'].includes(p.weapon),
-    lift = p.pitch,
+  const lift = p.pitch,
     calm = 0.04 + breath * 0.015
-  if (held) {
+  // Swap the visible weapon first: both hands look for it below.
+  const key = p.weapon + p.level + (p.busy || p.helping || down || seat ? 'x' : '')
+  if (r.weapon?.key !== key) {
+    r.weapon?.meshes.forEach((m) => m.removeFromParent())
+    const meshes: T.Object3D[] = []
+    if (p.weapon !== 'none' && !key.endsWith('x'))
+      for (const h of ['blasters', 'knife'].includes(p.weapon) ? [L, R] : [R]) {
+        const m = weapon(p.weapon, p.level, r.material)
+        // The arm hangs along -y, so the grip turns the muzzle down the forearm.
+        m.rotation.x = -Math.PI / 2 + (p.weapon === 'sword' ? 0.7 : p.weapon === 'knife' ? 0.35 : 0)
+        if (p.hero === 'rocky') m.scale.setScalar(p.weapon === 'pistol' ? 0.85 : 0.7)
+        h.hand.add(m)
+        meshes.push(m)
+      }
+    r.weapon = { key, meshes }
+    a.hold = 0
+  }
+  const carrying = both && !held && !seat && !down && !p.busy && !p.helping && !gesture
+  if (!carrying) a.hold = 0
+  if (down) {
+    // Dragging the body along on both forearms, one after the other.
+    r.arms.forEach((arm, i) => {
+      const q = i ? 1 : -1,
+        pull = Math.sin(a.phase * 2 + i * Math.PI),
+        fore = 2.05 + crawling * pull * 0.55 + (i ? 0.35 : -0.2) * (1 - crawling)
+      mix(arm.up, fore, 0, q * (0.55 - crawling * (0.2 + pull * 0.15)), k)
+      // The forearm always lies flat, and lifts a little on the way forward.
+      mix(
+        arm.low,
+        2.95 - fore + crawling * Math.max(0, Math.cos(a.phase * 2 + i * Math.PI)) * 0.22,
+        0,
+        q * -0.25,
+        k,
+      )
+    })
+  } else if (held) {
     mix(L.up, 2.6 + Math.sin(t * 13) * 0.3, 0, -0.3, k)
     mix(R.up, 2.6 + Math.cos(t * 12) * 0.3, 0, 0.3, k)
     mix(L.low, 0.4, 0, 0, k)
@@ -2973,19 +3196,21 @@ export function animate(r: Rig, p: Pose, dt: number, t: number) {
     mix(L.low, 0.68 + Math.sin(t * 4.4) * 0.45, 0, 0.2, k)
     mix(R.up, 0.58 + Math.sin(t * 5) * 0.19, 0, 0.36, k)
     mix(R.low, 0.9 + Math.cos(t * 5.3) * 0.37, 0, Math.sin(t * 3.4) * 0.52, k)
-  } else if (p.weapon === 'blasters') {
-    const kick = Math.max(0, 1 - a.swing * 9)
+  } else if (carrying) grasp(r, p, dt, k, breath, run)
+  else if (p.weapon === 'blasters') {
+    const kick = Math.max(0, 1 - a.swing * 9),
+      up = 0.62 + a.aim * 0.74
     ;[L, R].forEach((h, i) => {
       const mine = p.shots % 2 === i ? kick : 0
-      mix(h.up, 1.2 + lift * 0.9 + mine * 0.35, 0, (i ? 1 : -1) * 0.06, k)
-      mix(h.low, 0.28 + mine * 0.2, 0, (i ? -1 : 1) * 0.08, k)
+      mix(
+        h.up,
+        up + lift * 0.9 * a.aim + mine * 0.35 - armSwing * (i ? 0.25 : -0.25),
+        0,
+        (i ? 1 : -1) * 0.06,
+        k,
+      )
+      mix(h.low, 0.62 - a.aim * 0.44 + mine * 0.2, 0, (i ? -1 : 1) * 0.08, k)
     })
-  } else if (ranged) {
-    const kick = Math.max(0, 1 - a.swing * 6)
-    mix(R.up, 1.05 + lift * 0.9 + kick * 0.3, 0, 0.1, k)
-    mix(R.low, 0.5, 0, 0, k)
-    mix(L.up, 1.0 + lift * 0.9, 0, p.weapon === 'zapper' ? -0.1 : 0.5, k)
-    mix(L.low, p.weapon === 'zapper' ? 0.2 : 0.75, 0, 0, k)
   } else {
     // Melee: wind up, cut through, recover. Alternating sides.
     const q = a.swing / 0.36,
@@ -3011,21 +3236,6 @@ export function animate(r: Rig, p: Pose, dt: number, t: number) {
       0,
       k,
     )
-  // Swap the visible weapon.
-  const key = p.weapon + p.level + (p.busy || p.helping || down || seat ? 'x' : '')
-  if (r.weapon?.key !== key) {
-    r.weapon?.meshes.forEach((m) => m.removeFromParent())
-    const meshes: T.Object3D[] = []
-    if (p.weapon !== 'none' && !key.endsWith('x'))
-      for (const h of ['blasters', 'knife'].includes(p.weapon) ? [L, R] : [R]) {
-        const m = weapon(p.weapon, p.level, r.material)
-        // The arm hangs along -y, so the grip turns the muzzle down the forearm.
-        m.rotation.x =
-          -Math.PI / 2 + (p.weapon === 'sword' || p.weapon === 'axe' ? 0.7 : p.weapon === 'knife' ? 0.35 : 0)
-        if (p.hero === 'rocky') m.scale.setScalar(p.weapon === 'zapper' ? 0.85 : 0.7)
-        h.hand.add(m)
-        meshes.push(m)
-      }
-    r.weapon = { key, meshes }
-  }
+  flicker(r, t)
+  afterBlend(r, dt)
 }

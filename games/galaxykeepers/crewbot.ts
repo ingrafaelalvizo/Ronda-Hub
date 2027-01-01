@@ -352,22 +352,11 @@ function plan(s: Sim, c: Mate, dt: number): Input {
     }
   }
   const w = weapons[b.weapon]
-  if (!b.cool) {
-    const nearby = s.crew.filter(
-      (t) => t.body.lock === Lock.free && Math.abs(t.body.y - b.y) < 2 && flat(t.body, b) < 4,
-    )
-    if (
-      (b.hero === 'medic' && nearby.some((t) => t.hp <= maxHp(t.body.hero, s.up) - 24)) ||
-      (b.hero === 'tech' && nearby.some((t) => t.body.recharge > 0)) ||
-      (b.hero === 'scout' && b.stamina < 0.15)
-    )
-      out.bits |= bit.skill
-  }
   if (b.weapon === 'none' || (improvised(b.weapon) && seen && (seen.q.elite || resistsClubs(seen.q.kind)))) {
     // Unarmed crewmates keep working unless a creature threatens their route.
     // One pursuer shouldn't pin every bot in a room.
     const q = seen?.q
-    c.light = c.battery > 0 && here && q?.kind !== 'widow'
+    c.light = c.battery > 0 && here
     if (seen && q && !leave) {
       const { p, d } = seen
       if (q.kind === 'stalker' && q.target === c.id && d < 7 && q.state !== 'freeze') {
@@ -416,16 +405,6 @@ function plan(s: Sim, c: Mate, dt: number): Input {
     const { q, p, d } = seen,
       size = mobs[q.kind].radius * (q.elite ? 1.35 : 1),
       off = face(p, 8)
-    if (!b.cool) {
-      const crowd = foes.filter((o) => flat(o, b) < 9).length
-      if (
-        (b.hero === 'daxer' && (crowd > 1 || (q.target && q.target !== c.id && d < 9))) ||
-        (b.hero === 'gamory' && d > 3 && d < 6.5 && off < 0.2) ||
-        (b.hero === 'rocky' && d < 6) ||
-        (b.hero === 'root' && d < 14)
-      )
-        out.bits |= bit.skill
-    }
     const s0 = Math.floor(s.time * 0.7 + m.seed * 3) % 2 ? 1 : -1
     if (b.recharge > 0) {
       out.mx = s0 * 0.6

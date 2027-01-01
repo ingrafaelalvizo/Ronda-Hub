@@ -225,6 +225,140 @@ function tree(biome: Biome, n: number) {
       at = next
     }
     c.ball(0xd8c9a4, 0, 0, 0, 1.2, 0.7, 1.2, { rough: 0.7 })
+  } else if (biome === 'pines') {
+    // Bare trunks with a dark crown lost in the fog far above.
+    const lean = (n - 1.5) * 0.12
+    c.limb(0x2a2724, [0, -0.5, 0], [lean * 2, 4.5, 0.05], 0.24, 0.19, stone)
+    c.limb(0x262320, [lean * 2, 4.5, 0.05], [lean * 3, 9.6, -0.05], 0.19, 0.06, stone)
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4 + n,
+        y = 1.5 + i * 0.52,
+        l = 0.35 + r() * 0.95
+      c.limb(
+        0x24211f,
+        [lean * y * 0.45, y, 0],
+        [lean * y * 0.45 + Math.cos(a) * l, y - 0.12 - r() * 0.4, Math.sin(a) * l],
+        0.045,
+        0.008,
+        { plain: true, rough: 1, sides: 5 },
+      )
+    }
+    for (let i = 0; i < 6; i++) {
+      const w = 2.5 - i * 0.36
+      c.cone([0x1d2624, 0x232d2a][i % 2], lean * 2.6, 6.1 + i * 0.72, 0, w, 1.25, w * 0.9, {
+        rough: 1,
+        sides: 7,
+        rot: [0.05 * (n - 1), i * 1.1, 0.04],
+      })
+    }
+  } else if (biome === 'rust') {
+    // Leaning pylons and torn hull ribs.
+    const t = (n - 1.5) * 0.11,
+      rusty: Finish = { rough: 0.95, metal: 0.25 }
+    for (const k of [-1, 1]) {
+      c.limb(0x6a3d24, [k * 0.5, -0.5, 0.35], [k * 0.16 + t * 5, 6.4, 0], 0.11, 0.07, rusty)
+      c.limb(0x59341f, [k * 0.5, -0.5, -0.35], [k * 0.16 + t * 5, 6.4, 0], 0.1, 0.06, rusty)
+    }
+    for (let i = 0; i < 5; i++) {
+      const y = 0.7 + i * 1.2,
+        w = 0.5 - y * 0.05
+      c.limb(0x7c4a2a, [-w + t * y * 0.78, y, 0.2], [w + t * y * 0.78, y + 0.8, -0.2], 0.05, 0.04, rusty)
+      c.limb(0x4a2c1c, [w + t * y * 0.78, y, 0.2], [-w + t * y * 0.78, y + 0.8, -0.2], 0.045, 0.04, rusty)
+    }
+    c.limb(0x6a3d24, [t * 5 - 1.5, 6.1, 0], [t * 5 + 1.2, 6.5, 0], 0.08, 0.05, rusty)
+    c.box(0x3f2c22, t * 5 - 1.1, 5.3, 0, 0.7, 1.1, 0.06, { ...rusty, rot: [0.1, 0.4, 0.2] })
+    for (let i = 0; i < 3; i++)
+      c.limb(
+        0x1c1817,
+        [t * 5 - 1.3 + i * 0.9, 6.2, 0],
+        [t * 5 - 1 + i * 0.8, 3.4 - i * 0.5, 0.3],
+        0.02,
+        0.012,
+        {
+          plain: true,
+          sides: 4,
+        },
+      )
+  } else if (biome === 'storm') {
+    // Drowned pumping masts crusted with barnacles.
+    c.tube(0x2c3a40, 0, 2.5, 0, 0.62, 6, 0.62, {
+      rough: 0.8,
+      metal: 0.3,
+      sides: 10,
+      rot: [0, 0, (n - 1.5) * 0.07],
+    })
+    c.tube(0x6b3c2a, 0, 4.9, 0, 0.9, 0.22, 0.9, { rough: 0.9, sides: 12 })
+    c.tube(0x3c4d54, (n - 1.5) * -0.4, 5.7, 0, 0.34, 1.5, 0.34, { rough: 0.6, metal: 0.4 })
+    for (let i = 0; i < 16; i++) {
+      const a = r() * 6.28,
+        y = r() ** 2 * 3
+      c.gem(
+        [0x8d9a94, 0x4b5a58, 0x39514a][i % 3],
+        Math.cos(a) * 0.34,
+        y,
+        Math.sin(a) * 0.34,
+        0.2,
+        0.18,
+        0.2,
+        {
+          rough: 0.9,
+          rot: [a, a, 0],
+        },
+      )
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = i * 0.9 + n
+      c.limb(
+        0x25392f,
+        [Math.cos(a) * 0.45, 4.8, Math.sin(a) * 0.45],
+        [Math.cos(a) * 0.6, 2.8 - r() * 1.6, Math.sin(a) * 0.6],
+        0.045,
+        0.012,
+        { plain: true, sides: 5 },
+      )
+    }
+  } else if (biome === 'flesh') {
+    // A spine that grew out of the soil, with a sac on top.
+    let at: [number, number, number] = [0, -0.5, 0]
+    for (let i = 0; i < 8; i++) {
+      const a = i * 0.34 + n,
+        next: [number, number, number] = [Math.sin(a) * 0.55, 0.45 + i * 0.78, Math.cos(a) * 0.35]
+      c.limb(0x6b2a2a, at, next, 0.34 - i * 0.03, 0.3 - i * 0.03, { plain: true, rough: 0.35, sides: 8 })
+      for (const k of [-1, 1])
+        c.limb(
+          0xc9a892,
+          next,
+          [next[0] + k * (0.75 - i * 0.05), next[1] + 0.28, next[2] + 0.2 * k],
+          0.07,
+          0.012,
+          { plain: true, rough: 0.5, sides: 5 },
+        )
+      at = next
+    }
+    c.ball(0x8c2f2c, at[0], at[1] + 0.4, at[2], 1.3, 1.5, 1.25, { rough: 0.22 })
+    c.ball(0xff6a4a, at[0] + 0.1, at[1] + 0.35, at[2] - 0.42, 0.55, 0.7, 0.4, { rough: 0.2, glow: 0.45 })
+    for (let i = 0; i < 6; i++)
+      c.limb(0x4a1a1c, [0, 0.1, 0], [Math.cos(i * 1.05) * 1.5, -0.25, Math.sin(i * 1.05) * 1.5], 0.15, 0.03, {
+        plain: true,
+        rough: 0.4,
+        sides: 6,
+      })
+  } else if (biome === 'void') {
+    // Slabs of black glass. Too regular to be rock.
+    const h = [7.4, 5.6, 9, 4.6][n]
+    c.box(0x0b0c12, 0, h / 2 - 0.5, 0, 0.95, h, 0.38, {
+      rough: 0.08,
+      metal: 0.55,
+      bevel: 0.02,
+      rot: [0, 0, (n - 1.5) * 0.04],
+    })
+    c.box(0x5f7cff, 0.478, h * 0.42, 0, 0.012, h * 0.5, 0.05, { glow: 0.5 })
+    for (let i = 0; i < 4; i++)
+      c.gem(0x11131b, (r() - 0.5) * 2.2, h * 0.5 + i * 0.9, (r() - 0.5) * 1.8, 0.3, 0.6, 0.22, {
+        rough: 0.1,
+        metal: 0.5,
+        rot: [r() * 3, r() * 3, 0],
+      })
   } else {
     // Quarry marker mast.
     c.limb(0x7d838f, [0, -0.3, 0], [0, 5.5, 0], 0.1, 0.05, steel)
@@ -344,6 +478,37 @@ function tuft(biome: Biome) {
       c.gem(i % 2 ? 0x9a8658 : 0xb8a06c, x * 0.14, 0.2, z * 0.14, 0.03, 0.5, 0.02, {
         rot: [z * 0.6, -a, -x * 0.6],
         bevel: 0.005,
+      })
+    else if (biome === 'pines')
+      c.gem(i % 2 ? 0x4a4f47 : 0x35403a, x * 0.16, 0.2, z * 0.16, 0.04, 0.5, 0.02, {
+        rot: [z * 0.7, -a, -x * 0.7],
+        bevel: 0.005,
+      })
+    else if (biome === 'rust')
+      c.gem([0x6a3d24, 0x35302c, 0x8c5a34][i % 3], x * 0.28, 0.05, z * 0.28, 0.26, 0.12, 0.16, {
+        rot: [a, a * 2, 0.3],
+        metal: 0.3,
+        rough: 0.9,
+      })
+    else if (biome === 'storm')
+      c.limb(i % 2 ? 0x24382f : 0x2f4a3c, [x * 0.12, 0, z * 0.12], [x * 0.34, 0.16, z * 0.34], 0.03, 0.01, {
+        plain: true,
+        sides: 5,
+        rough: 0.3,
+      })
+    else if (biome === 'flesh')
+      c.limb(0x8c3a34, [x * 0.1, -0.05, z * 0.1], [x * 0.2, 0.34 + (i % 3) * 0.1, z * 0.2], 0.03, 0.02, {
+        plain: true,
+        sides: 5,
+        rough: 0.3,
+      }).ball(i % 3 ? 0xd9b6a0 : 0x1a0606, x * 0.2, 0.38 + (i % 3) * 0.1, z * 0.2, 0.08, 0.08, 0.08, {
+        rough: 0.15,
+      })
+    else if (biome === 'void')
+      c.gem(0x151720, x * 0.22, 0.12, z * 0.22, 0.07, 0.42, 0.05, {
+        rot: [z * 0.3, a, -x * 0.3],
+        rough: 0.1,
+        metal: 0.5,
       })
     else c.gem(0x7a7d86, x * 0.3, 0.04, z * 0.3, 0.2, 0.14, 0.2, { rough: 1, rot: [a, a, 0] })
   }
@@ -733,7 +898,7 @@ export function outdoor(lv: Level): Outdoor {
   o.root.add(land)
   const solidMat = clayMaterial({
       coat: mood.coat,
-      coatAmount: lv.biome === 'frost' ? 0.95 : 0.7,
+      coatAmount: ({ frost: 0.95, void: 0.25, rust: 0.5 } as Record<string, number>)[lv.biome] ?? 0.7,
       detail: 0.8,
     }),
     swayMat = clayMaterial({ sway: 0.0022, detail: 0.6 }),

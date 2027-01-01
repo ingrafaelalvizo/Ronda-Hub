@@ -65,13 +65,13 @@ describe('levels', () => {
         const nav = new Nav(a),
           tag = p.id + ' ' + seed
         for (const g of a.gates) {
-          expect(nav.distance({ x: 0, y: 1.2, z: 3 }, g.out, 0), tag + ' outside').toBeLessThan(400)
-          expect(nav.distance(a.gates[0].in, g.in, 0), tag + ' inside').toBeLessThan(400)
+          expect(nav.distance({ x: 0, y: 1.2, z: 3 }, g.out, 0), tag + ' outside').toBeLessThan(700)
+          expect(nav.distance(a.gates[0].in, g.in, 0), tag + ' inside').toBeLessThan(700)
         }
         expect(
           nav.distance(a.gates[0].in, { ...a.vault, x: a.vault.x + 2.2 }, 0),
           tag + ' vault',
-        ).toBeLessThan(400)
+        ).toBeLessThan(700)
         const lost = a.loot.filter((q) => q.deep && nav.distance(a.gates[0].in, q, 0) === Infinity)
         expect(lost.length, tag + ' loot').toBe(0)
       }
@@ -147,16 +147,21 @@ describe('heroes', () => {
     expect(heroes.daxer.hp).toBeGreaterThan(heroes.quill.hp * 2)
     expect(heroes.root.slots).toBeGreaterThan(heroes.quill.slots)
   })
-  it('share the standard suit, offer three specialties and never repeat the captain', () => {
+  it('share the standard suit and let any role repeat', () => {
     const s = new Sim(1, { crew: 5 }, () => 'p0')
     for (let i = 0; i < 5; i++) s.join('p' + i, 'P' + i)
-    expect(s.crew.map((c) => c.body.hero)).toEqual(['tech', 'medic', 'scout', 'tech', 'medic'])
-    s.setHero(s.mate('p0')!, 'quill')
-    for (let i = 5; i < 8; i++) s.join('p' + i, 'P' + i)
-    expect(s.crew.length).toBe(8)
-    expect(s.crew.filter((c) => c.body.hero === 'quill').length).toBe(1)
-    s.setHero(s.mate('p7')!, 'quill')
-    expect(s.crew.filter((c) => c.body.hero === 'quill').length).toBe(1)
+    expect(new Set(s.crew.slice(0, 3).map((c) => c.body.hero))).toEqual(new Set(['tech', 'scout', 'soldier']))
+    for (const h of ['tech', 'soldier', 'quill'] as HeroId[]) {
+      for (const c of s.crew) s.action(c.id, { type: 'hero', id: h, key: '', n: 0 })
+      expect(s.crew.every((c) => c.body.hero === h)).toBe(true)
+    }
+  })
+  it('give each role its own strength', () => {
+    const { tech, scout, soldier } = heroes
+    expect(tech.unlock).toBeLessThan(Math.min(scout.unlock, soldier.unlock))
+    expect(scout.stamina).toBeGreaterThan(Math.max(tech.stamina, soldier.stamina))
+    expect(scout.sight).toBeGreaterThan(Math.max(tech.sight, soldier.sight))
+    expect(soldier.hp).toBeGreaterThan(Math.max(tech.hp, scout.hp))
   })
   it('can choose a free crew member without changing AI into DLC characters', () => {
     const s = new Sim(1, { crew: 5 }, () => 'p0')
@@ -165,7 +170,9 @@ describe('heroes', () => {
     for (const h of ['root', 'rocky', 'gamory'] as HeroId[]) {
       s.setHero(s.mate('p0')!, h)
       expect(s.mate('p0')!.body.hero).toBe(h)
-      expect(s.crew.filter((c) => c.bot && ['tech', 'medic', 'scout'].includes(c.body.hero))).toHaveLength(4)
+      expect(s.crew.filter((c) => c.bot && ['tech', 'scout', 'soldier'].includes(c.body.hero))).toHaveLength(
+        4,
+      )
     }
   })
 })
@@ -460,7 +467,7 @@ describe('danger', () => {
     const act = (c: Mate, type: string) => s.action(c.id, { type, id: a.id, key: '', n: 0 })
     act(a, 'light')
     act(a, 'ping')
-    hold(s, a.id, bit.use | bit.skill, 0.2, { mz: 1 })
+    hold(s, a.id, bit.use, 0.2, { mz: 1 })
     expect(a.light).toBe(false)
     expect(a.body.z).toBe(14)
     const grab = () => hold(s, b.id, bit.use, 0.55, { yaw: 0, pitch: -0.6 })
@@ -566,19 +573,6 @@ describe('danger', () => {
     run(s, 0.1)
     expect(a.body.lock).toBe(Lock.free)
   })
-  it('taunt pulls creatures onto Daxer', () => {
-    const s = crew(['daxer', 'root'])
-    touch(s, 'moss')
-    s.mobs = []
-    put(s.mate('p0')!, -6, 0, 14)
-    put(s.mate('p1')!, 3, 0, 18)
-    const k = s.addMob('skitter', { x: 3, y: 0, z: 23 })!
-    run(s, 0.4)
-    expect(k.target).toBe('p1')
-    s.mate('p0')!.taunt = 5
-    run(s, 0.4)
-    expect(k.target).toBe('p0')
-  })
 })
 describe('workshop', () => {
   it('only Rocky builds, at the bench, with enough material', () => {
@@ -652,7 +646,7 @@ describe('robustness', () => {
     let worst = 0
     const began = performance.now()
     let ticks = 0
-    for (let n = 1; n < Math.min(7, s.level.rooms.length); n++) {
+    for (let n = 1; n < Math.min(10, s.level.rooms.length); n++) {
       const r = s.level.rooms[n]
       put(m, r.x + 2, 0, r.z)
       for (let i = 0; i < 60 * 9; i++) {
@@ -708,8 +702,8 @@ describe('expedition loadouts', () => {
       expect(c.levels).toEqual({})
     }
     const p = s.mate('p0')!
-    step(p.body, { mx: 0, mz: 0, yaw: 0, pitch: 0, bits: bit.fire | bit.skill }, dt, s.level.ground)
-    expect(p.body.shots + p.body.casts).toBe(0)
+    step(p.body, { mx: 0, mz: 0, yaw: 0, pitch: 0, bits: bit.fire }, dt, s.level.ground)
+    expect(p.body.shots).toBe(0)
     p.body.lock = Lock.held
     step(p.body, { mx: 0, mz: 0, yaw: 0, pitch: 0, bits: bit.fire }, dt, s.level.ground)
     expect(p.body.shots).toBe(1)
@@ -733,14 +727,14 @@ describe('expedition loadouts', () => {
     buy('blasters')
     expect(me.body.weapon).toBe('blasters')
     expect(s.credits).toBe(134)
-    buy('arc')
+    buy('rifle')
     expect(me.body.weapon).toBe('blasters')
     buy('knife')
     expect(me.body.weapon).toBe('knife')
     buy('blasters')
     expect(s.credits).toBe(80)
-    buy('zapper', bot.id)
-    expect(bot.body.weapon).toBe('zapper')
+    buy('pistol', bot.id)
+    expect(bot.body.weapon).toBe('pistol')
     expect(s.credits).toBe(4)
     s.setHero(me, 'gamory')
     expect(me.body.weapon).toBe('blasters')
@@ -777,22 +771,6 @@ describe('field suits and salvage', () => {
     hold(s, 'p0', 0, 0.1, { mz: 1 })
     expect(gesture()).toBeUndefined()
   })
-  it('provides aid, replenishes packs and restores the scout’s sprint', () => {
-    const s = crew(['tech', 'medic', 'scout'])
-    touch(s, 'moss')
-    const [t, m, r] = s.crew
-    for (const [i, c] of s.crew.entries()) put(c, i - 1, 1.2, 2)
-    t.hp = 10
-    m.body.weapon = 'blasters'
-    m.body.cells = 1
-    r.body.stamina = 0.1
-    hold(s, 'p1', bit.skill, 0.05)
-    expect(t.hp).toBeCloseTo(34 + 12 * 0.05)
-    hold(s, 'p0', bit.skill, 0.05)
-    expect(m.body.cells).toBe(14)
-    hold(s, 'p2', bit.skill, 0.05)
-    expect(r.body.stamina).toBe(1)
-  })
   it('steers Quiller’s boost horizontally with held movement and jump', () => {
     const s = crew(['quill'])
     touch(s, 'moss')
@@ -805,7 +783,7 @@ describe('field suits and salvage', () => {
     expect(m.body.boost).toBeLessThan(1)
   })
   it('only reveals nearby cache values to the scanning player, with a cooldown', () => {
-    const s = crew(['medic', 'tech'])
+    const s = crew(['soldier', 'tech'])
     touch(s, 'moss')
     const q = s.level.caches[0]
     put(s.crew[0], q.x, q.y, q.z)
