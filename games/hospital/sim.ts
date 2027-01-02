@@ -1,5 +1,5 @@
 // The hospital. Owns patients, money, reputation, procedures, nurses and events.
-import { clamp, rng } from '../common/net'
+import { backlog, clamp, rng } from '../common/net'
 import type { GameOptions, Score } from '../../packages/game-sdk'
 import { Rounds } from './rounds'
 import { badge, type Chart } from './shift'
@@ -409,10 +409,10 @@ export class Sim {
     if (this.rounds && this.rounds.action(c, a)) return
     if (a.type === 'walk') {
       const v = unpackStep(a.key)
-      if (v && v.seq > c.ack && c.steps.length < 30) c.steps.push(v)
+      if (v && v.seq > c.ack && c.steps.length < backlog) c.steps.push(v)
     } else if (a.type === 'hand') {
       const v = unpackHand(a.key)
-      if (v && v.seq > c.ack && c.hands.length < 30) c.hands.push(v)
+      if (v && v.seq > c.ack && c.hands.length < backlog) c.hands.push(v)
     } else if (a.type === 'item') {
       if (this.phase === 'over' || c.op || c.lead || c.push || c.carry) return
       if (!c.item) {
@@ -1974,8 +1974,8 @@ export class Sim {
       : c.carry?.kind === 'box'
         ? 0.14
         : 0
-    // One queued sample per tick, plus a small reserve against jitter.
-    c.credit = Math.min(14, c.credit + 1)
+    // One queued sample per tick, plus a reserve against a stalled connection.
+    c.credit = Math.min(backlog, c.credit + 1)
     const pushing = this.patient(c.push)
     if (c.push && (!pushing || pushing.push !== c.id || !pushing.lead)) {
       if (pushing?.push === c.id) pushing.push = ''

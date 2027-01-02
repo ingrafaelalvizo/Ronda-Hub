@@ -1,7 +1,7 @@
 // Server simulation: animals, food, bites, blood, nets and scores.
 import type { GameOptions, Score } from '../../packages/game-sdk'
 import { creatureSchema, type CreatureSave } from './save'
-import { clamp, rng, type Packet } from '../common/net'
+import { backlog, catchUp, clamp, rng, type Packet } from '../common/net'
 import {
   attackOf,
   biteOf,
@@ -709,7 +709,7 @@ export class Sim {
       const i = unpack(p.key)
       if (!i || a.b.lock === Lock.dead || i.seq <= (a.queue.at(-1)?.seq ?? a.ack)) return
       a.queue.push(i)
-      if (a.queue.length > 16) a.queue.shift()
+      if (a.queue.length > backlog) a.queue.shift()
     } else if (p.type === 'resume') {
       const saved = a.saved
       if (!saved || a.lives || a.b.lock !== Lock.dead) return
@@ -1520,8 +1520,8 @@ export class Sim {
         continue
       }
       if (!this.live(a)) continue
-      a.credit = Math.min(a.credit + 1, 12)
-      let steps = a.queue.length > 4 ? 2 : 1
+      a.credit = Math.min(a.credit + 1, backlog)
+      let steps = catchUp(a.queue.length)
       while (steps-- && a.credit >= 1 && a.queue.length && this.live(a)) {
         const i = a.queue.shift()!
         a.credit--

@@ -4,6 +4,7 @@ import { localStore } from './local'
 import { service } from './service'
 import { firebaseProfiles } from './firebase'
 import { loadEnvFiles } from './env'
+import type { Kept } from './hub'
 
 loadEnvFiles()
 const store = localStore()
@@ -12,7 +13,9 @@ if (process.argv.includes('--migrate')) {
   await store.close()
   console.log('Local database ready.')
 } else {
-  const { server, stop } = service(store, await firebaseProfiles())
+  const { server, hub, stop } = service(store, await firebaseProfiles())
+  // Players come back to the party they were in before the restart.
+  for (const doc of await store.together<Kept>(30 * 60_000)) hub.revive(doc)
   const port = Number(process.env.PORT || 3210),
     host = process.env.HOST || '127.0.0.1'
   const pid = String(process.pid)

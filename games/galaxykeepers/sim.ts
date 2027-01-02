@@ -1,5 +1,5 @@
 // Authoritative rules: quota loop, ship, landings, crew health, loot, crafting and trade.
-import { clamp } from '../common/net'
+import { backlog, catchUp, clamp } from '../common/net'
 import {
   armory,
   batteries,
@@ -1901,7 +1901,7 @@ export class Sim implements Scene {
         if (!i || i.seq <= c.seen || i.seq > c.seen + 5000) return
         c.seen = i.seq
         c.queue.push(i)
-        if (c.queue.length > 16) c.queue.shift()
+        if (c.queue.length > backlog) c.queue.shift()
         return
       }
       case 'hero':
@@ -2218,8 +2218,8 @@ export class Sim implements Scene {
     }
   }
   private control(c: Mate, dt: number) {
-    c.credit = Math.min(14, c.credit + 1)
-    let steps = c.queue.length > 4 ? 2 : 1
+    c.credit = Math.min(backlog, c.credit + 1)
+    let steps = catchUp(c.queue.length)
     while (steps-- && c.credit >= 1 && c.queue.length) {
       const i = c.queue.shift()!
       c.credit--

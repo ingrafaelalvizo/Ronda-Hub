@@ -109,7 +109,7 @@ test('the host browser alone simulates and returns temporary, validated round re
   }
 })
 
-test('fixed rosters wait until rematch and reconnecting hosts retain the room for 30s', () => {
+test('fixed rosters wait until rematch and reconnecting hosts retain the room for two minutes', () => {
   const { hub, current, join, knock, connect } = room('aleta')
   hub.action(host, { type: 'create', game: 'aleta', peerHosted: true })
   join(guest)
@@ -124,14 +124,14 @@ test('fixed rosters wait until rematch and reconnecting hosts retain the room fo
   expect(hub.snapshot(host).room?.watching).toEqual({ [friend]: guest })
   hub.disconnect(host, 0)
   knock(guest, host)
-  hub.expire(29999)
+  hub.expire(119_999)
   connect(host)
   expect(current().matchId).toBe(match)
   hub.action(host, { type: 'end' })
   hub.action(host, { type: 'start' })
   knock(friend, host)
   hub.disconnect(host, 50000)
-  hub.expire(80000)
+  hub.expire(170_000)
   expect(hub.snapshot(guest).room).toBeUndefined()
   expect(hub.isPeerHost(host)).toBe(false)
 })

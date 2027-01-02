@@ -1,5 +1,5 @@
 import type { ClientMessage, HubState, Room } from '../../packages/contracts'
-import { supportsSolo } from '../../packages/contracts/hosting'
+import { peerInput, supportsSolo } from '../../packages/contracts/hosting'
 import {
   cleanSave,
   isCareerSave,
@@ -11,6 +11,7 @@ import type { Player, Score } from '../../packages/game-sdk'
 import type { HostReply, HostRequest } from './host-protocol'
 import { PeerLink } from './peer-link'
 import { openSlot, readWorld, worldKey, type Slot } from './saves'
+import { stream } from '../../games/common/predict'
 
 export type PeerStatus = {
   direct: string[]
@@ -26,6 +27,7 @@ type Channel = {
   lastView: number
   lastFrame: number
   lastInput: number
+  run?: string
   lastSeen: number
   since: number
   messages: number
@@ -65,6 +67,7 @@ export class PeerRoom {
   private lastMatch = ''
   private parted?: () => void
   private hostDetached = false
+  private run = Math.random().toString(36).slice(2)
   private room: Room
   private hostId: string
   readonly host: boolean
@@ -252,6 +255,8 @@ export class PeerRoom {
                     JSON.stringify(this.matchId) +
                     ',"seq":' +
                     ++this.seq +
+                    ',"at":' +
+                    Date.now() +
                     (m.eyes ? ',"eyes":' + JSON.stringify(m.eyes) : '') +
                     ',"body":' +
                     m.json +
@@ -393,7 +398,7 @@ export class PeerRoom {
     const direct = !!this.directChoice && typeof RTCPeerConnection !== 'undefined'
     if (!direct) this.attempted = 0
     this.useRtc(this.hostId, ch, direct)
-    this.relay(this.hostId, JSON.stringify({ kind: 'hello', direct }))
+    this.relay(this.hostId, JSON.stringify({ kind: 'hello', direct, run: this.run }))
   }
   private useRtc(id: string, ch: Channel, on: boolean) {
     const old = ch.link
@@ -431,7 +436,9 @@ export class PeerRoom {
   }
 
   private relay(to: string, data: string) {
-    if (!this.disconnected && !this.detached && data.length <= 128 * 1024)
+    // The site connection keeps inputs for a moment and delivers them when it is back.
+    if (this.disconnected && !peerInput(data)) return
+    if (!this.detached && data.length <= 128 * 1024)
       this.callbacks.send({ type: 'peer', roomId: this.id, to, data })
   }
   private sendWire(to: string, json: string, replaceable = false) {
@@ -447,11 +454,10 @@ export class PeerRoom {
     const ch = this.links.get(from)
     if (!ch || typeof json !== 'string' || json.length > 128 * 1024) return
     const now = Date.now()
-    if (now - ch.since >= 1000) {
-      ch.messages = 0
-      ch.since = now
-    }
-    if (++ch.messages > 200) return
+    // A steady rate, with room for everything that a short network stall held back.
+    ch.messages = Math.max(0, ch.messages - (now - ch.since) * 0.2) + 1
+    ch.since = now
+    if (ch.messages > 1600) return
     let m
     try {
       m = JSON.parse(json)
@@ -461,7 +467,9 @@ export class PeerRoom {
     if (!m || typeof m.kind !== 'string') return
     if (!rtc && m.kind === 'hello' && this.host) {
       if (typeof m.direct !== 'boolean') return
-      ch.lastInput = 0
+      // A reloaded page counts from one again. After a mere reconnect, repeated inputs must stay repeated.
+      if (!m.run || m.run !== ch.run) ch.lastInput = 0
+      ch.run = m.run
       this.useRtc(from, ch, m.direct)
       this.publish()
       return
@@ -542,7 +550,10 @@ export class PeerRoom {
       if (m.seq <= ch[key]) return
       ch[key] = m.seq
       if (m.kind === 'frame') this.callbacks.event(m.body)
-      else this.callbacks.view(this.matchId, m.body, typeof m.eyes === 'string' ? m.eyes : undefined)
+      else {
+        stream.note(Number.isFinite(m.at) ? m.at : undefined, this.matchId)
+        this.callbacks.view(this.matchId, m.body, typeof m.eyes === 'string' ? m.eyes : undefined)
+      }
     }
   }
   private async accept(body: unknown) {

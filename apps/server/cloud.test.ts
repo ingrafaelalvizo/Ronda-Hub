@@ -264,8 +264,9 @@ test('Firebase stays off by default and the test address is refused on public si
   expect(env).toEqual({ RONDA_A: 'real' })
   const key = digest('u'),
     sid = 'a'.repeat(64),
-    pass = accountPass('secret', sid, key, Date.now() + 1000)
-  expect(passedAccount('secret', sid, 'ronda_account=' + pass)).toBe(key)
+    id = crypto.randomUUID(),
+    pass = accountPass('secret', sid, key, id, Date.now() + 1000)
+  expect(passedAccount('secret', sid, 'ronda_account=' + pass)).toEqual({ key, id })
   expect(passedAccount('secret', 'b'.repeat(64), 'ronda_account=' + pass)).toBeUndefined()
   expect(passedAccount('', sid, 'ronda_account=' + pass)).toBeUndefined()
 })

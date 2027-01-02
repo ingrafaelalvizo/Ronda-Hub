@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS rewards(
  match uuid NOT NULL, player uuid REFERENCES users, concept text NOT NULL,
  PRIMARY KEY(match,player,concept)
 );
+CREATE TABLE IF NOT EXISTS together(
+ id uuid PRIMARY KEY, saved timestamptz NOT NULL DEFAULT now(), document jsonb NOT NULL
+);
 CREATE TABLE IF NOT EXISTS projects(
  owner uuid REFERENCES users, game text NOT NULL, revision bigint GENERATED ALWAYS AS IDENTITY,
  saved timestamptz DEFAULT now(), document jsonb NOT NULL, PRIMARY KEY(owner,game,revision)
@@ -48,6 +51,20 @@ export function check(ok: unknown, message = 'Invalid action.'): asserts ok {
 export type Profile = User & { friends: string[]; incoming: string[]; blocked: string[]; muted: string[] }
 export function player({ id, name, handle, avatar }: Player): Player {
   return { id, name, handle, avatar }
+}
+function blank(who: Player, account = false): Profile {
+  return {
+    ...player(who),
+    registered: account,
+    cloud: account,
+    stats: {},
+    favorites: [],
+    recent: [],
+    friends: [],
+    incoming: [],
+    blocked: [],
+    muted: [],
+  }
 }
 export function user(p: Profile): User {
   return {
@@ -104,6 +121,8 @@ export class Store {
   private restoring = new Set<string>()
   private sessionCache = new Map<string, { player: string; expires: number }>()
   private recorded = new Set<string>()
+  private claims = new Map<string, string>()
+  private parties = new Map<string, string>()
   failures = 0
   onError = (_ids: string[]) => {}
   // The playtest bench passes an in-memory database to skip disk setup.
@@ -148,11 +167,53 @@ export class Store {
     const s = this.sessionCache.get(digest(cookie))
     if (s && s.expires > Date.now()) return this.users.get(s.player)
   }
-  async admitGuest(cookie: string, expires: number) {
-    const guest = await this.guest('Neko', 0)
+  // Another worker created this guest and signed who they are. They stay the same player here.
+  admitGuest(cookie: string, expires: number, who: Player) {
+    if (this.recall(who).registered) return
     const hash = digest(cookie)
-    if (!this.sessionCache.has(hash)) this.sessionCache.set(hash, { player: guest.id, expires })
+    if (!this.sessionCache.has(hash)) this.sessionCache.set(hash, { player: who.id, expires })
     return this.session(cookie)
+  }
+  // Somebody this server has not met yet, known from a copy that one of our servers signed or stored.
+  recall(who: Player) {
+    const known = this.users.get(who.id)
+    if (known) return known
+    const p = blank(who)
+    this.users.set(p.id, p)
+    this.persist([p.id], () =>
+      this.db.query(
+        'INSERT INTO users(id,name,avatar,handle) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+        [p.id, p.name, p.avatar, p.handle],
+      ),
+    )
+    return p
+  }
+  // The account behind this key is already known under this id on another worker.
+  claim(key: string, id: string) {
+    this.claims.set(key, id)
+  }
+  // Parties and rooms, so that a restart or an update does not break them up.
+  async together<T>(maxAge: number) {
+    await this.db.query('DELETE FROM together WHERE saved < now() - $1 * interval \'1 millisecond\'', [maxAge])
+    return (await this.db.query<{ document: T }>('SELECT document FROM together')).rows.map((r) => r.document)
+  }
+  keepTogether(id: string, doc: object) {
+    const json = JSON.stringify(doc)
+    this.parties.set(id, json)
+    this.burst('together/' + id, 250, () => {
+      const latest = this.parties.get(id)
+      if (!latest) return
+      this.persist([], () =>
+        this.db.query(
+          'INSERT INTO together(id,document) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET document=$2,saved=now()',
+          [id, latest],
+        ),
+      )
+    })
+  }
+  dropTogether(id: string) {
+    this.parties.delete(id)
+    this.persist([], () => this.db.query('DELETE FROM together WHERE id=$1', [id]))
   }
   async logout(cookie: string) {
     const key = digest(cookie)
@@ -228,23 +289,16 @@ export class Store {
     return found
   }
   async guest(name: string, avatar: number, firebaseKey?: string) {
-    const id = randomUUID(),
-      handle = 'p' + randomBytes(4).toString('hex')
-    const profile: Profile = {
-      id,
-      name,
-      avatar,
-      handle,
-      registered: !!firebaseKey,
-      cloud: !!firebaseKey,
-      stats: {},
-      favorites: [],
-      recent: [],
-      friends: [],
-      incoming: [],
-      blocked: [],
-      muted: [],
+    const claimed = firebaseKey && this.claims.get(firebaseKey)
+    const met = claimed && this.users.get(claimed)
+    if (met) {
+      await this.writing // the row of a recalled player
+      const p = await this.adoptGuest(met, firebaseKey!)
+      if (p) return Object.assign(p, { name, avatar })
     }
+    const id = claimed && !met ? claimed : randomUUID(),
+      handle = 'p' + randomBytes(4).toString('hex')
+    const profile = blank({ id, name, avatar, handle }, !!firebaseKey)
     await this.db.query('INSERT INTO users(id,name,avatar,handle,firebase_key) VALUES($1,$2,$3,$4,$5)', [
       id,
       name,

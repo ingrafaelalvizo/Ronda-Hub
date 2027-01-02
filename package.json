@@ -18,6 +18,8 @@
     "start": "tsx apps/server/index.ts",
     "host:lan": "node infra/play.mjs --lan",
     "build": "vite build",
+    "build:host": "vite build && node infra/build-server.mjs",
+    "start:host": "node --max-old-space-size=256 .ronda-host/server.mjs",
     "build:vercel": "vite build && node infra/build-vercel.mjs",
     "check": "tsc --noEmit",
     "test": "vitest run",

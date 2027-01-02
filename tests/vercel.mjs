@@ -77,7 +77,8 @@ async function guest(path, socketPath, worker = base) {
     const m = JSON.parse(raw.toString())
     if (m.type === 'state') state = m.state
   })
-  await once(ws, 'message', { signal: AbortSignal.timeout(6000) })
+  for (let i = 0; i < 120 && !state; i++) await sleep(50)
+  assert.ok(state, 'The hub never answered')
   assert.equal(state.googleSignIn, false)
   assert.equal(state.temporary, true)
   assert.equal(state.me.registered, false)

@@ -24,6 +24,8 @@ export async function session(path: string, body?: object): Promise<SessionRespo
     method: body ? 'POST' : 'GET',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: JSON.stringify(body),
+    // A request that got lost must not hold up the next attempt.
+    signal: AbortSignal.timeout(10_000),
   })
   const reply: SessionResponse = await r.json()
   if (!r.ok || reply.error) throw Error(reply.error || 'Could not start a session.')

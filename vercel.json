@@ -5,6 +5,7 @@
   "buildCommand": "pnpm run build:vercel",
   "outputDirectory": "dist",
   "fluid": true,
+  "regions": ["sfo1"],
   "functions": {
     "api/ronda.mjs": {
       "maxDuration": 300,

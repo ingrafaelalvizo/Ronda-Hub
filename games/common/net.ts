@@ -14,6 +14,11 @@ export const inks = [
   0xff6248, 0x16cdcc, 0xffcc37, 0xaa7bf8, 0x56de68, 0xfc6690, 0x408af1, 0xf9a141, 0x9ef0ff, 0xdef555,
   0xcd5dbc, 0x84baed,
 ]
+// Moves that a stalled connection delivers all at once. Throwing them away pulls the player back to where the
+// server last saw them, so a full second is kept and replayed quickly. Credit only grows with real time, one
+// move per tick, so nobody gets faster than the clock.
+export const backlog = 60
+export const catchUp = (waiting: number) => (waiting > 24 ? 4 : waiting > 4 ? 2 : 1)
 export type Pad = { x: number; y: number; aim: number; up: number; keys: string[]; t: number }
 export const empty = (): Pad => ({ x: 0, y: 0, aim: 0, up: 0, keys: [], t: -1 })
 export type Packet = { type: string; key: string; n: number; x: number; z: number; id: string }

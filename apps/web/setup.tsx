@@ -75,7 +75,7 @@ export function GameSettings({
 // "Play": by yourself, or with the door open for friends.
 export function PlayPanel({ ui }: { ui: UI }) {
   const {
-    state: { me, temporary },
+    state: { me, browserGames },
     panel,
     send,
     close,
@@ -89,7 +89,7 @@ export function PlayPanel({ ui }: { ui: UI }) {
   const [door, setDoor] = useState<Privacy>('private')
   const canLocal = supportsSolo(game.id)
   const [local, setLocal] = useState(true)
-  const [browser, setBrowser] = useState(!!temporary)
+  const [browser, setBrowser] = useState(!!browserGames)
   const choose = (on: boolean) => {
     if (on === friends) return
     setFriends(on)

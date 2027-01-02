@@ -1,0 +1,33 @@
+# One server that stays on, for parties and games without reconnects. Create it on Render with New → Blueprint.
+services:
+  - type: web
+    name: ronda
+    runtime: node
+    plan: starter
+    region: oregon
+    numInstances: 1
+    buildCommand: npx --yes pnpm@10.32.1 install --frozen-lockfile --prod=false && npx --yes pnpm@10.32.1 run build:host
+    startCommand: node --max-old-space-size=256 .ronda-host/server.mjs
+    healthCheckPath: /health
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 24.16.0
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATA_DIR
+        value: /var/data
+      - key: RONDA_SINGLE_HOST
+        value: '1'
+      # Games run in the host player's browser unless they choose otherwise. A small server only passes them on.
+      - key: RONDA_BROWSER_GAMES
+        value: '1'
+      - key: RONDA_FIREBASE_ENABLED
+        sync: false
+      - key: RONDA_FIREBASE_API_KEY
+        sync: false

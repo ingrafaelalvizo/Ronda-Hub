@@ -7,7 +7,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import type { ClientMessage } from '../../packages/contracts'
 import { getGame } from '../../packages/contracts/catalog'
 import { isRecordSave, isSaved, progressOf } from '../../packages/contracts/progress'
-import { Hub, identity } from './hub'
+import { Hub, identity, type Kept } from './hub'
 import {
   check,
   digest,
@@ -21,10 +21,11 @@ import {
 import { modules } from './registry'
 import { liveWriter } from './live'
 import type { CloudProfiles } from './cloud'
-import { accountPass, guestExpiry, guestPass, passedAccount } from './guest-pass'
+import { accountPass, guestPass, openTicket, passedAccount, passedGuest, ticket } from './guest-pass'
 
 class Limits {
   private counts = new Map<string, { end: number; n: number }>()
+  private flows = new Map<string, { at: number; left: number }>()
   consume(key: string, limit: number, ms = 1000, cost = 1) {
     const now = Date.now()
     let entry = this.counts.get(key)
@@ -35,18 +36,33 @@ class Limits {
     entry.n += cost
     return entry.n <= limit
   }
+  // A steady rate with room for a burst. After a stall the network delivers everything at once, and that
+  // must not look like an attack.
+  flow(key: string, rate: number, seconds: number, cost = 1) {
+    const now = Date.now(),
+      full = rate * seconds
+    const f = this.flows.get(key) ?? { at: now, left: full }
+    f.left = Math.min(full, f.left + ((now - f.at) / 1000) * rate) - cost
+    f.at = now
+    this.flows.set(key, f)
+    return f.left >= 0
+  }
   clear() {
-    for (const [key, { end }] of this.counts) if (end < Date.now()) this.counts.delete(key)
+    const now = Date.now()
+    for (const [key, { end }] of this.counts) if (end < now) this.counts.delete(key)
+    for (const [key, { at }] of this.flows) if (now - at > 60_000) this.flows.delete(key)
   }
 }
 
 function cookie(req: IncomingMessage) {
   return req.headers.cookie?.match(/(?:^|;\s*)ronda=([0-9a-f]{64})(?:;|$)/)?.[1] ?? ''
 }
+// Render tells its services their own public address.
+const publicOrigin = () => process.env.APP_ORIGIN || process.env.RENDER_EXTERNAL_URL
 function sameOrigin(req: IncomingMessage, hosted: boolean) {
   const origin = req.headers.origin
   if (!origin) return false
-  if (process.env.APP_ORIGIN) return origin === process.env.APP_ORIGIN
+  if (publicOrigin()) return origin === publicOrigin()
   return !!req.headers.host && origin === (hosted ? 'https://' : 'http://') + req.headers.host
 }
 function message(err: unknown) {
@@ -114,11 +130,33 @@ function validAudio(w: Buffer) {
 }
 const cookieHours = 12
 const loopback = (address = '') => /^(127\.|::1$|::ffff:127\.)/.test(address)
-type Link = { ws: WebSocket; cookie: string; last: number }
+type Link = { ws: WebSocket; cookie: string; last: number; since: number }
+// Vercel ends every connection after five minutes, and everything in this process may go with it.
+const renewal = 220_000
 
-export function service(store: Store, cloud?: CloudProfiles, { hosted = false, lan = false } = {}) {
+export function service(store: Store, cloud?: CloudProfiles, { hosted = false, lan = false, renewAfter = renewal } = {}) {
   const hub = new Hub(store, modules, cloud, hosted || lan)
   const guestSecret = (hosted && process.env.RONDA_GUEST_SECRET) || ''
+  if (guestSecret)
+    hub.keeper = {
+      // No shared disk here, so the members carry the copy.
+      save: (doc) => {
+        const copy = ticket(guestSecret, doc)
+        for (const id of doc.members) hub.online.get(id)?.({ type: 'keep', id: doc.id, ticket: copy })
+      },
+      drop() {},
+    }
+  else if (!hosted)
+    hub.keeper = {
+      save: (doc) => store.keepTogether(doc.id, doc),
+      drop: (id) => store.dropTogether(id),
+    }
+  // Behind a proxy every connection comes from the proxy itself.
+  const proxied = hosted || publicOrigin()?.startsWith('https://') === true
+  function address(req: IncomingMessage) {
+    const sent = proxied && String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()
+    return sent || req.socket.remoteAddress
+  }
   if (cloud) {
     cloud.onChange = () => hub.refresh()
     cloud.onNotice = (id, text) => hub.tell(id, text)
@@ -137,9 +175,10 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
     },
   })
   const links = new Map<string, Link>()
+  const hello = JSON.stringify({ type: 'hello', server: randomUUID() })
   const limits = new Limits()
   const metrics = { requests: 0, errors: 0, opened: 0 }
-  const secure = hosted || process.env.APP_ORIGIN?.startsWith('https://') === true
+  const secure = proxied
   const uploads = new Map<string, number>()
   const pendingClips = new Map<string, Promise<void>>()
   const drafts = new Map<string, Draft>()
@@ -161,6 +200,15 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
   function signedIn(sid: string) {
     const p = store.session(sid)
     return p?.cloud && !cloud?.has(p.id) ? undefined : p
+  }
+  // Also knows a guest whose session started on another worker.
+  function recognize(req: IncomingMessage) {
+    const sid = cookie(req),
+      p = signedIn(sid)
+    if (p) return p
+    const pass = passedGuest(guestSecret, sid, req.headers.cookie || '')
+    if (pass && limits.consume('auth:' + address(req), 60, 60_000))
+      return store.admitGuest(sid, pass.expires, pass.player)
   }
   let shuttingDown = false
   app.disable('x-powered-by')
@@ -213,11 +261,11 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
     })
   })
   app.get('/api/me', (req, res) => {
-    const p = signedIn(cookie(req))
+    const p = recognize(req)
     res.json({ me: p ? user(p) : null })
   })
   const authLimit = (req: Request, res: Response, next: NextFunction) => {
-    if (!limits.consume('auth:' + req.socket.remoteAddress, 60, 60_000)) {
+    if (!limits.consume('auth:' + address(req), 60, 60_000)) {
       res.status(429).json({ error: 'Wait a minute and try again.' })
       return
     }
@@ -238,8 +286,8 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
         key = p.cloud && cloud?.key(p.id),
         sent = res.req.headers.cookie ?? ''
       const passes = {
-        ronda_guest: guestSecret && !p.registered && guestPass(guestSecret, sid, until),
-        ronda_account: guestSecret && key && accountPass(guestSecret, sid, key, until),
+        ronda_guest: guestSecret && !p.registered && guestPass(guestSecret, sid, until, p),
+        ronda_account: guestSecret && key && accountPass(guestSecret, sid, key, p.id, until),
       }
       for (const [name, pass] of Object.entries(passes))
         if (pass) res.cookie(name, pass, { ...options, maxAge })
@@ -336,6 +384,8 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
       }
       check(!current || !hub.snapshot(current.id).room, 'Leave your room first, then sign in.')
       const fallback = name === undefined ? undefined : identity(name, avatar)
+      const prior = passedAccount(guestSecret, existing, req.headers.cookie || '')
+      if (prior) store.claim(prior.key, prior.id)
       const { profile, fresh, offer } = await cloud.login(store, idToken, current, fallback)
       await openSession(res, profile, existing, old)
       res.json({ me: user(profile), fresh, offer: offer || undefined })
@@ -550,20 +600,14 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
       (req.url !== '/ws' && !(hosted && req.url === '/api/ronda')) ||
       !sid ||
       shuttingDown ||
-      !limits.consume('upgrade:' + req.socket.remoteAddress, 90, 10_000)
+      !limits.consume('upgrade:' + address(req), 90, 10_000)
     ) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
-    let p = signedIn(sid)
-    const key = !p && cloud ? passedAccount(guestSecret, sid, req.headers.cookie || '') : undefined
-    if (!p && !key && guestSecret) {
-      const expires = guestExpiry(guestSecret, sid, req.headers.cookie || '')
-      if (expires && limits.consume('auth:' + req.socket.remoteAddress, 60, 60_000)) {
-        p = await store.admitGuest(sid, expires).catch(() => undefined)
-      }
-    }
-    if ((!p && !key) || shuttingDown || socket.destroyed) {
+    const p = recognize(req)
+    const account = !p && cloud ? passedAccount(guestSecret, sid, req.headers.cookie || '') : undefined
+    if ((!p && !account) || shuttingDown || socket.destroyed) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
@@ -571,11 +615,13 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
     sockets.handleUpgrade(req, socket, head, (ws) => {
       metrics.opened++
       if (id) attach(ws, id, sid)
-      else awaitAccount(ws, sid, key!)
+      else awaitAccount(ws, sid, account!)
     })
   })
   // This worker has never seen the account. Its browser proves who it is with a fresh token.
-  function awaitAccount(ws: WebSocket, sid: string, key: string) {
+  function awaitAccount(ws: WebSocket, sid: string, { key, id }: { key: string; id: string }) {
+    store.claim(key, id)
+    let early: unknown
     const timer = setTimeout(() => ws.close(4003), 20_000)
     ws.on('close', () => clearTimeout(timer))
     ws.on('error', () => ws.terminate())
@@ -587,6 +633,8 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
         ws.terminate()
         return
       }
+      // The browser says which party it was in right away. That has to wait until we know who it is.
+      if (m?.type === 'resume') early = raw
       if (m?.type !== 'token' || typeof m.idToken !== 'string' || m.idToken.length > 4096) return
       ws.off('message', answer)
       try {
@@ -595,12 +643,14 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
         clearTimeout(timer)
         if (ws.readyState !== WebSocket.OPEN || shuttingDown) return
         store.adopt(sid, profile)
-        attach(ws, profile.id, sid)
+        attach(ws, profile.id, sid, true)
+        if (early) ws.emit('message', early, false)
       } catch {
         ws.close(4003)
       }
     }
     ws.on('message', answer)
+    ws.send(hello)
     ws.send(JSON.stringify({ type: 'token' }))
   }
   async function renew(link: Link, id: string, idToken: string) {
@@ -611,10 +661,10 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
       hub.error(id, message(err))
     }
   }
-  function attach(ws: WebSocket, id: string, sid: string) {
+  function attach(ws: WebSocket, id: string, sid: string, known = false) {
     const prev = links.get(id)
     if (prev) conflict(prev.ws, 4001)
-    const link = { ws, cookie: sid, last: Date.now() }
+    const link: Link = { ws, cookie: sid, last: Date.now(), since: Date.now() }
     links.set(id, link)
     ws.on('close', () => {
       if (links.get(id) !== link) return
@@ -627,6 +677,7 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
     })
     ws.on('message', (raw, binary) => {
       if (links.get(id) !== link || ws.readyState !== WebSocket.OPEN) return
+      link.last = Date.now()
       if (!store.session(link.cookie)) {
         conflict(ws, 4003)
         return
@@ -636,8 +687,8 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
       const hosting = hub.isPeerHost(id)
       if (
         binary ||
-        !limits.consume('total:' + id, hosting ? 900 : 160) ||
-        !limits.consume('bytes:' + id, (hosting ? 12 : 2) * mb, 1000, Buffer.byteLength(raw.toString()))
+        !limits.flow('total:' + id + hosting, hosting ? 900 : 240, 8) ||
+        !limits.flow('bytes:' + id + hosting, (hosting ? 12 : 2) * mb, 4, (raw as Buffer).length)
       ) {
         conflict(ws, 1008)
         return
@@ -645,7 +696,16 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
       try {
         const m: ClientMessage = JSON.parse(raw.toString())
         check(m && typeof m.type === 'string')
-        if (m.type === 'ping') {
+        if (m.type === 'seen') writer.seen(m.n)
+        else if (m.type === 'resume') {
+          check(Array.isArray(m.tickets) && m.tickets.length <= 4 && limits.consume('resume:' + id, 12, 30_000))
+          for (const copy of m.tickets) {
+            const doc = openTicket<Kept>(guestSecret, copy)
+            if (doc) hub.revive(doc, id)
+          }
+          ws.send(JSON.stringify({ type: 'resumed' }))
+          hub.refresh()
+        } else if (m.type === 'ping') {
           check(Number.isFinite(m.time))
           ws.send(JSON.stringify({ type: 'pong', time: m.time, now: Date.now() }), { compress: false })
         } else if (m.type === 'token') {
@@ -671,20 +731,19 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
         hub.error(id, message(err))
       }
     })
-    hub.connect(
-      id,
-      liveWriter((json, complete, relay) => {
-        if (ws.readyState !== WebSocket.OPEN) return
-        if (ws.bufferedAmount > 8 * mb) {
-          conflict(ws, 1013)
-          return
-        }
-        ws.send(json, { compress: !!complete || relay }, (error) => {
-          if (error) ws.terminate()
-          else complete?.()
-        })
-      }),
-    )
+    const writer = liveWriter((json, complete, relay) => {
+      if (ws.readyState !== WebSocket.OPEN) return
+      if (ws.bufferedAmount > 8 * mb) {
+        conflict(ws, 1013)
+        return
+      }
+      ws.send(json, { compress: !!complete || relay }, (error) => {
+        if (error) ws.terminate()
+        else complete?.()
+      })
+    })
+    if (!known) ws.send(hello)
+    hub.connect(id, writer)
   }
   let last = performance.now(),
     accumulator = 0
@@ -699,9 +758,14 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
     hub.flush()
   }, 8)
   const expiry = setInterval(() => hub.expire(), 500)
+  const search = setInterval(() => {
+    if (hosted) for (const id of hub.parted()) links.get(id)?.ws.send(JSON.stringify({ type: 'renew', seek: true }))
+  }, 4000)
+  let beats = 0
   const heartbeat = setInterval(() => {
     limits.clear()
     expireDrafts()
+    if (hosted && ++beats % 30 === 0) hub.keepAll()
     for (const link of links.values()) {
       if (Date.now() - link.last > 25_000) {
         link.ws.terminate()
@@ -711,17 +775,21 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
         conflict(link.ws, 4003)
         continue
       }
-      if (link.ws.readyState === WebSocket.OPEN) link.ws.ping()
+      if (link.ws.readyState !== WebSocket.OPEN) continue
+      link.ws.ping()
+      if (hosted && Date.now() - link.since > renewAfter) link.ws.send(JSON.stringify({ type: 'renew' }))
     }
     cloud?.sweep((id) => links.has(id))
-  }, 10_000)
+  }, Math.min(10_000, renewAfter))
   async function stop() {
     if (shuttingDown) return
     shuttingDown = true
     clearInterval(timer)
     clearInterval(expiry)
     clearInterval(heartbeat)
+    clearInterval(search)
     drafts.clear()
+    hub.keeper = undefined
     hub.shutdown()
     for (const { ws } of links.values()) ws.terminate()
     sockets.close()

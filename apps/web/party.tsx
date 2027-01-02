@@ -273,7 +273,7 @@ function Shelf({ ui, party, owner }: { ui: UI; party: Party; owner: boolean }) {
               disabled={g.max < size}
               onClick={() => {
                 if (!owner) return ui.send({ type: 'suggest', game: g.id })
-                ui.send({ type: 'pick', game: g.id, peerHosted: !!ui.state.temporary && supportsSolo(g.id) })
+                ui.send({ type: 'pick', game: g.id, peerHosted: !!ui.state.browserGames && supportsSolo(g.id) })
                 window.scrollTo({ top: 0, behavior: ui.reduced ? 'auto' : 'smooth' })
               }}
             >
@@ -299,19 +299,18 @@ function Shelf({ ui, party, owner }: { ui: UI; party: Party; owner: boolean }) {
 function Roster({ ui, party, owner }: { ui: UI; party: Party; owner: boolean }) {
   const { send, open, notify } = ui
   const { me, friends } = ui.state
-  const expired = party.expires < Date.now()
   const around = friends.filter((f) => f.presence !== 'offline' && !party.members.some((m) => m.id === f.id))
   return (
     <aside className="roster" aria-label="Party">
       <div className="codeCard">
-        <small>{expired ? 'Code expired' : 'Party code'}</small>
+        <small>Party code</small>
         <div className="spread">
           <b data-testid="invite-code">{party.code}</b>
           <Icon label="Copy code" onClick={() => copy(party.code, notify)}>
             <Copy />
           </Icon>
         </div>
-        <button className="primary" disabled={expired} onClick={() => copy(inviteLink(party.code), notify)}>
+        <button className="primary" onClick={() => copy(inviteLink(party.code), notify)}>
           <Link />
           Copy invite link
         </button>

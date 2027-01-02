@@ -20,6 +20,7 @@ export function supportsSolo(game: string): game is SoloGame {
 }
 
 // The host writes kind first. Avoid decoding every game payload just to coalesce views.
+export const peerInput = (data: string) => data.startsWith('{"kind":"input"')
 export function replaceableFrame(data: string) {
   return data.startsWith('{"kind":"view"') || data.startsWith('{"kind":"frame"')
 }

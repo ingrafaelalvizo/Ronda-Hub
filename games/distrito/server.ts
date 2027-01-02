@@ -1,5 +1,5 @@
 import type { GameContext } from '../../packages/game-sdk'
-import { match, clamp, rng } from '../common/net'
+import { backlog, catchUp, match, clamp, rng } from '../common/net'
 import { kits, limits, storm, trainAt, Unit, zones, edge, type V } from './map'
 import {
   armor,
@@ -819,8 +819,8 @@ export default (ctx: GameContext) =>
       const seat = seats.get(u.id)
       if (!seat) return
       if (!seat.seen) return run(u, fallback(u), dt)
-      seat.credit = Math.min(14, seat.credit + 1)
-      let steps = seat.queue.length > 4 ? 2 : 1
+      seat.credit = Math.min(backlog, seat.credit + 1)
+      let steps = catchUp(seat.queue.length)
       while (steps-- && seat.credit >= 1 && seat.queue.length) {
         const i = seat.queue.shift()!
         seat.credit--
@@ -942,7 +942,7 @@ export default (ctx: GameContext) =>
           if (!i || i.seq <= seat.seen || i.seq > seat.seen + 5000) return
           seat.seen = i.seq
           seat.queue.push(i)
-          if (seat.queue.length > 16) seat.queue.shift()
+          if (seat.queue.length > backlog) seat.queue.shift()
           return
         }
         if (m.type === 'kit' && Number.isInteger(m.n) && m.n >= 0 && m.n < kits.length) {

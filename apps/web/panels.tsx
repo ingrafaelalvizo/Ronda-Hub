@@ -469,7 +469,6 @@ function Invite({ ui }: { ui: UI }) {
   const c = party ?? (room && room.leader !== me.id ? room : undefined)
   const target = party ? 'party' : 'room'
   if (!c) return <p>Creating party…</p>
-  const expired = c.expires < Date.now()
   const game = room && getGame(room.game)
   return (
     <>
@@ -489,17 +488,12 @@ function Invite({ ui }: { ui: UI }) {
           <Copy />
         </Icon>
       </div>
-      <button className="primary" disabled={expired} onClick={() => copy(inviteLink(c.code), notify)}>
+      <button className="primary" onClick={() => copy(inviteLink(c.code), notify)}>
         <Link />
         Copy invite link
       </button>
       <div className="spread">
-        <small>
-          {expired
-            ? 'Code expired'
-            : 'Expires at ' +
-              new Date(c.expires).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-        </small>
+        <small>Works for as long as your party is together.</small>
         {c.leader === me.id && (
           <button className="link" onClick={() => send({ type: 'renew', target })}>
             <RotateCcw />

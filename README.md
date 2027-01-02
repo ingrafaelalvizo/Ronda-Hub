@@ -27,7 +27,23 @@ Import this repository at `./` with the Vite preset. Leave the build settings at
 
 Leave `HOST`, `PORT`, `DATA_DIR` and `APP_ORIGIN` unset in Vercel. Each deployment accepts its own HTTPS origin. For a local packaging check, run `pnpm run build:vercel` and `node tests/vercel.mjs`.
 
-**Hosting limits.** On Vercel, guest progress, rooms, projects and recordings are temporary. A guest can connect when login and the socket reach different instances, but the new instance has its own guest profile. Players must reach the same instance to share a room. [Vercel WebSockets](https://vercel.com/docs/functions/websockets) reconnect when the function reaches its configured duration of five minutes. Reconnecting to another instance can lose the room. For continuous multiplayer with durable local saves, run `pnpm build` and `pnpm start` on one persistent Node host.
+**Hosting limits.** Vercel ends every connection after five minutes and can run several copies of the function that share nothing. Ronda opens the next connection before the old one ends. Each player’s browser carries a signed copy of the party, so the party, its code and a browser-hosted match come back on whichever copy answers. Players who land on different copies look for each other again, which can take a few seconds. Games that run **On the Ronda server** still end if their copy stops, and guest progress, projects and recordings are temporary. The function runs in one region, set by `regions` in [vercel.json](vercel.json). Pick the one closest to your players.
+
+## One server that stays on
+
+For the steadiest play with friends, use one Node server that is always running. Nothing has to reconnect, and parties also survive a restart. [render.yaml](render.yaml) sets this up on [Render](https://render.com/docs/infrastructure-as-code): choose **New → Blueprint**, pick this repository and fill in the two Firebase values. It needs a paid plan, because the free one sleeps and has no disk. With accounts on, also add the new domain in Firebase under **Authentication → Settings → Authorized domains**.
+
+On any other host, run `pnpm build:host` and `pnpm start:host` behind HTTPS with these variables:
+
+| Variable | Setting |
+| --- | --- |
+| `HOST` | `0.0.0.0` |
+| `DATA_DIR` | A folder on a disk that survives restarts. |
+| `APP_ORIGIN` | The exact HTTPS address of the site. Render fills this in by itself. |
+| `RONDA_SINGLE_HOST` | `1` in a container, so that a leftover lock file never blocks the start. Only ever run one copy. |
+| `RONDA_BROWSER_GAMES` | `1` runs supported games in the host player’s browser by default, which suits a small server. |
+
+With four matches running on it, the server used about 330 MB of memory and a bit over half a core of a desktop processor.
 
 ## Accounts and cloud saves
 
@@ -45,7 +61,7 @@ Players can sign up with an email and password or with Google, or keep playing a
 
 You can invite friends in the middle of a game. Most games let them in right away. In Hackathon, Ink Relay, Coast Rush, Tide Club, River Crowns, Reef Rescue, Dub Club, Harbor Holdings, Color Current and the four casino games they watch a player until the next round and then take a seat. The arrows in the top bar switch between players.
 
-Codes expire after 30 minutes and the owner can renew them. A party holds up to 12 people. To try it on one computer, open the link in a different browser profile or a private window. Two tabs in one profile share a session. Links from the earlier Spanish version also work until their codes expire.
+A code works for as long as its party exists. The owner can replace it at any time. Whoever loses the connection keeps their seat for two minutes, and a party stays open for 30 minutes after everybody is gone. A party holds up to 12 people. To try it on one computer, open the link in a different browser profile or a private window. Two tabs in one profile share a session. Links from the earlier Spanish version also work.
 
 ### Host friends over the internet
 
@@ -53,7 +69,7 @@ Codes expire after 30 minutes and the owner can renew them. A party holds up to 
 2. Guests choose **Connect directly** for a WebRTC data channel to the host, or **Use relay** to send game data through the website. Only use the direct option with people you trust, since peers can see one another’s network address. The host runs the simulation either way. **Relay** also works if a network blocks a direct connection. Click the connection badge to see the route or change your preference.
 3. The owner presses **Start game** and keeps their tab open. Closing that tab or leaving ends the hosted game. A guest can refresh and rejoin while the party exists. The host’s connection and computer affect the whole room. Round scores are temporary, and supported saves use a separate browser slot. Choose **On the Ronda server** for account progress or if the host has a weak upload connection.
 
-Browser hosting supports the games below in multiplayer modes, for parties that only invited people can join. The website handles invitations, connection setup and optional relay. In serverless deployments, players still need the same live hub instance to join. Established direct players can continue a round if the hub loses the room, but new invitations and relay need the hub. For reliable rendezvous, host the site on a persistent Node instance. Direct connections use [Cloudflare’s public STUN service](https://developers.cloudflare.com/realtime/sfu/get-started/connection-patterns/) for network discovery.
+Browser hosting supports the games below in multiplayer modes, for parties that only invited people can join. The website handles invitations, connection setup and optional relay. Established direct players can continue a round if the hub loses the room, but new invitations and relay need the hub. For reliable rendezvous, host the site on a persistent Node instance. Direct connections use [Cloudflare’s public STUN service](https://developers.cloudflare.com/realtime/sfu/get-started/connection-patterns/) for network discovery.
 
 ### Solo on this device
 

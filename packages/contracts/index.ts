@@ -38,8 +38,7 @@ export interface Party {
   id: string
   leader: string
   members: Member[]
-  code: string
-  expires: number
+  code: string // works for as long as the party exists, or until the owner asks for a new one
   privacy: Privacy
   pick?: Choice
   ideas: Record<string, string> // member id to the game they would like next
@@ -66,7 +65,6 @@ export interface Room {
   members: Member[]
   max: number
   code: string
-  expires: number
   requests: Player[]
   watching: Record<string, string> // spectator id to the player they follow
   matchId?: string
@@ -77,13 +75,13 @@ export interface Invitation {
   from: Player
   code: string
   game?: string // undefined for a party invitation
-  expires: number
 }
 export interface HubState {
   me: User
   googleSignIn?: boolean // accounts by email or Google are available here
   sync?: SyncStatus // only for those accounts
   temporary?: boolean
+  browserGames?: boolean // supported games run in the host player's browser unless they choose otherwise
   friends: Friend[]
   incoming: Player[]
   outgoing: Player[]
@@ -158,15 +156,24 @@ export type ClientMessage =
   | { type: 'peer'; roomId: string; to: string; data: string }
   | { type: 'peerFinish'; matchId: string; scores: Score[] }
   | { type: 'token'; idToken: string } // answers a token request, or renews it before it expires
+  | { type: 'seen'; n: number } // the last numbered message that arrived, so the server never builds up a queue
+  | { type: 'resume'; tickets: string[] } // first message of a new connection, always answered with `resumed`
 export type ServerMessage =
   | { type: 'state'; state: HubState }
-  | { type: 'peer'; roomId: string; from: string; data: string }
-  // `eyes` is the player whose view a spectator gets. Without it the view is the receiver's own.
-  | { type: 'view'; matchId: string; state: unknown; eyes?: string }
+  | { type: 'peer'; roomId: string; from: string; data: string; n?: number }
+  // `at` is the server's clock when it made the view. `eyes` is the player whose view a spectator gets. Without it the view is the receiver's own.
+  | { type: 'view'; matchId: string; state: unknown; eyes?: string; at?: number; n?: number }
   | { type: 'pong'; time: number; now: number }
-  | { type: 'game'; matchId: string; data: unknown }
+  | { type: 'game'; matchId: string; data: unknown; n?: number }
   | { type: 'error' | 'notice'; message: string }
   | { type: 'quick'; from: Player; index: number }
+  // A signed copy of this player's party or room. Another server instance can rebuild it from there.
+  | { type: 'keep'; id: string; ticket: string }
+  | { type: 'hello'; server: string } // first message of every connection. Each server process has its own name.
+  | { type: 'resumed' }
+  // This connection is about to reach the host's time limit, so open the next one now. `seek`: somebody of the
+  // party is missing here and may have ended up on another instance.
+  | { type: 'renew'; seek?: boolean }
   | { type: 'token' } // the server needs a fresh Firebase ID token from this player
 
 // Same-origin HTTP with cookie. GET /api/me, JSON POST /api/guest {name,avatar},

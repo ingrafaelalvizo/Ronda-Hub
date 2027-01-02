@@ -10,13 +10,17 @@ export function localStore(directory = process.env.DATA_DIR || 'data') {
   if (existsSync(file)) {
     const prior = Number(readFileSync(file, 'utf8'))
     if (!Number.isSafeInteger(prior) || prior < 1) throw Error('Check data/db.pid before opening the database.')
+    // A fresh container hands out the same process numbers again, so an old file there says nothing.
+    const reused = prior === process.pid || process.env.RONDA_SINGLE_HOST === '1'
     try {
-      process.kill(prior, 0)
-      throw Error('Stop the server before continuing.')
+      if (!reused) {
+        process.kill(prior, 0)
+        throw Error('Stop the server before continuing.')
+      }
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e
-      rmSync(file)
     }
+    rmSync(file)
   }
   writeFileSync(file, String(process.pid), { flag: 'wx' })
   process.once('exit', () => {

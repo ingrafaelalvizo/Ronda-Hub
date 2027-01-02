@@ -24,7 +24,8 @@ type Channel = {
   leader: string
   members: string[]
   code: string
-  expires: number
+  rev: number // grows with every change worth keeping
+  saved: string
   banned: Set<string>
   privacy: Privacy
   ready: Set<string>
@@ -50,6 +51,29 @@ type Lobby = Channel & {
   current?: Session
   results?: Score[]
 }
+// What survives the server itself: who is together, under which code, and a match that runs in a browser.
+type Together = Pick<Channel, 'id' | 'leader' | 'members' | 'code' | 'rev' | 'privacy'> & {
+  players: Player[]
+  banned: string[]
+}
+export type Kept =
+  | (Together & { kind: 'party'; pick?: Choice; last?: Party['last'] })
+  | (Together & {
+      kind: 'room'
+      owner: string
+      peerHost?: string
+      game: string
+      options: GameOptions
+      max: number
+      phase: Phase
+      waiting: string[]
+      results?: Score[]
+      match?: { id: string; startedAt: number; participants: string[] }
+    })
+export type Keeper = {
+  save: (doc: Kept) => void
+  drop: (id: string) => void
+}
 type Factory = (ctx: GameContext) => GameServer
 // Peer rooms use the usual membership, round and reconnect lifecycle. The host
 // observes membership through the room state and owns the only simulation.
@@ -65,7 +89,7 @@ const peerSession: GameServer = {
 }
 const partyMax = 12
 const privacies: Privacy[] = ['private', 'friends', 'public']
-const expired = 'Code expired or revoked. Ask for a new invite.'
+const expired = 'This code was revoked or its party has ended. Ask for a new invite.'
 const denied = 'You do not have permission to join.'
 const leaveFirst = 'Leave your current room first.'
 const busy = 'Recording in progress. Wait for it to finish.'
@@ -74,7 +98,10 @@ const unique = (arr: string[], id: string) => (arr.includes(id) ? arr : [...arr,
 const minus = (arr: string[], id: string) => arr.filter((i) => i !== id)
 const contains = (c: Channel, id: string) => c.members.includes(id)
 const activity = (r: Lobby) => r.phase === 'playing' && !!r.current
-const roomTTL = 30 * 60_000
+// How long a player who lost the connection keeps what they had.
+const handoff = 45_000 // after this the party gets another owner, so it is never stuck
+const seatTTL = 2 * 60_000 // the seat in a running game
+const partyTTL = 30 * 60_000 // the place in the party
 const codeChars = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
 function label(text: string, max: number) {
   check(typeof text === 'string')
@@ -114,7 +141,9 @@ export class Hub {
   parties = new Map<string, Group>()
   online = new Map<string, (m: ServerMessage) => void>()
   private away = new Set<string>()
-  private reservations = new Map<string, number>()
+  private gone = new Map<string, number>() // when a player lost the connection
+  private ended = new Set<string>() // parties and rooms that everybody left. They must not come back
+  keeper?: Keeper
   private invitations = new Map<string, Invitation[]>()
   private members = new Map<string, Lobby>()
   private groups = new Map<string, Group>()
@@ -178,19 +207,21 @@ export class Hub {
       id: randomUUID(),
       leader,
       members: [leader],
-      ...this.fresh(),
+      rev: 0,
+      saved: '',
+      code: this.freshCode(),
       banned: new Set(),
       privacy: 'private',
       ready: new Set(),
       requests: new Map(),
     }
   }
-  private fresh() {
+  private freshCode() {
     let code: string
     do {
       code = Array.from({ length: 6 }, () => codeChars[randomInt(codeChars.length)]).join('')
     } while (this.lookup(this.rooms, code) || this.lookup(this.parties, code))
-    return { code, expires: Date.now() + roomTTL }
+    return code
   }
   private lookup<T extends Channel>(all: Map<string, T>, code: string) {
     return [...all.values()].find((c) => c.code === code)
@@ -257,7 +288,7 @@ export class Hub {
   }
   private validInvitation(id: string, item: Invitation) {
     const c = item.game ? this.lookup(this.rooms, item.code) : this.lookup(this.parties, item.code)
-    return c && c.expires > Date.now() && contains(c, item.from.id) && this.allowed(c, id) && !contains(c, id)
+    return c && contains(c, item.from.id) && this.allowed(c, id) && !contains(c, id)
   }
   snapshot(id: string): HubState {
     const p = this.profile(id),
@@ -273,7 +304,6 @@ export class Hub {
     const summary = (c: Channel) => ({
       id: c.id,
       code: c.code,
-      expires: c.expires,
       leader: c.leader,
       privacy: c.privacy,
       requests: c.leader === id ? [...c.requests.keys()].filter(visible).map(this.public) : [],
@@ -287,6 +317,7 @@ export class Hub {
       googleSignIn: !!this.cloud,
       sync: this.cloud?.status(id),
       temporary: this.temporary,
+      browserGames: this.temporary || process.env.RONDA_BROWSER_GAMES === '1',
       friends: p.friends.filter(visible).map((fid) => this.describe(p, fid)),
       incoming: p.incoming.filter(visible).map(this.public),
       outgoing: [...this.store.users.values()]
@@ -349,12 +380,15 @@ export class Hub {
   private view(r: Lobby, id: string) {
     const m = r.current
     if (!m || r.peerHost || !this.online.has(id)) return
-    if (!r.waiting.has(id)) return this.send(id, { type: 'view', matchId: m.matchId, state: m.api.view(id) })
+    const at = Date.now()
+    if (!r.waiting.has(id))
+      return this.send(id, { type: 'view', matchId: m.matchId, at, state: m.api.view(id) })
     const target = this.watched(r, id)
     if (target)
       this.send(id, {
         type: 'view',
         matchId: m.matchId,
+        at,
         state: (m.api.watch ?? m.api.view)(target),
         eyes: target,
       })
@@ -366,6 +400,10 @@ export class Hub {
     if (this.dirty) {
       this.dirty = false
       for (const id of this.online.keys()) this.send(id, { type: 'state', state: this.snapshot(id) })
+      // A copy without anybody in it must not overtake the one that is in use elsewhere.
+      if (this.keeper)
+        for (const c of [...this.parties.values(), ...this.rooms.values()])
+          if (c.members.some((uid) => this.online.has(uid))) this.keep(c)
     }
     for (const r of this.rooms.values())
       if (r.current?.dirty) {
@@ -377,9 +415,123 @@ export class Hub {
         }
       }
   }
+  private doc(c: Group | Lobby): Kept {
+    const { id, leader, members, code, rev, privacy } = c
+    const common = { id, leader, members, code, rev, privacy, banned: [...c.banned] }
+    if (!('phase' in c)) {
+      const named = [...members, ...(c.last?.results.map((s) => s.id) ?? [])]
+      return { ...common, kind: 'party', pick: c.pick, last: c.last, players: this.named(named) }
+    }
+    // A simulation on this server ends with it. Its players find their room open for the next round.
+    const match = c.peerHost ? c.current : undefined
+    return {
+      ...common,
+      kind: 'room',
+      owner: c.owner,
+      peerHost: c.peerHost,
+      game: c.game,
+      options: c.options,
+      max: c.max,
+      phase: c.current && !match ? 'lobby' : c.phase,
+      waiting: match ? [...c.waiting] : [],
+      results: c.results,
+      match: match && {
+        id: match.matchId,
+        startedAt: match.startedAt,
+        participants: [...match.participants],
+      },
+      players: this.named([...members, c.owner]),
+    }
+  }
+  private named(ids: string[]) {
+    return [...new Set(ids)].filter((uid) => this.store.users.has(uid)).map(this.public)
+  }
+  private keep(c: Group | Lobby) {
+    const now = JSON.stringify({ ...this.doc(c), rev: 0 })
+    if (now === c.saved) return
+    c.saved = now
+    c.rev++
+    this.keeper!.save(this.doc(c))
+  }
+  // Hand everything out again, so that what players carry never gets old.
+  keepAll() {
+    for (const c of [...this.parties.values(), ...this.rooms.values()]) if (c.rev) this.keeper?.save(this.doc(c))
+  }
+  private forget(c: Channel, timedOut: boolean) {
+    // After a timeout here it can still be alive on another instance.
+    if (!timedOut) this.ended.add(c.id)
+    if (this.ended.size > 5000) this.ended.delete(this.ended.values().next().value!)
+    this.keeper?.drop(c.id)
+  }
+  // Bring back a party or a room after the server changed underneath it. `bearer` brought the copy along.
+  revive(doc: Kept, bearer?: string, now = Date.now()) {
+    const party = doc.kind === 'party'
+    const index: Map<string, Group | Lobby> = party ? this.groups : this.members
+    const here: Group | Lobby | undefined = (party ? this.parties : this.rooms).get(doc.id)
+    if (this.ended.has(doc.id) || (bearer && !doc.members.includes(bearer))) return false
+    if (here && here.rev > doc.rev) return false
+    if (here && here.rev === doc.rev && (!bearer || contains(here, bearer))) return false
+    if (!party && (!getGame(doc.game)?.published || !this.modules.has(doc.game))) return false
+    for (const p of doc.players) this.store.recall(p)
+    const members = doc.members.filter((uid) => {
+      const at = index.get(uid)
+      return this.store.users.has(uid) && (!at || at === here)
+    })
+    if (!members.length || (bearer && !members.includes(bearer))) return false
+    const taken = this.lookup(this.rooms, doc.code) ?? this.lookup(this.parties, doc.code)
+    const common = {
+      id: doc.id,
+      members,
+      leader: members.includes(doc.leader) ? doc.leader : members[0],
+      code: taken && taken !== here ? this.freshCode() : doc.code,
+      rev: doc.rev,
+      saved: '',
+      privacy: doc.privacy,
+      banned: new Set(doc.banned),
+      ready: new Set<string>(),
+      requests: new Map<string, number>(),
+    }
+    let c: Group | Lobby
+    if (doc.kind === 'party') {
+      const pick = doc.pick && getGame(doc.pick.game)?.published ? doc.pick : undefined
+      const g: Group = { ...common, pick, last: doc.last, ideas: new Map() }
+      this.parties.set(g.id, (c = here ? Object.assign(here as Group, g) : g))
+    } else {
+      // Nobody can go on with a match whose host is not part of it.
+      if (doc.peerHost && !members.includes(doc.peerHost)) return false
+      const m = doc.match
+      const r: Lobby = {
+        ...common,
+        owner: doc.owner,
+        peerHost: doc.peerHost,
+        game: doc.game,
+        options: doc.options,
+        max: doc.max,
+        phase: doc.phase,
+        results: doc.results,
+        waiting: new Set(doc.waiting),
+        watching: new Map(),
+        current: m && {
+          matchId: m.id,
+          startedAt: m.startedAt,
+          api: peerSession,
+          dirty: false,
+          participants: new Set(m.participants),
+        },
+      }
+      this.rooms.set(r.id, (c = here ? Object.assign(here as Lobby, r) : r))
+    }
+    for (const [uid, at] of index) if (at === c && !members.includes(uid)) index.delete(uid)
+    for (const uid of members) {
+      index.set(uid, c)
+      if (!this.online.has(uid) && !this.gone.has(uid)) this.gone.set(uid, now)
+    }
+    this.refresh()
+    return true
+  }
   connect(id: string, send: (m: ServerMessage) => void) {
     this.online.set(id, send)
-    if (this.reservations.delete(id)) this.metrics.reconnects++
+    if (this.gone.delete(id)) this.metrics.reconnects++
     this.away.delete(id)
     this.cloud?.attend(id, true)
     const r = this.members.get(id)
@@ -395,7 +547,7 @@ export class Hub {
     const active = this.members.get(id)?.current
     if (active) active.dirty = true
     void this.cloud?.flush(id)
-    this.reservations.set(id, now + 30_000)
+    this.gone.set(id, now)
     this.refresh()
   }
   private sync(p: Profile, q: Profile, action: 'accept' | 'remove' | 'reject' | 'request') {
@@ -482,25 +634,28 @@ export class Hub {
     if (c.leader === id && c.members.length)
       c.leader = c.members.find((uid) => this.online.has(uid)) ?? c.members[0]
   }
-  leaveGroup(id: string) {
+  leaveGroup(id: string, timedOut = false) {
     const g = this.groups.get(id)
     if (!g) return
     this.groups.delete(id)
     this.remove(g, id)
-    if (!g.members.length) this.parties.delete(g.id)
-    else {
+    if (!g.members.length) {
+      this.parties.delete(g.id)
+      this.forget(g, timedOut)
+    } else {
       g.ideas.delete(id)
       this.align(g)
     }
     this.refresh()
   }
-  leaveRoom(id: string, switching: string[] = []) {
+  leaveRoom(id: string, switching: string[] = [], timedOut = false) {
     const r = this.members.get(id)
     if (!r) return
     if (r.peerHost === id) {
       // A new leader cannot recover the original worker's private state.
       this.closeMatch(r)
       this.rooms.delete(r.id)
+      this.forget(r, timedOut)
       for (const uid of r.members) {
         this.members.delete(uid)
         if (uid !== id && !switching.includes(uid)) this.notice(uid, 'The host left and closed the room.')
@@ -524,6 +679,7 @@ export class Hub {
     if (!r.members.length) {
       this.closeMatch(r)
       this.rooms.delete(r.id)
+      this.forget(r, timedOut)
     } else if (r.current && r.waiting.size === r.members.length) this.finish(r, [])
     else if (r.current) r.current.dirty = true
     void this.cloud?.flush(id)
@@ -580,7 +736,7 @@ export class Hub {
     const room = this.lookup(this.rooms, code)
     let g = this.lookup(this.parties, code)
     const invitation = room || g
-    check(invitation && invitation.expires > Date.now(), expired)
+    check(invitation, expired)
     check(this.allowed(invitation, id), denied)
     if (room && room.privacy === 'friends')
       check(this.profile(id).friends.includes(room.leader), 'Only the host’s friends can join.')
@@ -604,7 +760,7 @@ export class Hub {
   private create(id: string, a: Extract<HubAction, { type: 'create' }>, switching = false) {
     const g = this.groups.get(id)
     check(!g || g.leader === id, 'The party leader picks the game.')
-    const members = g ? [...g.members] : [id]
+    const members = g ? g.members.filter(this.here) : [id]
     const r: Lobby = {
       ...this.channel(id),
       ...rules(a.game, a.options, a.max, a.privacy),
@@ -779,11 +935,13 @@ export class Hub {
       }
     this.refresh()
   }
+  // Connected, or back any second now. Somebody who left their computer does not hold up the others.
+  private here = (id: string) => this.online.has(id) || Date.now() - (this.gone.get(id) ?? 0) < handoff
   private choose(g: Group, game: string, options?: GameOptions, browser = false) {
     check(typeof browser === 'boolean')
     const { options: full, max } = rules(game, options)
     check(!browser || supportsSolo(game), 'This game needs a server-hosted room.')
-    check(g.members.length <= max, 'Your party is too large for this mode.')
+    check(g.members.filter(this.here).length <= max, 'Your party is too large for this mode.')
     g.pick = { game, options: full, browser }
     g.ready = new Set()
   }
@@ -794,14 +952,15 @@ export class Hub {
     check(!r?.current, 'Finish this round first.')
     const game = getGame(pick.game)!
     const [min, max] = game.limits(pick.options)
-    check(g.members.length >= min, `Requires at least ${min} players.`)
-    check(g.members.length <= max, 'Your party is too large for this mode.')
+    const members = g.members.filter(this.here)
+    check(members.length >= min, `Requires at least ${min} players.`)
+    check(members.length <= max, 'Your party is too large for this mode.')
     const played = !!g.last || !!r
     // Browser hosting only exists for invited players.
     const privacy = pick.browser ? 'private' : g.privacy
     if (r && r.leader === id && r.game === pick.game && !!r.peerHost === pick.browser) {
-      check(new Set([...r.members, ...g.members]).size <= max, full)
-      for (const uid of g.members)
+      check(new Set([...r.members, ...members]).size <= max, full)
+      for (const uid of members)
         if (!contains(r, uid)) {
           this.leaveRoom(uid)
           this.add(uid, r)
@@ -972,12 +1131,10 @@ export class Hub {
               this.online.has(a.id),
             denied,
           )
-          check(channel.expires > Date.now(), expired)
           const list = (this.invitations.get(a.id) || []).filter((i) => i.code !== channel.code)
           list.unshift({
             from: player(p),
             code: channel.code,
-            expires: channel.expires,
             game: a.target === 'room' ? r!.game : undefined,
           })
           this.invitations.set(a.id, list.slice(0, 12))
@@ -986,7 +1143,7 @@ export class Hub {
         }
         check(channel.leader === id, 'Only the leader can do this.')
         if (a.type === 'renew') {
-          Object.assign(channel, this.fresh())
+          channel.code = this.freshCode()
           this.notice(id, 'Previous code revoked.')
           return
         }
@@ -1141,11 +1298,17 @@ export class Hub {
     this.metrics.maxTickMs = Math.max(dt, this.metrics.maxTickMs)
   }
   expire(now = Date.now()) {
-    for (const [id, until] of this.reservations) {
-      if (now < until) continue
-      this.reservations.delete(id)
-      this.leaveRoom(id)
-      this.leaveGroup(id)
+    for (const [id, since] of this.gone) {
+      const away = now - since
+      if (away < handoff) continue
+      const g = this.groups.get(id)
+      if (g) this.succeed(g, id)
+      const r = this.members.get(id)
+      if (r && !r.peerHost) this.succeed(r, id)
+      if (away >= seatTTL) this.leaveRoom(id, [], true)
+      if (away < partyTTL) continue
+      this.gone.delete(id)
+      this.leaveGroup(id, true)
       this.invitations.delete(id)
     }
     for (const c of [...this.rooms.values(), ...this.parties.values()])
@@ -1154,6 +1317,32 @@ export class Hub {
           c.requests.delete(id)
           this.refresh()
         }
+  }
+  // Players whose friends vanished a moment ago. On a host with several instances they may just be elsewhere.
+  parted(now = Date.now()) {
+    const ids = new Set<string>()
+    for (const c of [...this.parties.values(), ...this.rooms.values()]) {
+      const recent = c.members.some((uid) => {
+        const away = now - (this.gone.get(uid) ?? 0)
+        return away > 3000 && away < handoff
+      })
+      if (!recent) continue
+      for (const uid of c.members) {
+        const r = this.members.get(uid)
+        // A match on this server cannot move, so its players stay.
+        if (this.online.has(uid) && (!r?.current || r.peerHost)) ids.add(uid)
+      }
+    }
+    return ids
+  }
+  // Somebody who is here takes over from an owner who dropped out. The owner keeps their place.
+  private succeed(c: Group | Lobby, id: string) {
+    const next = c.leader === id && c.members.find((uid) => this.online.has(uid))
+    if (!next) return
+    c.leader = next
+    if (!('phase' in c)) this.align(c)
+    this.notice(next, 'The owner lost the connection. You lead for now.')
+    this.refresh()
   }
   shutdown() {
     for (const r of this.rooms.values()) this.closeMatch(r)

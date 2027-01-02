@@ -256,9 +256,10 @@ test('real DB, HTTP, WS, atomic rooms, recording, isolation, suggestions, auth a
     await expect.poll(() => hub.online.has(a.id)).toBe(false)
     hub.expire(Date.now() + 10_000)
     expect(hub.snapshot(winner.id).room?.leader).toBe(a.id)
-    hub.expire(Date.now() + 31_000)
+    hub.expire(Date.now() + 50_000)
     expect(hub.snapshot(winner.id).room?.leader).toBe(winner.id)
     expect(hub.snapshot(winner.id).party?.leader).toBe(winner.id)
+    hub.expire(Date.now() + 125_000) // the seat in the room is free again after two minutes
     const ownerCookie = 'ronda=' + token
     expect((await list(ownerCookie)).revisions[0].title).toBe('Nueva versión')
     expect((await post(history, { id: first.id }, ownerCookie)).ok).toBe(false)

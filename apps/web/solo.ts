@@ -47,7 +47,6 @@ export function useSolo(
       max: 1,
       requests: [],
       watching: {},
-      expires: 0,
       startedAt: Date.now(),
     }
     let worker: Worker
