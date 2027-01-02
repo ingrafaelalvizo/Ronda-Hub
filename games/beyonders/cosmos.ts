@@ -5,6 +5,7 @@ import { rng } from '../common/net'
 import type { World } from '../common/stage'
 import { orbitGate, planetDir, planets, stations, type Biome, type PlanetId } from './data'
 import { matter, type Matter } from './matter'
+import { debris, Fleet, scrapSkin, Sight } from './planet-fleet'
 import { dome, nebulae, paintNebula, paintPlanet } from './skies'
 import { sector, stationOf, type Signal } from './sector'
 import { ShipModel } from './ship'
@@ -48,7 +49,7 @@ const sky =
 
 function starfield() {
   const r = rng(77),
-    n = 1500,
+    n = 2600,
     dir = new Float32Array(n * 3),
     look = new Float32Array(n * 3),
     tint = new Float32Array(n * 3),
@@ -58,7 +59,7 @@ function starfield() {
       a = r() * 6.283,
       k = Math.sqrt(1 - z * z)
     dir.set([Math.cos(a) * k, z, Math.sin(a) * k], i * 3)
-    look.set([0.7 + r() ** 7 * 3.6, r() * 6.28, 0.5 + r() * 2.5], i * 3)
+    look.set([0.55 + r() ** 9 * 3.8, r() * 6.28, 0.5 + r() * 2.5], i * 3)
     c.setHSL(r() < 0.3 ? 0.07 : 0.6, 0.2 + r() * 0.5, 0.78)
     tint.set([c.r, c.g, c.b], i * 3)
   }
@@ -199,9 +200,10 @@ function hyperspace() {
   return m
 }
 const rockShapes: T.BufferGeometry[] = []
-function rockShape(kind: number) {
-  if (rockShapes[kind]) return rockShapes[kind]
-  const g = new T.IcosahedronGeometry(1, 7),
+function rockShape(kind: number, far = false) {
+  const key = kind * 2 + (far ? 1 : 0)
+  if (rockShapes[key]) return rockShapes[key]
+  const g = new T.IcosahedronGeometry(1, far ? 3 : 7),
     p = g.getAttribute('position') as T.BufferAttribute,
     r = rng(90 + kind * 7),
     pits = Array.from({ length: 11 }, () => ({
@@ -238,15 +240,16 @@ function rockShape(kind: number) {
       )
     color.setXYZ(i, k, k, k)
   }
-  return (rockShapes[kind] = out)
+  return (rockShapes[key] = out)
 }
+const spare = new T.Object3D()
 const rockTint: Record<Biome, number> = {
-  meadow: 0xb8b4ae,
-  desert: 0xc9a27c,
-  forest: 0x9fb09c,
-  ocean: 0x9fb2c4,
+  meadow: 0x84817d,
+  desert: 0x907459,
+  forest: 0x727e70,
+  ocean: 0x72808d,
   lava: 0x6e5a56,
-  ice: 0xc4dcee,
+  ice: 0x8d9eab,
 }
 export class Oddity {
   root = new T.Group()
@@ -462,10 +465,14 @@ export class Cosmos {
   private dust: T.LineSegments<T.BufferGeometry, T.ShaderMaterial>
   private tube: T.Mesh<T.BufferGeometry, T.ShaderMaterial>
   private gate: T.Group
-  private rocks: { m: T.InstancedMesh; list: ReturnType<typeof sector>['rocks'] }[] = []
+  private rocks: { m: T.InstancedMesh; low: T.InstancedMesh; list: ReturnType<typeof sector>['rocks'] }[] = []
   private odd: Oddity[] = []
   private art = new Map<PlanetId, { planet: T.WebGLRenderTarget; nebula: T.WebGLRenderTarget }>()
   private stone?: Matter
+  private scrap?: Matter
+  private scraps: ReturnType<typeof debris> = []
+  private sight = new Sight()
+  private fleet = new Fleet()
   private things = new T.Group()
   constructor(private w: World) {
     const blank = new T.Texture(),
@@ -498,6 +505,7 @@ export class Cosmos {
       this.streak,
       this.sun,
       this.planet,
+      this.fleet.root,
       this.tube,
       this.things,
       this.dust,
@@ -603,20 +611,33 @@ export class Cosmos {
     this.odd = sector(id).signals.map((v) => new Oddity(v))
     for (const o of this.odd) this.things.add(o.root)
     for (const r of this.rocks) {
-      r.m.removeFromParent()
-      r.m.dispose()
+      for (const m of [r.m, r.low]) {
+        m.removeFromParent()
+        m.dispose()
+      }
     }
-    this.stone ??= matter({ wear: 0, rim: 0.25 })
+    for (const { m } of this.scraps) {
+      m.removeFromParent()
+      m.dispose()
+    }
+    this.scrap ??= scrapSkin()
+    this.scraps = debris(id, sector(id).rocks, this.scrap)
+    this.things.add(...this.scraps.map((s) => s.m))
+    this.fleet.enter(id, sun, glowOf[biome], nebulae[id].b)
+    this.stone ??= matter({ wear: 0, rim: 0.12 })
     this.stone.color.setHex(rockTint[biome])
     this.rocks = []
     for (let k = 0; k < 4; k++) {
       const list = sector(id).rocks.filter((r) => r.kind === k)
       if (!list.length) continue
-      const m = new T.InstancedMesh(rockShape(k), this.stone, list.length)
-      m.receiveShadow = true
-      m.frustumCulled = false
-      this.things.add(m)
-      this.rocks.push({ m, list })
+      const [m, low] = [false, true].map((far) => {
+        const q = new T.InstancedMesh(rockShape(k, far), this.stone, list.length)
+        q.receiveShadow = true
+        q.frustumCulled = false
+        this.things.add(q)
+        return q
+      })
+      this.rocks.push({ m, low, list })
     }
     this.turn(0)
   }
@@ -639,27 +660,41 @@ export class Cosmos {
     w.light.intensity = 4.2
     w.hemi.color.copy(b).lerp(new T.Color(0xffffff), 0.3)
     w.hemi.groundColor.copy(a)
-    w.hemi.intensity = 0.55
+    w.hemi.intensity = 0.4
     w.relight(s.x, s.y, s.z)
   }
+  // Only what the camera can see is drawn, and far rocks use a coarse shape.
   private turn(t: number) {
-    const o = new T.Object3D()
-    for (const { m, list } of this.rocks) {
-      list.forEach((r, i) => {
+    const o = spare,
+      { sight } = this
+    sight.aim(this.w.camera)
+    for (const { m, low, list } of this.rocks) {
+      let a = 0,
+        b = 0
+      for (const r of list) {
+        const d = sight.to(r.x, r.y, r.z, r.r * 1.6)
+        if (d < 0) continue
         o.position.set(r.x, r.y, r.z)
         o.rotation.set(r.x + t * r.spin, r.z + t * r.spin * 0.7, r.y)
         o.scale.setScalar(r.r)
         o.updateMatrix()
-        m.setMatrixAt(i, o.matrix)
-      })
-      m.instanceMatrix.needsUpdate = true
+        if (d < r.r * 30) m.setMatrixAt(a++, o.matrix)
+        else low.setMatrixAt(b++, o.matrix)
+      }
+      m.count = a
+      low.count = b
+      m.visible = a > 0
+      low.visible = b > 0
+      m.instanceMatrix.needsUpdate = low.instanceMatrix.needsUpdate = true
     }
+    for (const s of this.scraps) s.pick(sight)
   }
   update(dt: number, t: number, eye: T.Vector3, vel: T.Vector3, heading: T.Quaternion) {
     const inside = this.tunnel > 0.01
     this.back.visible =
       this.stars.visible =
       this.planet.visible =
+      this.fleet.root.visible =
       this.sun.visible =
       this.dust.visible =
       this.things.visible =
@@ -674,6 +709,7 @@ export class Cosmos {
       return
     }
     this.stars.material.uniforms.time.value = t
+    this.fleet.update(t, eye)
     this.stars.material.uniforms.tall.value = this.w.canvas.clientHeight
     this.streak.visible = this.warp > 0.01
     if (this.streak.visible) {

@@ -18,9 +18,11 @@ function start(game: SoloGame, save?: unknown): HostStart {
     save,
   }
 }
-async function play(game: SoloGame, save?: unknown) {
+async function play(game: SoloGame, save?: unknown, saves?: Record<string, unknown>) {
   const replies: HostReply[] = []
-  const engine = await hostEngine(start(game, save), (reply) => replies.push(structuredClone(reply)))
+  const engine = await hostEngine({ ...start(game, save), saves }, (reply) =>
+    replies.push(structuredClone(reply)),
+  )
   const views = (id: string) =>
     replies
       .filter((m) => m.type === 'view')
@@ -101,7 +103,7 @@ it('uses the current roster after loading, including late joins, removals and re
   engine.leave()
 })
 
-it('keeps host saves and targeted events private, even when a new guest joins', async () => {
+it('gives every player their own progress and keeps it private, even when a new guest joins', async () => {
   const save = {
     kind: 'fish',
     coat: 0,
@@ -114,19 +116,26 @@ it('keeps host saves and targeted events private, even when a new guest joins', 
     offDiet: 0,
     prime: false,
   }
-  const { engine, views, events, replies } = await play('ocean', save)
+  const { engine, views, events, replies } = await play('ocean', undefined, { [owner.id]: save })
   expect(views(owner.id)[0].saved).toEqual(save)
   expect(views(guest.id)[0].saved).toBeUndefined()
   engine.action(guest.id, { type: 'spawn', key: 'shark', id: 'open', n: 1 })
   engine.action(guest.id, { type: 'sense' })
   expect(events(guest.id)).toContainEqual(expect.objectContaining({ type: 'sense' }))
   expect(events(owner.id)).not.toContainEqual(expect.objectContaining({ type: 'sense' }))
-  engine.players([owner, late])
-  expect(views(late.id)[0].saved).toBeUndefined()
-  expect(replies.filter((m) => m.type === 'save')).toHaveLength(0)
+  const other = { ...save, growth: 4000 }
+  engine.players([owner, late], { [late.id]: other, [owner.id]: other })
+  expect(views(late.id)[0].saved).toEqual(other)
+  expect(JSON.stringify(views(owner.id))).not.toContain('4000')
+  const kept = (id: string) =>
+    replies.flatMap((m) => (m.type === 'progress' && m.id === id ? [m.data as typeof save] : []))
+  expect(kept(guest.id).every((s) => s.kind === 'shark')).toBe(true)
   engine.action(owner.id, { type: 'resume' })
+  engine.action(late.id, { type: 'resume' })
   engine.leave()
-  expect(replies.filter((m) => m.type === 'save')).toEqual([{ type: 'save', data: save }])
+  expect(kept(owner.id)).toEqual([save])
+  expect(kept(late.id)).toEqual([other])
+  expect(replies.filter((m) => m.type === 'save')).toHaveLength(0)
 })
 
 it('ends a game once, with only the human participants in results', async () => {

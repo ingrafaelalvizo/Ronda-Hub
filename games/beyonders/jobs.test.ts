@@ -17,6 +17,7 @@ import { makeJob, type Job, type JobKind } from './jobs'
 import { presetsFor } from './look'
 import { sector } from './sector'
 import { Sim } from './sim'
+import { takeOff } from './takeoff'
 import type { Ship } from './space'
 import type { Actor } from './field'
 
@@ -55,6 +56,7 @@ class Bot {
       tool: roles[role].tools[0],
       powers: roles[role].powers.slice(0, 2),
     })
+    takeOff(this.sim, 'a')
     this.run(0.5)
   }
   get p() {

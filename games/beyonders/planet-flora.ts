@@ -3,9 +3,11 @@ import * as T from 'three'
 import { windClock, type Tier } from '../common/render'
 import type { PlanetId } from './data'
 import { half, type FloraId, type Ground } from './ground'
+import { lampsInReach } from './matter'
 import { models, plantGeometry } from './planet-plants'
 import { heightGlsl, paints, type PlanetTerrain } from './planet-terrain'
 import { groundTextures, leafAtlas } from './planet-textures'
+import { warAt, zoneSide, zoneStep } from './planet-zones'
 
 const stretch: Record<Tier, number> = { low: 0.6, medium: 0.8, high: 1, ultra: 1.35 }
 type Kind = {
@@ -33,8 +35,8 @@ const blades: Partial<Record<PlanetId, Blades>> = {
     near: 0.85,
     far: 0.85,
     h: 0.46,
-    root: 0x5d7f33,
-    tip: 0xa9bd5c,
+    root: 0x38471f,
+    tip: 0x7f8648,
     flower: [0xffffff, 0xf2c94a, 0x8f7fe0],
     bloom: 0.07,
     patchy: 0.1,
@@ -44,8 +46,8 @@ const blades: Partial<Record<PlanetId, Blades>> = {
     near: 0.3,
     far: 0.25,
     h: 0.42,
-    root: 0xa98a50,
-    tip: 0xd9c084,
+    root: 0x7a6038,
+    tip: 0xb39a68,
     flower: [0xe8607a, 0xf0d060, 0xffffff],
     bloom: 0.02,
     patchy: 0.85,
@@ -55,8 +57,8 @@ const blades: Partial<Record<PlanetId, Blades>> = {
     near: 0.6,
     far: 0.45,
     h: 0.4,
-    root: 0x3a5526,
-    tip: 0x7f9a48,
+    root: 0x22331a,
+    tip: 0x55683a,
     flower: [0x8dffd0, 0x9fb8ff, 0xffe08a],
     bloom: 0.05,
     patchy: 0.3,
@@ -66,8 +68,8 @@ const blades: Partial<Record<PlanetId, Blades>> = {
     near: 0.9,
     far: 0.8,
     h: 0.5,
-    root: 0x4f7438,
-    tip: 0x93ad5a,
+    root: 0x33492a,
+    tip: 0x64754a,
     flower: [0xffffff, 0xf2a04a, 0xe06a8a],
     bloom: 0.05,
     patchy: 0.1,
@@ -88,13 +90,24 @@ const blades: Partial<Record<PlanetId, Blades>> = {
     near: 0.16,
     far: 0.12,
     h: 0.3,
-    root: 0xa9bcc8,
-    tip: 0xe2e2cc,
+    root: 0x8296a6,
+    tip: 0xb0b6b0,
     flower: [0x9fd8ff, 0xffffff, 0xc0e8ff],
     bloom: 0.03,
     patchy: 0.8,
     isle: 0,
   },
+}
+const burns = new Set<FloraId>(['oak', 'poplar', 'mid', 'pine', 'palm', 'deadtree'])
+const soft = new Set<FloraId>(['bush', 'fern', 'scrub', 'reed', 'shroom'])
+// Dark, tired leaves under a war sky.
+const dusk: Record<PlanetId, number> = {
+  solace: 0x9a9a84,
+  kharat: 0xb5a590,
+  veyra: 0x829484,
+  nerith: 0x86948a,
+  morrow: 0xb0a8a8,
+  hyoth: 0xa9b8c8,
 }
 export class PlanetFlora {
   root = new T.Group()
@@ -130,6 +143,7 @@ export class PlanetFlora {
       g.id === 'hyoth' ? 0.75 : 0,
     )
     this.material.userData.u.stone.value.setHex(p.rock)
+    this.material.color.setHex(dusk[g.id])
   }
   // Tiny stand-ins that compile the plant and grass programs early.
   samples() {
@@ -140,8 +154,15 @@ export class PlanetFlora {
   *prepare(): Generator<void> {
     const groups = new Map<FloraId, number[]>()
     for (const q of this.g.plants) {
-      let l = groups.get(q.kind)
-      if (!l) groups.set(q.kind, (l = []))
+      // Shells stripped the trees of a front and left nothing of the undergrowth.
+      let kind = q.kind
+      const war = warAt(this.g, q.x, q.z) + (((q.yaw * 97) % 1) - 0.5) * 0.3
+      if (war > 0.42) {
+        if (soft.has(kind)) continue
+        if (burns.has(kind)) kind = 'charred'
+      }
+      let l = groups.get(kind)
+      if (!l) groups.set(kind, (l = []))
       l.push(q.x, q.y - 0.05, q.z, q.s, q.yaw)
     }
     const k = stretch[this.tier]
@@ -213,7 +234,7 @@ export class PlanetFlora {
           .replace(
             '#include <common>',
             `#include <common>
-            attribute vec4 seed; attribute float bud; uniform sampler2D infoMap, shadeMap, softMap; uniform vec3 eye, ahead, root, tip, blooms[3], cBase, cBase2; uniform vec4 field, kind, bands; uniform float wind, glowing;
+            attribute vec4 seed; attribute float bud; uniform sampler2D infoMap, shadeMap, softMap, soilMap; uniform vec3 eye, ahead, root, tip, blooms[3], cBase, cBase2, cMud; uniform vec4 field, kind, bands; uniform float wind, glowing;
             varying vec3 vTone; varying float vGlow, vSun; ${heightGlsl}`,
           )
           .replace(
@@ -226,6 +247,8 @@ export class PlanetFlora {
             float grow = away * (1. - smoothstep(.12, .42, info.z + (seed.w - .5) * .25)) * (1. - smoothstep(bands.x * .75, bands.x * 1.3, 1. - ground.y)) * smoothstep(1., 2.2, h0 - kind.w);
             grow *= smoothstep(kind.y * .62, kind.y * .62 + .12, clump + .1 + seed.w * .12 + (1. - kind.y) * .3);
             grow *= mix(1., smoothstep(.4, .7, info.w), kind.z) * (1. - smoothstep(bands.z * .8, bands.z, h0));
+            vec4 torn = textureLod(soilMap, ((spot + ${half}.) / ${zoneStep}. + .5) / ${zoneSide}., 0.); float war = torn.r + (broad - .5) * .8 + (seed.w - .5) * .2;
+            grow *= (1. - smoothstep(.16, .46, war)) * (1. - torn.a * .55);
             if (max(abs(spot.x), abs(spot.y)) > 1270.) grow = 0.;
             vec3 objectNormal = normalize(ground + vec3(0., .6, 0.));`,
           )
@@ -238,7 +261,7 @@ export class PlanetFlora {
             vec3 transformed = vec3(spot.x + v.x + gust.x * lift * lift * 1.6, h0 - .03 + v.y * tall, spot.y + v.z + gust.y * lift * lift * 1.6);
             if (grow < .04) transformed = vec3(0., -9999., 0.);
             vec3 soil = mix(cBase, cBase2, smoothstep(.36, .62, broad)) * .8;
-            vTone = mix(mix(soil, root, .5), tip * (.75 + .5 * clump), lift * lift) * (.55 + .45 * smoothstep(0., .5, lift)) * (.85 + seed.w * .3);
+            vTone = mix(mix(soil, root, .5), tip * (.75 + .5 * clump), lift * lift) * (.55 + .45 * smoothstep(0., .5, lift)) * (.85 + seed.w * .3); vTone = mix(vTone, mix(cMud, vec3(dot(vTone, vec3(.3, .6, .1))) * vec3(1.15, 1., .7), .6), smoothstep(.0, .3, war) * .8);
             vGlow = 0.; if (flower) { vTone = blooms[int(floor(fract(seed.z * 7. + clump * 3.) * 2.99))]; vGlow = glowing; }
             vec2 sh = textureLod(shadeMap, uv2, 0.).rg; vSun = sh.x * mix(1., sh.y, smoothstep(34., 52., d));`,
           )
@@ -444,6 +467,7 @@ function plantMaterial() {
         '#include <normal_fragment_begin>',
         'vec3 normal = normalize(vNormal); if (card < .5 && !gl_FrontFacing) normal = -normal; vec3 nonPerturbedNormal = normal;',
       )
+      .replace('#include <lights_fragment_begin>', lampsInReach)
       .replace(
         '#include <emissivemap_fragment>',
         `totalEmissiveRadiance = vColor.rgb * max(0., vLeaf.w);

@@ -412,29 +412,76 @@ export function drawPack(k: Kit, l: Look) {
   })
 }
 // ---- Weapons ---- The grip is at the origin, the barrel or blade points to -z.
-export type Piece = { muzzle: P3; fore?: P3; stock: number }
-export const pieces: Record<Exclude<Tool, 'saber'>, Piece> = {
-  rifle: { muzzle: [0, 0.062, -0.56], fore: [0, 0.018, -0.29], stock: 0.3 },
-  pistols: { muzzle: [0, 0.06, -0.27], stock: 0.05 },
-  repeater: { muzzle: [0, 0.05, -0.72], fore: [-0.02, 0.0, -0.34], stock: 0.24 },
-  sniper: { muzzle: [0, 0.07, -0.98], fore: [0, 0.022, -0.34], stock: 0.36 },
-  scatter: { muzzle: [0, 0.062, -0.46], fore: [0, 0.01, -0.28], stock: 0.28 },
+// `sight` is the rear end of the sight line, which runs straight to -z. `eye` is how far the eye stays behind it.
+export type Piece = {
+  muzzle: P3
+  fore?: P3
+  stock: number
+  sight: P3
+  eye: number
+  glass?: [number, number, number]
 }
-const gunmetal = 0x23272c,
-  dark = 0x14161a
+export const pieces: Record<Exclude<Tool, 'saber'>, Piece> = {
+  rifle: {
+    muzzle: [0, 0.062, -0.56],
+    fore: [0, 0.018, -0.29],
+    stock: 0.3,
+    sight: [0, 0.152, -0.015],
+    eye: 0.2,
+    glass: [0.0215, 0.0215, -0.05],
+  },
+  pistols: { muzzle: [0, 0.06, -0.27], stock: 0.05, sight: [0, 0.101, 0.02], eye: 0.36 },
+  repeater: {
+    muzzle: [0, 0.05, -0.72],
+    fore: [-0.02, 0.0, -0.34],
+    stock: 0.24,
+    sight: [0, 0.178, -0.05],
+    eye: 0.23,
+    glass: [0.031, 0.0225, -0.066],
+  },
+  sniper: {
+    muzzle: [0, 0.07, -0.98],
+    fore: [0, 0.022, -0.34],
+    stock: 0.36,
+    sight: [0, 0.145, 0.045],
+    eye: 0.12,
+    glass: [0.019, 0.019, 0.02],
+  },
+  scatter: {
+    muzzle: [0, 0.062, -0.46],
+    fore: [0, 0.01, -0.28],
+    stock: 0.28,
+    sight: [0, 0.118, 0.03],
+    eye: 0.24,
+  },
+}
+const frame = 0x76818c, // receivers
+  dark = 0x2b3037,
+  grips = 0x1f2226,
+  worn = 0xa4adb6, // edges where the paint is gone
+  slit = 0x0d0e11
+const st = { rough: 0.44, metal: 0.3 },
+  bright = { rough: 0.34, metal: 0.55 },
+  // A negative glow marks metal that heats up with the gun, see `body` in avatar.ts.
+  hot = { rough: 0.5, metal: 0.35, glow: -1 },
+  warm = { rough: 0.5, metal: 0.35, glow: -0.6 }
 const forward: [number, number, number] = [Math.PI / 2, 0, 0]
 function grip(k: Kit, wood = false) {
-  k.at(0, -0.02, 0.012, -0.22, 0, 0, () =>
+  k.at(0, -0.02, 0.012, -0.22, 0, 0, () => {
     k.loft(
       [
         { y: -0.075, w: 0.016, d: 0.026, n: 2.8 },
         { y: 0.0, w: 0.015, d: 0.023, n: 2.8 },
         { y: 0.05, w: 0.015, d: 0.027, n: 2.8 },
       ],
-      { color: wood ? ink.trim(1.2) : 0x1b1d21, rough: 0.7, seg: 12, round: [0.3, 0] },
-    ),
-  )
-  k.ring(0x1b1d21, 0, 0.005, -0.045, 0.024, 0.004, { ...steel, rot: [0, Math.PI / 2, 0] })
+      { color: wood ? ink.trim(1.2) : grips, rough: 0.75, seg: 12, round: [0.3, 0] },
+    )
+    k.fine(() => {
+      for (let i = 0; i < 4; i++)
+        k.slab(slit, 0, -0.06 + i * 0.022, 0.001, 0.033, 0.004, 0.034, { rough: 0.9 })
+    })
+  })
+  k.fine(() => k.ring(dark, 0, 0.005, -0.045, 0.024, 0.0038, { ...bright, rot: [0, Math.PI / 2, 0] }))
 }
 const tubeZ = (
   k: Kit,
@@ -447,67 +494,118 @@ const tubeZ = (
   f: Finish = steel,
   sides = 12,
 ) => k.tube(c, x, y, z, r * 2, len, r * 2, { ...f, sides, rot: forward })
+// A tube you can look through.
+const hollow = (k: Kit, c: number, y: number, z: number, r: number, len: number, wall = 0.003, seg = 24) =>
+  k.loft(
+    [
+      { y: -len / 2, w: r + wall, d: r + wall },
+      { y: len / 2, w: r + wall, d: r + wall },
+    ],
+    { color: c, ...st, seg, sub: 1, open: [0, 6.2832], thick: wall, hang: true },
+    [0, y, z],
+    [-Math.PI / 2, 0, 0],
+  )
+// The same small part on both sides.
+const both = (draw: (q: number) => void) => [-1, 1].forEach(draw)
+// Rows of slots that show the heat inside.
+const vents = (k: Kit, x: number, y: number, z: number, n: number, gap: number, h: number, d: number) =>
+  k.fine(() =>
+    both((q) => {
+      for (let i = 0; i < n; i++) k.slab(slit, q * x, y, z - i * gap, 0.004, h, d, hot)
+    }),
+  )
+const rail = (k: Kit, y: number, z: number, len: number, w = 0.02) => {
+  k.box(dark, 0, y, z, w, 0.008, len, st)
+  k.fine(() => {
+    for (let i = 0; i < len / 0.024 - 1; i++)
+      k.slab(0x3b424b, 0, y + 0.005, z + len / 2 - 0.018 - i * 0.024, w + 0.002, 0.005, 0.011, st)
+  })
+}
+// Thin lines: seams are dark, worn corners are bare metal.
+const line = (k: Kit, c: number, x: number, y: number, z: number, h: number, d: number) =>
+  k.fine(() => both((q) => k.slab(c, q * x, y, z, 0.0016, h, d, bright)))
 export function drawGun(k: Kit, tool: Exclude<Tool, 'saber'>) {
-  const st = { rough: 0.42, metal: 0.6 }
   grip(k, tool === 'pistols' || tool === 'sniper')
   if (tool === 'rifle') {
-    k.box(gunmetal, 0, 0.055, -0.06, 0.05, 0.075, 0.27, { ...st, bevel: 0.012 }).box(
-      ink.primary(0.9),
-      0,
-      0.066,
-      -0.225,
-      0.058,
-      0.06,
-      0.15,
-      { ...plate, bevel: 0.014 },
+    k.box(dark, 0, 0.038, -0.05, 0.042, 0.046, 0.25, { ...st, bevel: 0.008 })
+      .box(frame, 0, 0.074, -0.05, 0.05, 0.042, 0.28, { ...st, bevel: 0.01 })
+      .box(ink.primary(0.9), 0, 0.062, -0.24, 0.056, 0.056, 0.14, { ...plate, bevel: 0.012 })
+    line(k, worn, 0.0212, 0.0935, -0.05, 0.0022, 0.24)
+    line(k, slit, 0.0252, 0.057, -0.05, 0.002, 0.26)
+    line(k, slit, 0.0252, 0.074, -0.1, 0.034, 0.002)
+    k.fine(() =>
+      k
+        .slab(slit, 0.0252, 0.078, -0.045, 0.0016, 0.017, 0.06, { rough: 0.3, metal: 0.6 })
+        .slab(worn, 0.0258, 0.078, -0.02, 0.003, 0.012, 0.012, bright)
+        .ball(worn, 0.0215, 0.04, 0.03, 0.008, 0.008, 0.004, bright)
+        .ball(worn, 0.0215, 0.04, -0.1, 0.008, 0.008, 0.004, bright),
     )
-    tubeZ(k, dark, 0, 0.062, -0.4, 0.017, 0.24, st)
-    for (let i = 0; i < 4; i++) tubeZ(k, 0x3a4048, 0, 0.062, -0.33 - i * 0.03, 0.025, 0.012, st)
-    tubeZ(k, 0x343a42, 0, 0.062, -0.54, 0.024, 0.05, st)
-    k.box(gunmetal, 0, 0.045, 0.16, 0.03, 0.036, 0.2, st).box(dark, 0, 0.022, 0.27, 0.036, 0.11, 0.036, {
-      ...mat.rubber,
-      bevel: 0.01,
-    })
-    k.box(dark, 0, -0.03, -0.13, 0.034, 0.11, 0.055, { ...st, rot: [0.18, 0, 0] })
-      .box(ink.accent(), 0.027, 0.06, -0.03, 0.004, 0.018, 0.07, { glow: 1.4 })
-      .box(ink.accent(), -0.027, 0.06, -0.03, 0.004, 0.018, 0.07, { glow: 1.4 })
-    tubeZ(k, dark, 0, 0.122, -0.06, 0.02, 0.13, st)
-      .box(gunmetal, 0, 0.1, -0.06, 0.02, 0.02, 0.07, st)
-      .ball(ink.visor(1.3), 0, 0.122, -0.126, 0.032, 0.032, 0.008, { rough: 0.05, glow: 0.5 })
+    vents(k, 0.0275, 0.064, -0.195, 3, 0.042, 0.02, 0.026)
+    rail(k, 0.099, -0.05, 0.25)
+    tubeZ(k, 0x4a525b, 0, 0.062, -0.42, 0.014, 0.24, warm)
+    for (let i = 0; i < 4; i++) tubeZ(k, 0x3b424b, 0, 0.062, -0.335 - i * 0.028, 0.0225, 0.011, hot, 9)
+    tubeZ(k, 0x6b757f, 0, 0.062, -0.535, 0.022, 0.05, hot)
+    k.fine(() => both((q) => k.slab(slit, q * 0.021, 0.062, -0.535, 0.006, 0.01, 0.03, hot)))
+    // Stock on two rods
+    k.box(dark, 0, 0.066, 0.17, 0.024, 0.02, 0.2, st)
+      .box(0x4a525b, 0, 0.034, 0.16, 0.014, 0.014, 0.2, st)
+      .box(grips, 0, 0.032, 0.27, 0.036, 0.108, 0.034, { ...mat.rubber, bevel: 0.01 })
+    k.box(dark, 0, -0.03, -0.13, 0.034, 0.1, 0.055, { ...st, rot: [0.18, 0, 0] })
+    both((q) =>
+      k
+        .slab(ink.accent(), q * 0.0178, -0.026, -0.13, 0.002, 0.05, 0.018, { glow: 1.1, rot: [0.18, 0, 0] })
+        .slab(ink.accent(), q * 0.0256, 0.088, 0.058, 0.002, 0.007, 0.028, { glow: 1.7 }),
+    )
+    // Reflex sight
+    k.box(dark, 0, 0.115, -0.05, 0.02, 0.026, 0.046, st)
+    hollow(k, 0x3b424b, 0.152, -0.05, 0.0225, 0.062)
+    k.fine(() =>
+      k.tube(worn, 0.027, 0.152, -0.05, 0.014, 0.008, 0.014, { ...bright, rot: [0, 0, Math.PI / 2] }),
+    )
   } else if (tool === 'pistols') {
-    k.box(gunmetal, 0, 0.055, -0.04, 0.034, 0.05, 0.13, { ...st, bevel: 0.01 }).box(
-      ink.metal(0.9),
-      0,
-      0.064,
-      -0.11,
-      0.038,
-      0.034,
-      0.05,
-      { ...steel, bevel: 0.008 },
-    )
-    tubeZ(k, dark, 0, 0.06, -0.19, 0.0125, 0.14, st)
-    tubeZ(k, ink.metal(1.1), 0, 0.06, -0.255, 0.02, 0.034)
-    for (let i = 0; i < 3; i++) tubeZ(k, 0x3a4048, 0, 0.06, -0.155 - i * 0.022, 0.017, 0.008, st)
-    tubeZ(k, dark, 0, 0.1, -0.035, 0.013, 0.09, st)
-      .box(gunmetal, 0, 0.085, -0.035, 0.012, 0.014, 0.03, st)
-      .box(ink.accent(), 0, 0.03, -0.085, 0.02, 0.02, 0.05, { glow: 0.7 })
+    k.box(dark, 0, 0.036, -0.03, 0.028, 0.03, 0.12, { ...st, bevel: 0.007 })
+      .box(frame, 0, 0.066, -0.05, 0.034, 0.038, 0.15, { ...st, bevel: 0.009 })
+      .box(ink.metal(0.9), 0, 0.064, -0.135, 0.038, 0.034, 0.036, { ...bright, bevel: 0.008 })
+    line(k, worn, 0.0146, 0.083, -0.05, 0.002, 0.12)
+    line(k, slit, 0.0172, 0.052, -0.05, 0.002, 0.13)
+    vents(k, 0.0165, 0.068, -0.035, 3, 0.016, 0.016, 0.006)
+    tubeZ(k, 0x4a525b, 0, 0.06, -0.2, 0.0115, 0.12, warm)
+    tubeZ(k, 0x6b757f, 0, 0.06, -0.25, 0.018, 0.034, hot)
+    for (let i = 0; i < 3; i++) tubeZ(k, 0x3b424b, 0, 0.06, -0.165 - i * 0.02, 0.016, 0.008, hot, 8)
+    k.box(ink.accent(), 0, 0.03, -0.085, 0.02, 0.016, 0.04, { glow: 0.9 })
+    // Open sights: two posts behind, one in front, all just below the line.
+    k.fine(() => {
+      both((q) =>
+        k
+          .box(dark, q * 0.0105, 0.094, 0.018, 0.008, 0.017, 0.012, { ...st, bevel: 0.0015 })
+          .ball(ink.accent(), q * 0.0105, 0.0965, 0.0245, 0.0042, 0.0042, 0.002, { glow: 2 }),
+      )
+      k.slab(dark, 0, 0.0835, -0.25, 0.005, 0.02, 0.014, st).ball(
+        ink.accent(),
+        0,
+        0.0915,
+        -0.2425,
+        0.004,
+        0.004,
+        0.002,
+        { glow: 2.2 },
+      )
+    })
   } else if (tool === 'repeater') {
-    k.box(gunmetal, 0, 0.05, -0.08, 0.085, 0.1, 0.34, { ...st, bevel: 0.016 }).box(
-      ink.primary(0.85),
-      0,
-      0.108,
-      -0.1,
-      0.06,
-      0.03,
-      0.22,
-      { ...plate, bevel: 0.01 },
-    )
+    k.box(dark, 0, 0.034, -0.08, 0.078, 0.066, 0.34, { ...st, bevel: 0.014 })
+      .box(frame, 0, 0.078, -0.08, 0.085, 0.05, 0.33, { ...st, bevel: 0.014 })
+      .box(ink.primary(0.85), 0, 0.108, -0.13, 0.058, 0.026, 0.2, { ...plate, bevel: 0.009 })
+    line(k, worn, 0.0365, 0.0995, -0.08, 0.0025, 0.28)
+    line(k, slit, 0.0427, 0.055, -0.08, 0.0025, 0.3)
+    line(k, slit, 0.0427, 0.078, -0.02, 0.04, 0.0025)
+    vents(k, 0.0415, 0.08, -0.07, 5, 0.032, 0.026, 0.015)
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * 6.283 + 0.5
-      tubeZ(k, dark, Math.sin(a) * 0.024, 0.05 + Math.cos(a) * 0.024, -0.46, 0.012, 0.46, st, 8)
+      tubeZ(k, 0x4a525b, Math.sin(a) * 0.024, 0.05 + Math.cos(a) * 0.024, -0.46, 0.012, 0.46, warm, 8)
     }
-    for (const z of [-0.3, -0.46, -0.66]) tubeZ(k, 0x3a4048, 0, 0.05, z, 0.047, 0.03, st, 16)
-    tubeZ(k, ink.metal(0.9), 0.075, 0.03, -0.1, 0.055, 0.12, st, 16).tube(
+    tubeZ(k, 0x3b424b, 0, 0.05, -0.28, 0.047, 0.05, st, 16)
+    for (const z of [-0.46, -0.67]) tubeZ(k, 0x6b757f, 0, 0.05, z, 0.045, 0.03, hot, 16)
+    tubeZ(k, ink.metal(0.9), 0.075, 0.03, -0.1, 0.055, 0.12, bright, 16).tube(
       ink.accent(),
       0.075,
       0.03,
@@ -517,63 +615,85 @@ export function drawGun(k: Kit, tool: Exclude<Tool, 'saber'>) {
       0.06,
       { glow: 1.2, rot: forward },
     )
-    k.box(dark, 0, 0.03, 0.16, 0.04, 0.06, 0.16, st)
-      .box(dark, 0, 0.01, 0.235, 0.045, 0.13, 0.03, mat.rubber)
-      .sweep(
-        [
-          [0, 0.12, -0.02],
-          [0, 0.17, -0.06],
-          [0, 0.17, -0.16],
-          [0, 0.12, -0.2],
-        ],
-        [0.01, 0.011, 0.01],
-        dark,
-        { ...mat.rubber, seg: 7 },
-      )
-      .tube(dark, -0.02, -0.03, -0.34, 0.03, 0.1, 0.03, mat.rubber)
-  } else if (tool === 'sniper') {
-    k.box(gunmetal, 0, 0.052, -0.08, 0.042, 0.065, 0.36, { ...st, bevel: 0.01 }).loft(
-      [
-        { y: -0.14, w: 0.018, d: 0.05, n: 2.6 },
-        { y: 0.02, w: 0.018, d: 0.034, n: 2.6 },
-        { y: 0.14, w: 0.014, d: 0.024, n: 2.6 },
-      ],
-      { color: ink.trim(1.3), ...leather, seg: 14, round: [0.2, 0.2] },
-      [0, 0.028, 0.22],
-      [-Math.PI / 2, 0, 0],
+    k.box(dark, 0, 0.03, 0.16, 0.04, 0.056, 0.16, st)
+      .box(grips, 0, 0.01, 0.235, 0.045, 0.13, 0.03, { ...mat.rubber, bevel: 0.01 })
+      .tube(grips, -0.02, -0.03, -0.34, 0.03, 0.1, 0.03, mat.rubber)
+      .slab(ink.accent(), -0.0432, 0.09, 0.04, 0.002, 0.008, 0.03, { glow: 1.7 })
+    // Open holo frame
+    k.box(dark, 0, 0.128, -0.066, 0.034, 0.02, 0.05, st).box(
+      0x3b424b,
+      0,
+      0.1505,
+      -0.066,
+      0.07,
+      0.007,
+      0.022,
+      st,
     )
+    both((q) => k.box(0x3b424b, q * 0.0335, 0.177, -0.066, 0.0045, 0.05, 0.018, { ...st, bevel: 0.0015 }))
+    k.box(0x3b424b, 0, 0.2035, -0.066, 0.07, 0.0045, 0.018, { ...st, bevel: 0.0015 })
+  } else if (tool === 'sniper') {
+    k.box(dark, 0, 0.036, -0.08, 0.038, 0.036, 0.34, { ...st, bevel: 0.008 })
+      .box(frame, 0, 0.068, -0.08, 0.042, 0.036, 0.36, { ...st, bevel: 0.009 })
+      .loft(
+        [
+          { y: -0.14, w: 0.018, d: 0.05, n: 2.6 },
+          { y: 0.02, w: 0.018, d: 0.034, n: 2.6 },
+          { y: 0.14, w: 0.014, d: 0.024, n: 2.6 },
+        ],
+        { color: ink.trim(1.3), ...leather, seg: 14, round: [0.2, 0.2] },
+        [0, 0.028, 0.22],
+        [-Math.PI / 2, 0, 0],
+      )
+    line(k, worn, 0.0182, 0.0845, -0.08, 0.002, 0.3)
+    line(k, slit, 0.0212, 0.052, -0.08, 0.002, 0.33)
+    vents(k, 0.0205, 0.07, -0.14, 4, 0.026, 0.014, 0.012)
     k.box(ink.trim(1.3), 0, 0.03, -0.32, 0.036, 0.032, 0.22, { ...leather, bevel: 0.01 })
-    tubeZ(k, dark, 0, 0.07, -0.62, 0.012, 0.66, st)
-    tubeZ(k, 0x3a4048, 0, 0.07, -0.93, 0.02, 0.1, st).box(dark, 0, 0.07, -0.94, 0.056, 0.014, 0.03, st)
-    for (let i = 0; i < 3; i++) tubeZ(k, ink.metal(0.9), 0, 0.07, -0.48 - i * 0.12, 0.016, 0.02)
-    tubeZ(k, dark, 0, 0.138, -0.08, 0.02, 0.24, st)
-    tubeZ(k, dark, 0, 0.138, -0.21, 0.03, 0.06, st)
-      .ball(ink.visor(1.3), 0, 0.138, -0.24, 0.05, 0.05, 0.01, { rough: 0.05, glow: 0.6 })
-      .box(gunmetal, 0, 0.105, -0.12, 0.016, 0.034, 0.04, st)
-      .box(gunmetal, 0, 0.105, -0.03, 0.016, 0.034, 0.04, st)
-    k.tube(ink.metal(1.1), 0.04, 0.06, -0.02, 0.01, 0.05, 0.01, { ...steel, rot: [0, 0, Math.PI / 2] }).box(
+    tubeZ(k, 0x4a525b, 0, 0.07, -0.62, 0.0115, 0.66, warm)
+    tubeZ(k, 0x6b757f, 0, 0.07, -0.93, 0.019, 0.1, hot).box(0x3b424b, 0, 0.07, -0.94, 0.054, 0.014, 0.03, hot)
+    for (let i = 0; i < 3; i++) tubeZ(k, ink.metal(0.9), 0, 0.07, -0.48 - i * 0.12, 0.016, 0.02, bright)
+    hollow(k, 0x3b424b, 0.145, -0.075, 0.02, 0.24)
+    hollow(k, dark, 0.145, -0.21, 0.026, 0.05)
+    hollow(k, dark, 0.145, 0.035, 0.0225, 0.022)
+    k.tube(worn, 0, 0.172, -0.07, 0.018, 0.012, 0.018, bright)
+      .box(dark, 0, 0.105, -0.12, 0.016, 0.04, 0.03, st)
+      .box(dark, 0, 0.105, -0.03, 0.016, 0.04, 0.03, st)
+    k.tube(ink.metal(1.1), 0.04, 0.06, -0.02, 0.01, 0.05, 0.01, { ...bright, rot: [0, 0, Math.PI / 2] }).box(
       ink.accent(),
-      0.0225,
-      0.055,
-      -0.14,
-      0.004,
-      0.012,
-      0.12,
-      { glow: 1.3 },
+      -0.0215,
+      0.07,
+      -0.03,
+      0.003,
+      0.01,
+      0.08,
+      { glow: 1.4 },
     )
   } else {
-    k.box(gunmetal, 0, 0.05, -0.05, 0.056, 0.08, 0.22, { ...st, bevel: 0.014 })
-    for (const q of [-1, 1])
-      tubeZ(k, dark, q * 0.019, 0.066, -0.3, 0.018, 0.32, st).tube(
-        ink.metal(),
+    k.box(dark, 0, 0.034, -0.05, 0.05, 0.05, 0.22, { ...st, bevel: 0.01 }).box(
+      frame,
+      0,
+      0.07,
+      -0.045,
+      0.056,
+      0.04,
+      0.21,
+      { ...st, bevel: 0.011 },
+    )
+    line(k, worn, 0.0235, 0.088, -0.045, 0.0022, 0.17)
+    line(k, slit, 0.0282, 0.052, -0.045, 0.002, 0.2)
+    both((q) => {
+      tubeZ(k, 0x4a525b, q * 0.019, 0.066, -0.3, 0.0175, 0.32, warm).tube(
+        0x6b757f,
         q * 0.019,
         0.066,
         -0.45,
-        0.044,
+        0.043,
         0.024,
-        0.044,
-        { ...steel, rot: forward },
+        0.043,
+        { ...hot, rot: forward },
       )
+      k.slab(slit, q * 0.027, 0.074, -0.1, 0.004, 0.018, 0.04, hot)
+    })
     k.loft(
       [
         { y: -0.08, w: 0.03, d: 0.026, n: 2.6 },
@@ -604,6 +724,20 @@ export function drawGun(k: Kit, tool: Exclude<Tool, 'saber'>) {
         ...plate,
         rot: [0, 0, Math.PI / 2],
       })
+    k.slab(ink.accent(), 0.0288, 0.08, 0.03, 0.002, 0.007, 0.024, { glow: 1.6 })
+    // Ring behind, bright bead in front
+    k.box(dark, 0, 0.096, 0.02, 0.012, 0.012, 0.016, st)
+    hollow(k, dark, 0.118, 0.02, 0.0155, 0.01, 0.0026, 18)
+    k.box(dark, 0, 0.094, -0.44, 0.005, 0.03, 0.012, { ...st, bevel: 0.001 }).ball(
+      ink.accent(),
+      0,
+      0.1115,
+      -0.434,
+      0.0055,
+      0.0055,
+      0.0055,
+      { glow: 2.4 },
+    )
   }
 }
 // Blades of a hilt: start, direction and length, all in weapon space.

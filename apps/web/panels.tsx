@@ -21,7 +21,11 @@ import type { Privacy, Friend } from '../../packages/contracts'
 import type { Player } from '../../packages/game-sdk'
 import { quickMessages } from '../../packages/contracts'
 import { games, getGame } from '../../packages/contracts/catalog'
-import { session, type Hub } from './network'
+import { isCareerSave, isPlayerSave } from '../../packages/contracts/progress'
+import type { Hub } from './network'
+import { remember, session, signOutEverywhere } from './account'
+import { CarryPanel, SignIn, SyncLine } from './signin'
+import { clearRecords, syncRecords } from './saves'
 import { supportsSolo } from './solo-protocol'
 import { earned, Guide, roomLabels, roomSettings } from './goals/guide'
 import { available } from '../../games/pulso/bench/choices'
@@ -30,7 +34,9 @@ import { qualities, readQuality, saveQuality, type Quality } from '../../games/c
 
 const labels = {
   profile: 'My profile',
-  login: 'Sign in',
+  account: 'Your account',
+  carry: 'Your guest games',
+  login: 'Sign in with a player ID',
   upgrade: 'Save my account',
   friends: 'Friends',
   activity: 'Notifications',
@@ -518,6 +524,10 @@ function Options({ ui }: { ui: UI }) {
   const seats = setup || propose ? limit : max
   const canFit = seats >= size
   const settings = roomSettings(game, options)
+  const keeps =
+    me.cloud && (isPlayerSave(game.id) || isCareerSave(game.id))
+      ? 'Your progress is also saved to your account.'
+      : 'Saves stay in this browser.'
   return (
     <>
       <div className="spread">
@@ -595,13 +605,11 @@ function Options({ ui }: { ui: UI }) {
       {peerHosted && (
         <small>
           You host from this tab. Friends can join over the internet. Direct connections share network
-          addresses. Keep the tab open. Saves stay in your browser.
+          addresses. Keep the tab open. {keeps}
         </small>
       )}
       {localGame && local && !peerHosted && (
-        <small>
-          Play without network delay. Saves stay in this browser. Leaving or reloading ends the round.
-        </small>
+        <small>Play without network delay. {keeps} Leaving or reloading ends the round.</small>
       )}
       {!canFit ? (
         <small>Choose a mode with space for all {size} players.</small>
@@ -679,7 +687,6 @@ function Options({ ui }: { ui: UI }) {
   )
 }
 function Profile({ ui }: { ui: UI }) {
-  const [signingIn, setSigningIn] = useState(false)
   const {
     state: { me, room },
     send,
@@ -710,43 +717,16 @@ function Profile({ ui }: { ui: UI }) {
       >
         Save profile
       </button>
-      {me.cloud && (
-        <small>
-          Google profile · Your nickname, avatar and one OceanSurvival creature sync here. Leave the room
-          while alive to save your animal.
-        </small>
-      )}
+      <SyncLine ui={ui} />
       {ui.state.googleSignIn && !me.registered && !room && (
-        <>
-          <button
-            className="soft"
-            disabled={signingIn}
-            onClick={async () => {
-              setSigningIn(true)
-              try {
-                const { googleLogin } = await import('./firebase')
-                await googleLogin()
-                location.reload()
-              } catch (error) {
-                const code = (error as { code?: string }).code
-                ui.notify(
-                  code === 'auth/popup-blocked'
-                    ? 'Allow pop-ups and try again.'
-                    : code
-                      ? 'Google sign-in was not completed.'
-                      : (error as Error).message,
-                )
-                setSigningIn(false)
-              }
-            }}
-          >
-            {signingIn ? 'Signing in…' : 'Continue with Google'}
+        <div className="accountPair">
+          <button className="soft" onClick={() => open('account', 'create')}>
+            Create account
           </button>
-          <small>
-            Switch to a cloud profile for your nickname, avatar and one OceanSurvival creature. Guest projects
-            and friends stay on this server.
-          </small>
-        </>
+          <button className="soft" onClick={() => open('account', 'signin')}>
+            Sign in
+          </button>
+        </div>
       )}
       {Object.entries(me.stats)
         .filter(([id]) => getGame(id))
@@ -764,7 +744,7 @@ function Profile({ ui }: { ui: UI }) {
             ))}
           </div>
         ))}
-      {!me.registered && ui.state.temporary ? (
+      {!me.registered && ui.state.googleSignIn ? null : !me.registered && ui.state.temporary ? (
         <small>
           Guest play is temporary here. A server restart can end your room and reset local progress.
         </small>
@@ -790,7 +770,9 @@ function Profile({ ui }: { ui: UI }) {
             className="link"
             onClick={async () => {
               try {
-                await session('logout', {})
+                if (me.cloud) await syncRecords(me.id)
+                await signOutEverywhere(!!me.cloud)
+                if (me.cloud) clearRecords()
                 location.reload()
               } catch (e) {
                 notify((e as Error).message)
@@ -816,6 +798,7 @@ function Auth({ ui, login }: { ui: UI; login: boolean }) {
         busy(true)
         try {
           await session(login ? 'login' : 'register', login ? { handle, password } : { password })
+          remember(undefined)
           location.reload()
         } catch (e) {
           ui.notify((e as Error).message)
@@ -1097,6 +1080,8 @@ export function Panels({ ui }: { ui: UI }) {
       {name === 'join' && <Join ui={ui} />}
       {name === 'invite' && <Invite ui={ui} />}
       {name === 'profile' && <Profile ui={ui} />}
+      {name === 'account' && <SignIn ui={ui} start={value === 'signin' ? 'signin' : 'create'} />}
+      {name === 'carry' && <CarryPanel ui={ui} />}
       {(name === 'login' || name === 'upgrade') && <Auth ui={ui} login={name === 'login'} />}
       {name === 'friends' && <Friends ui={ui} />}
       {name === 'friend' && <FriendInfo ui={ui} />}

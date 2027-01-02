@@ -1,6 +1,17 @@
 // Ship and station interiors as plain data, plus the movement rules for them. No rendering here: the server uses it too.
 // Yaw 0 looks toward the nose (-z). Furniture at yaw 0 is used by someone standing on its +z side, looking at -z.
-import type { Deck, DeckId, Solid, Spot, SpotKind, StationId, Zone } from './data'
+import {
+  hulls,
+  type Deck,
+  type DeckId,
+  type HullId,
+  type Pad,
+  type Solid,
+  type Spot,
+  type SpotKind,
+  type StationId,
+  type Zone,
+} from './data'
 
 type P = { x: number; z: number }
 export type Theme = 'republic' | 'separatist' | 'nomad' | 'corsair' | 'hauler' | StationId
@@ -13,6 +24,7 @@ export type Prop = P & {
   h?: number
   n?: number
   text?: string
+  list?: [SpotKind, 'left' | 'right' | 'on' | 'back'][] // direction boards
 }
 // Region where walls become glass. A canopy also opens the ceiling.
 export type Pane = P & { w: number; d: number; y0: number; y1: number; every?: number; canopy?: number }
@@ -23,6 +35,8 @@ export type Plan = {
   panes: Pane[]
   lamps: Lamp[]
   bay?: P & { r: number; yaw: number }
+  ways: { kind: SpotKind; pts: P[] }[] // painted lines from the hangar to every service
+  mouth?: P & { w: number; h: number } // the open end of a hangar
 }
 
 // Footprints: [width, depth, height] or [radius, height]. Anything missing here can be walked through.
@@ -69,6 +83,21 @@ const sizes: Record<string, [number, number] | [number, number, number]> = {
   carbon: [1.1, 0.35, 2.2],
   brazier: [0.5, 1.2],
   mast: [0.3, 3],
+  plinth: [9.5, 28, 0.5],
+  wingrest: [19, 9.5, 0.5],
+  rest: [13.6, 13.4, 0.4],
+  clamp: [0.95, 3],
+  steps: [1.9, 2.6, 2.4],
+  sandbags: [3, 0.7, 1],
+  barrier: [3, 0.6, 1.1],
+  cart: [1.5, 2.9, 1.3],
+  fuel: [1, 3.4],
+  droid: [0.32, 1.1],
+  tent: [4.2, 3.4, 2.5],
+  cot: [2.1, 0.85, 0.5],
+  kiosk: [1.5, 0.7, 1.2],
+  wreck: [3.4, 2.2, 1.6],
+  memorial: [1.6, 5],
 }
 export const sizeOf = (p: Prop): { w: number; d: number; h: number; r?: number } | undefined => {
   const s = sizes[p.kind]
@@ -79,21 +108,26 @@ export const sizeOf = (p: Prop): { w: number; d: number; h: number; r?: number }
   }
   return { w: p.w ?? s[0], d: p.d ?? s[1], h: p.h ?? s[2] }
 }
-const make = (
-  id: DeckId,
-  name: string,
-  theme: Theme,
-  o: {
-    zones: Zone[]
-    spots: Spot[]
-    spawn: Deck['spawn']
-    posts?: Deck['posts']
-    props: Prop[]
-    panes?: Pane[]
-    lamps?: Lamp[]
-    bay?: Plan['bay']
-  },
-): [Deck, Plan] => {
+// Stations are written with the hangar toward +z and then turned around, so its mouth looks at the planet.
+const turned = <T extends { z: number; yaw?: number }>(o: T): T => ({
+  ...o,
+  z: -o.z,
+  ...(o.yaw === undefined ? {} : { yaw: wrap(Math.PI - o.yaw) }),
+})
+type Parts = {
+  zones: Zone[]
+  spots: Spot[]
+  spawn: Deck['spawn']
+  posts?: Deck['posts']
+  props: Prop[]
+  panes?: Pane[]
+  lamps?: Lamp[]
+  bay?: Plan['bay']
+  pads?: Pad[]
+  ways?: Plan['ways']
+  mouth?: Plan['mouth']
+}
+const make = (id: DeckId, name: string, theme: Theme, o: Parts): [Deck, Plan] => {
   const solids: Solid[] = o.props.flatMap((p) => {
     const s = sizeOf(p)
     if (!s) return []
@@ -104,10 +138,98 @@ const make = (
         : { x: p.x, z: p.z, y0, y1: y0 + s.h, w: s.w, d: s.d, yaw: p.yaw ?? 0 },
     ]
   })
+  const { zones, spots, spawn, pads } = o
   return [
-    { id, name, zones: o.zones, solids, spots: o.spots, spawn: o.spawn, posts: o.posts ?? [] },
-    { theme, props: o.props, panes: o.panes ?? [], lamps: o.lamps ?? [], bay: o.bay },
+    { id, name, zones, solids, spots, spawn, posts: o.posts ?? [], ...(pads && { pads }), seats: seatsOf(o) },
+    {
+      theme,
+      props: o.props,
+      panes: o.panes ?? [],
+      lamps: o.lamps ?? [],
+      bay: o.bay,
+      ways: o.ways ?? [],
+      mouth: o.mouth,
+    },
   ]
+}
+const swap = { left: 'right', right: 'left', on: 'on', back: 'back' } as const
+const station = (id: StationId, name: string, o: Parts) =>
+  make(id, name, id, {
+    zones: o.zones.map(turned),
+    spots: o.spots.map(turned),
+    spawn: o.spawn.map(turned),
+    posts: o.posts?.map(turned),
+    props: o.props.map((p) =>
+      turned(p.list ? { ...p, list: p.list.map(([k, way]) => [k, swap[way]]) as Prop['list'] } : p),
+    ),
+    panes: o.panes?.map(turned),
+    lamps: o.lamps?.map(turned),
+    bay: o.bay && turned(o.bay),
+    pads: o.pads?.map((p) => ({ ...turned(p), board: turned(p.board) })),
+    ways: o.ways?.map((w) => ({ kind: w.kind, pts: w.pts.map(turned) })),
+    mouth: o.mouth && turned(o.mouth),
+  })
+
+// Every cushion a person can sit on. Yaw is where the sitter looks.
+const cushions: Record<string, number> = {
+  bench: 0.5,
+  stool: 0.52,
+  couch: 0.52,
+  jump: 0.52,
+  seat: 0.51,
+  curve: 0.5,
+  bunk: 0.62,
+  cot: 0.5,
+  bar: 0.82,
+  barring: 0.82,
+}
+function seatsOf(o: Parts): NonNullable<Deck['seats']> {
+  const out: NonNullable<Deck['seats']> = []
+  for (const p of o.props) {
+    const y = cushions[p.kind]
+    if (y === undefined) continue
+    const yaw = p.yaw ?? 0,
+      s = sizeOf(p),
+      w = s?.w ?? p.w ?? 1,
+      d = s?.d ?? p.d ?? 1,
+      add = (x: number, z: number, turn: number) => {
+        const c = Math.cos(yaw),
+          k = Math.sin(yaw)
+        out.push({ x: p.x + x * c + z * k, z: p.z - x * k + z * c, y, yaw: wrap(yaw + turn) })
+      },
+      row = (n: number, z: number, turn: number, wide = w) => {
+        for (let i = 0; i < n; i++) add(-wide / 2 + (wide * (i + 0.5)) / n, z, turn)
+      }
+    if (p.kind === 'seat') {
+      // The controls belong to whoever flies or shoots.
+      const taken = o.spots.some(
+        (v) => (v.kind === 'pilot' || v.kind === 'gunner') && Math.hypot(v.x - p.x, v.z - p.z) < 0.6,
+      )
+      if (!taken) add(0, 0, 0)
+    } else if (p.kind === 'bench') row(Math.max(1, Math.round(w / 1.1)), 0, 0)
+    else if (p.kind === 'couch') row(Math.max(2, Math.round(w / 0.85)), 0.08, Math.PI)
+    else if (p.kind === 'jump') row(2, 0.14, Math.PI, 2)
+    else if (p.kind === 'bunk' || p.kind === 'cot') add(0, d * 0.22, Math.PI)
+    else if (p.kind === 'curve')
+      for (const a of [-1.1, 0, 1.1]) {
+        const r = w / 2 + 0.52
+        add(-Math.sin(a) * r, -Math.cos(a) * r, a + Math.PI)
+      }
+    else if (p.kind === 'bar') {
+      if (w > 3.5 && w !== d) for (let i = 0; i < w / 1.5 - 1; i++) add(-w / 2 + 1 + i * 1.5, d / 2 + 0.42, 0)
+    } else if (p.kind === 'barring')
+      for (let i = 1; i < 20; i += 2) {
+        const a = (i / 20) * 6.283
+        add(Math.sin(a) * 3.25, Math.cos(a) * 3.25, a)
+      }
+    else {
+      const t = o.props
+        .filter((q) => q.kind === 'table' || q.kind === 'game')
+        .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
+      out.push({ x: p.x, z: p.z, y, yaw: t ? facing(p, t) : yaw })
+    }
+  }
+  return out
 }
 const box = (
   kind: string,
@@ -152,6 +274,9 @@ const prop = (kind: string, x: number, z: number, yaw = 0, o: Partial<Prop> = {}
   ...o,
 })
 const post = (x: number, z: number, yaw: number, act?: string) => ({ x, z, yaw, ...(act ? { act } : {}) })
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+// The yaw that looks from one point at another.
+const facing = (from: P, to: P) => Math.atan2(from.x - to.x, from.z - to.z)
 const L = Math.PI / 2, // faces -x
   R = -Math.PI / 2, // faces +x
   B = Math.PI // faces +z
@@ -168,6 +293,184 @@ const around = (
 const both = (kind: string, x: number, zs: number[], o: Partial<Prop> = {}): Prop[] =>
   zs.flatMap((z) => [prop(kind, x, z, R, o), prop(kind, -x, z, L, o)])
 
+// ---- Hangars ----
+// One hall, 76 by 140 metres, with six docking bays off its sides. From the entrance: fighters on the floor, gunships in
+// the bays, two berths for frigates that hang on clamps high enough to walk under. Written from the entrance wall at z0.
+export const padClass = (r: number): 'small' | 'medium' | 'large' =>
+  r < 12 ? 'small' : r < 30 ? 'medium' : 'large'
+// Ground that a pad keeps clear for its ship: across and along.
+export const padSize = (r: number): [number, number] =>
+  ({ small: [18.6, 13.6], medium: [28.6, 38], large: [29, 84] })[padClass(r)] as [number, number]
+const hallW = 76,
+  hallL = 140,
+  bayD = 40,
+  bayW = 36
+function hangar(z0: number, o: { h: number; bay: number; gate: [w: number, h: number]; door: number }) {
+  const zones = [box('hangar', 0, z0 + hallL / 2, hallW, hallL, o.h, 'Hangar')],
+    pads: Pad[] = [],
+    props: Prop[] = [],
+    lamps: Lamp[] = []
+  const steps = (x: number, z: number, yaw: number, h: number): P => {
+    // `yaw` is where somebody looks who walks up.
+    props.push(prop('steps', x, z, yaw, { h, d: h > 2.6 ? 3.4 : 2.4 }))
+    const far = (h > 2.6 ? 1.7 : 1.2) + 1.1
+    return { x: x + Math.sin(yaw) * far, z: z + Math.cos(yaw) * far }
+  }
+  const pad = (x: number, v: number, yaw: number, r: number, board: P) => {
+    const n = pads.push({ x, z: z0 + v, yaw, r, board })
+    props.push(prop('padmark', x, z0 + v, yaw, { n, w: r }))
+  }
+  // Gunships first: they are what most captains start with. Numbers run along the hall.
+  for (const v of [40, 80, 120])
+    for (const s of [-1, 1]) {
+      // The first two stand half in the hall, where everybody who arrives sees them.
+      const x = s * (v === 40 ? 47 : 56),
+        z = z0 + v,
+        yaw = s < 0 ? R : L
+      zones.push(box('dock', s * (hallW / 2 + bayD / 2 - 0.25), z, bayD + 0.5, bayW, o.bay, 'Docking bay'))
+      props.push(
+        prop('plinth', x - s * 1.5, z, yaw),
+        prop('wingrest', x - s * 0.7, z, yaw),
+        prop('bayframe', s * (hallW / 2), z, yaw, { w: bayW, h: o.bay, n: pads.length + 1 }),
+        prop('fuel', s * 70, z - 13.5),
+        prop('generator', s * 74.2, z + 8, yaw + Math.PI),
+        prop('tools', s * 74.6, z - 7, yaw + Math.PI),
+        prop('bigcrate', s * 72, z + 14.6, 0.1 * s),
+        prop('crate', s * 69.6, z + 15.2, 0.4),
+        prop('barrel', s * 66.5, z + 16.4),
+        prop('barrel', s * 65.6, z + 16.1),
+        prop('droid', s * 46, z - 9.5, s),
+      )
+      pad(x, v, yaw, 19, steps(x - s * 9, z + 6.5, 0, 2))
+      lamps.push(
+        { x: s * 48, z, y: o.bay - 0.4, power: 2.1, range: 34 },
+        { x: s * 66, z, y: o.bay - 0.4, power: 1.6, range: 30 },
+      )
+    }
+  for (const [u, v] of [
+    [-27, 11],
+    [27, 11],
+    [-16.5, 33],
+    [16.5, 33],
+  ]) {
+    const s = Math.sign(u),
+      yaw = s < 0 ? R : L
+    props.push(prop('rest', u, z0 + v, yaw))
+    pad(u, v, yaw, 9.5, steps(u - s * 2.5, z0 + v + 8, 0, 1.5))
+  }
+  for (const s of [-1, 1]) {
+    const x = s * 21,
+      z = z0 + 96.5
+    for (const a of [-1, 1]) for (const b of [-1, 1]) props.push(prop('clamp', x + a * 3.6, z + b * 17, 0))
+    pad(x, 96.5, B, 42, steps(x - s * 9.5, z - 10, s < 0 ? L : R, 3.1))
+    props.push(
+      prop('bigcrate', x + s * 9, z - 30, 0.05 * s),
+      prop('bigcrate', x + s * 9.1, z - 27.8, -0.04),
+      prop('crate', x + s * 7, z - 29.4, 0.3),
+      prop('cart', x + s * 1, z - 31, s * 0.4, { n: 2 }),
+      prop('bigcrate', x + s * 10, z + 6, 0),
+      prop('bigcrate', x + s * 10, z + 8.2, 0.06),
+      prop('barrel', x + s * 8.2, z + 7),
+      prop('barrel', x + s * 8.4, z + 8),
+      prop('cart', x - s * 2, z + 30, B + s * 0.3, { n: 1 }),
+      prop('droid', x + s * 3, z - 4, s * 2),
+      ...[6, 60, 100].map((v) => prop('banner', s * 37.55, z0 + v, s < 0 ? L : R, { y: 7, h: 11, w: 3.2 })),
+      prop('catwalk', s * 36.6, z0 + 70, 0, { y: o.h * 0.62, w: 2.2, d: 132 }),
+      prop('rackship', s * 26, z0 + 20, 0, { y: o.h - 4.4, n: s > 0 ? 1 : 0 }),
+      prop('rackship', s * 26, z0 + 40, 0, { y: o.h - 4.4, n: s > 0 ? 0 : 1 }),
+      prop('crane', s * 21, z0 + 62, 0, { y: o.h - 1.2, w: 30 }),
+      prop('crane', s * 21, z0 + 118, 0, { y: o.h - 1.2, w: 30 }),
+    )
+  }
+  props.push(
+    prop('gate', 0, z0 + hallL - 0.5, B, { w: o.gate[0], h: o.gate[1] }),
+    prop('runway', 0, z0 + 76, 0, { w: 11, d: 116 }),
+    prop('floorname', 0, z0 + 13.5, B, { w: 9 }),
+    prop('bridge', 0, z0 + 47, 0, { y: o.h * 0.62, w: 73, d: 2.2 }),
+    prop('tower', 0, z0 + 0.1, 0, { y: o.door + 2.4, w: 22, h: 5.4 }),
+    prop('kiosk', 9.6, z0 + 1, 0, { text: 'hangar' }),
+    prop('kiosk', -9.6, z0 + 1, 0, { text: 'jobs' }),
+    prop('kiosk', 14.4, z0 + 1, 0, { text: 'exit' }),
+    prop('kiosk', -14.4, z0 + 1, 0, { text: 'map' }),
+  )
+  for (const v of [14, 38, 62, 86, 110, 134])
+    for (const u of [-24, 0, 24])
+      if (!(u && v === 86))
+        lamps.push({ x: u, z: z0 + v, y: o.h - 0.8, power: u ? 1.05 : 1.25, range: o.h * 1.45 })
+  return {
+    zones,
+    props,
+    pads,
+    lamps,
+    panes: [{ x: 0, z: z0 + hallL, w: o.gate[0], d: 2, y0: 0, y1: o.gate[1], every: 99 }],
+    mouth: { x: 0, z: z0 + hallL, w: o.gate[0], h: o.gate[1] },
+    bay: { x: -47, z: z0 + 40, r: 19, yaw: R },
+    spots: [
+      spot('hangar', 9.6, z0 + 2.3, 0, 'Ships', { r: 1.8 }),
+      spot('exit', 14.4, z0 + 2.3, 0, 'Board your ship', { r: 1.8 }),
+    ],
+    extra: [
+      spot('jobs', -9.6, z0 + 2.3, 0, 'Missions', { r: 1.8, n: 2 }),
+      spot('map', -14.4, z0 + 2.3, 0, 'Star map', { r: 1.8, n: 2 }),
+    ],
+    spawn: [
+      [0, 6],
+      [2.4, 6.6],
+      [-2.4, 6.6],
+      [4.8, 7.6],
+      [-4.8, 7.6],
+      [1.2, 9],
+      [-1.2, 9],
+      [3.6, 9.8],
+    ].map(([x, v], i) => ({ x, z: z0 + v, yaw: B + (i % 2 ? 0.5 : -0.5) })),
+    posts: [
+      post(-33.5, z0 + 52.5, -1.9, 'work'),
+      post(46.5, z0 + 88.2, -0.3, 'work'),
+      post(-62.5, z0 + 128, 0.3, 'work'),
+      post(-7.5, z0 + 24, 1.2, 'talk'),
+      post(-8.6, z0 + 24.8, -2, 'talk'),
+      post(30, z0 + 22, L, 'work'),
+      post(11, z0 + 60, 0, 'walk'),
+    ],
+  }
+}
+// The smallest free pad where a hull fits, or -1.
+export function padFor(d: Deck | DeckId, hull: HullId, taken: number[]): number {
+  const pads = (typeof d === 'string' ? decks[d] : d).pads ?? [],
+    need = hulls[hull].length / 2
+  let best = -1
+  pads.forEach((p, i) => {
+    if (p.r >= need && !taken.includes(i) && (best < 0 || p.r < pads[best].r)) best = i
+  })
+  return best
+}
+// Where somebody should stand to see the whole ship on a pad, looking at it.
+export function viewOf(d: Deck, pad: number): { x: number; z: number; yaw: number } | undefined {
+  const p = d.pads?.[pad]
+  if (!p) return
+  const k = padClass(p.r),
+    sx = Math.sign(p.x) || 1,
+    // Away from the hangar mouth, where the entrance is.
+    sz = Math.sign(p.board.z - p.z) || 1,
+    at =
+      k === 'large'
+        ? { x: p.x - sx * 13, z: p.z + 46 * sz }
+        : k === 'medium'
+          ? { x: p.x - sx * 31, z: p.z + sz * 9 }
+          : { x: p.x - sx * 14, z: p.z + sz * 8 }
+  const q = rescue(d, at.x, at.z, 0.4)
+  return { ...q, yaw: facing(q, p) }
+}
+
+// Points along a circle around the middle of the deck, 0 is +z.
+const arc = (r: number, a0: number, a1: number): P[] => {
+  const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / 0.12))
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const a = a0 + ((a1 - a0) * i) / n
+    return { x: Math.sin(a) * r, z: Math.cos(a) * r }
+  })
+}
+const pt = (x: number, z: number): P => ({ x, z })
 const all: [Deck, Plan][] = [
   // ---- Republic patrol gunship: a round muster bay with petals around it ----
   make('warden', 'Warden', 'republic', {
@@ -733,450 +1036,605 @@ const all: [Deck, Plan][] = [
       post(1, 17.5, 0.4, 'work'),
     ],
   }),
-  // ---- Republic station: gardens inside a wheel ----
-  make('concord', 'Concord Ring', 'concord', {
-    zones: [
-      disc('garden', 0, 0, 18, 15, 'The Green'),
-      ring('ring', 0, 0, 30, 38, 7, 'Ring walk'),
-      box('hall', 0, 24, 8, 14, 6),
-      box('hall', 0, -24, 8, 14, 6),
-      box('hall', 24, 0, 14, 8, 6),
-      box('hall', -24, 0, 14, 8, 6),
-      box('hangar', 0, 56, 44, 38, 17, 'Hangar'),
-      disc('cantina', -48, 0, 13, 7.5, 'The Long Orbit'),
-      disc('yard', 48, 0, 13, 9, 'Shipyard'),
-      disc('view', 0, -48, 14, 10, 'Observation deck'),
-      disc('shop', 31, -31, 8, 5.5, 'Quartermaster'),
-      disc('office', -31, -31, 8, 5.5, 'Fleet desk'),
-      disc('cabin', 31, 31, 7, 5, 'Tailor'),
-      disc('med', -31, 31, 7, 5, 'Clinic'),
-    ],
-    props: [
-      prop('fountain', 0, 0, 0, { w: 7 }),
-      ...around('tree', 0, 0, 11.5, [0.45, 1.12, 2.02, 2.69, 3.59, 4.26, 5.16, 5.83], 0, { w: 1.6 }),
-      ...around('planter', 0, 0, 15.9, [0.5, 1.07, 2.07, 2.64, 3.64, 4.21, 5.21, 5.78], 0, { w: 2.6 }),
-      ...around('bench', 0, 0, 7, [0.785, 2.356, 3.927, 5.498], Math.PI, { w: 2.6 }),
-      ...around('column', 0, 0, 36.9, [0.35, 1.2, 1.95, 2.8, 3.5, 4.35, 5.08, 5.95], 0, { w: 1.1, h: 7 }),
-      ...around('planter', 0, 0, 31.2, [0.4, 1.17, 1.97, 2.74, 3.54, 4.31, 5.11, 5.88], 0, { w: 1.8 }),
-      prop('parked', -13, 48, 2.6, { text: 'talon' }),
-      prop('parked', -13.5, 64, 2.2, { text: 'talon' }),
-      prop('bigcrate', 18, 42),
-      prop('bigcrate', 18, 44.2, 0.1),
-      prop('crate', 15.8, 42, 0.3),
-      prop('generator', 19.5, 50, R),
-      prop('barrel', 19.8, 53),
-      prop('barrel', 20, 54),
-      prop('tools', 19.8, 58, R),
-      prop('gate', 0, 74.6, B, { w: 34, h: 13 }),
-      prop('mast', 9, 41),
-      prop('padring', 5, 59, 0, { w: 22 }),
-      prop('bar', -55.5, 0, L, { w: 9 }),
-      prop('bottles', -58.6, 0, L, { w: 8 }),
-      prop('stage', -48, 9, B, { w: 6 }),
-      prop('band', -48, 9, 0),
-      prop('arcade', -43, -8, 0.4),
-      ...(
-        [
-          [-46, -2.5],
-          [-43, 3.4],
-          [-51, -7.2],
-          [-51, 5],
-        ] as const
-      ).flatMap(([x, z]) => [
-        prop('table', x, z, 0, { w: 1.5 }),
-        ...around('stool', x, z, 1.35, [0.4, 2.5, 4.6]),
-      ]),
-      prop('sign', -37.3, 0, L, { text: 'THE LONG ORBIT', w: 7, y: 4.9 }),
-      prop('gantry', 51, 0, R, { w: 6, d: 6, h: 0.5 }),
-      prop('yardholo', 51, 0),
-      prop('tools', 46, -9.8, 0.2),
-      prop('generator', 52, 9.6, 2.7),
-      prop('shelf', 45, 10.4, 2.85, { w: 3 }),
-      prop('sign', 37.3, 0, R, { text: 'SHIPYARD', w: 5, y: 4.9 }),
-      ...around('bench', 0, -48, 9.4, [0.55, 0, -0.55], 0, { w: 3 }),
-      prop('scope', 7.5, -54.5, -0.5),
-      prop('scope', -7.5, -54.5, 0.5),
-      prop('planter', 9.5, -42, 0, { w: 2 }),
-      prop('planter', -9.5, -42, 0, { w: 2 }),
-      prop('statue', 0, -42.5, 0, { w: 2.4, h: 5.5 }),
-      prop('bar', 34.5, -34.5, -0.785, { w: 6 }),
-      prop('shelf', 36.3, -36.3, -0.785, { w: 5 }),
-      prop('shelf', 28.5, -36.6, 0.3, { w: 3 }),
-      prop('sign', 26.6, -26.6, -0.785, { text: 'QUARTERMASTER', w: 5, y: 3.6 }),
-      prop('board', -35, -35, 0.785, { w: 5 }),
-      prop('desk', -28.5, -36.3, -0.3, { w: 2.4 }),
-      prop('sign', -26.6, -26.6, 0.785, { text: 'FLEET DESK', w: 4.5, y: 3.6 }),
-      prop('locker', 34.4, 34.4, -2.356, { w: 4 }),
-      prop('mirror', 29, 35.8, 2.8),
-      prop('sign', 26.8, 26.8, -2.356, { text: 'TAILOR', w: 3.5, y: 3.4 }),
-      prop('medbed', -35, 33, 1.9),
-      prop('medbed', -33, 35, 2.8),
-      prop('tank', -29.3, 35.9),
-      prop('shelf', -35.8, 29, 1.3, { w: 2 }),
-    ],
-    panes: [
-      { x: 0, z: -58, w: 30, d: 13, y0: 0.7, y1: 9, every: 3, canopy: 0.5 },
-      { x: 0, z: 75, w: 34, d: 2, y0: 0, y1: 13, every: 99 },
-      { x: 61, z: 0, w: 5, d: 12, y0: 1.2, y1: 6.5, every: 2.4 },
-    ],
-    bay: { x: 5, z: 59, r: 11, yaw: B },
-    spots: [
-      spot('hangar', 5, 46.2, B, 'Ships'),
-      spot('exit', -3.6, 50, -2.4, 'Board your ship', { r: 2.5 }),
-      spot('jobs', -33.6, -33.6, 0.785, 'Missions', { r: 2.5 }),
-      spot('shop', 33, -33, -0.785, 'Gear', { r: 2 }),
-      spot('shipyard', 46.5, 0, R, 'Shipyard', { r: 2.5 }),
-      spot('wardrobe', 33.2, 33.2, -2.356, 'Tailor', { r: 2 }),
-      spot('medbay', -33.3, 31.5, 1.9, 'Clinic'),
-      spot('bar', -54, 0, L, 'Order a drink', { r: 2 }),
-      spot('stage', -48, 4.8, B, 'Listen to the band', { r: 2.5 }),
-      spot('arcade', -43.5, -6.4, 0.4, 'Hologram game', { r: 1.8 }),
-      spot('egg', 0, -40.3, 0, 'Read the statue', {
-        n: 1,
-        r: 2,
-        text: 'FOUNDER OF THE LANES. Someone has scratched below it: "He got lost twice. Ask the janitor."',
-      }),
-      spot('egg', 7, -53.6, -0.5, 'Use the telescope', {
-        n: 2,
-        text: 'You find the planet, then a moon, then a small light that blinks in threes. It stops as soon as you start to count.',
-      }),
-      spot('egg', 9.9, 9.7, -2.36, 'Look under the bench', {
-        n: 3,
-        r: 2.4,
-        text: 'A lunch box with a name tag: "Property of Unit 7. Unit 7 does not eat. Unit 7 is practicing."',
-      }),
-    ],
-    spawn: [
-      { x: 0, z: 44, yaw: 0 },
-      { x: 2, z: 44, yaw: 0 },
-      { x: -2, z: 44, yaw: 0 },
-      { x: 4, z: 42, yaw: 0 },
-      { x: -4, z: 42, yaw: 0 },
-      { x: 0, z: 41, yaw: 0 },
-      { x: 2, z: 41, yaw: 0 },
-      { x: -2, z: 41, yaw: 0 },
-    ],
-    posts: [
-      post(5.2, 5.2, 0.785, 'sit'),
-      post(-5.2, 5.2, -0.785, 'sit'),
-      post(4, -12.5, 0.3, 'talk'),
-      post(2.6, -13.6, -2.4, 'talk'),
-      post(-34, 2, 0, 'walk'),
-      post(33, -8, B, 'talk'),
-      post(33.8, -9.6, 0, 'talk'),
-      post(-33, -12, 0.5, 'walk'),
-      post(-57.4, 0, R, 'serve'),
-      post(-46, -1.1, 0, 'drink'),
-      post(-44.3, 3.9, 1.2, 'drink'),
-      post(-50, 4.6, B, 'dance'),
-      post(-46.2, 5.6, B, 'dance'),
-      post(3, -56, 0, 'look'),
-      post(-5, -58.8, 0, 'look'),
-      post(35.2, -35.2, 2.356, 'serve'),
-      post(-28.5, -37.3, B, 'serve'),
-      post(47, 6, -2.4, 'work'),
-      post(12, 46, 0.3, 'work'),
-      post(-3.2, 29, 0, 'guard'),
-      post(3.2, 29, 0, 'guard'),
-    ],
-  }),
+  // ---- Republic station: a fleet carrier that had to become a city ----
+  (() => {
+    const h = hangar(46, { h: 32, bay: 16, gate: [70, 24], door: 7.5 })
+    return station('concord', 'Concord Ring', {
+      ...h,
+      zones: [
+        disc('garden', 0, 0, 18, 15, 'The Green'),
+        ring('ring', 0, 0, 30, 38, 7, 'Ring walk'),
+        box('hall', 0, 24, 8, 14, 6),
+        box('hall', 0, -24, 8, 14, 6),
+        box('hall', 24, 0, 14, 8, 6),
+        box('hall', -24, 0, 14, 8, 6),
+        box('gatehall', 0, 41.5, 12, 12, 7.5, 'Checkpoint'),
+        disc('cantina', -48, 0, 13, 7.5, 'The Long Orbit'),
+        disc('yard', 48, 0, 13, 9, 'Shipyard'),
+        disc('view', 0, -48, 14, 10, 'Flag bridge'),
+        disc('shop', 31, -31, 8, 5.5, 'Quartermaster'),
+        disc('office', -31, -31, 8, 5.5, 'Fleet desk'),
+        disc('cabin', 31, 31, 7, 5, 'Tailor'),
+        disc('med', -31, 31, 7, 5, 'Field hospital'),
+        ...h.zones,
+      ],
+      props: [
+        // The Green was a park. Now it is a camp for people who lost their worlds.
+        prop('memorial', 0, 0, 0, { w: 3.2, h: 6.5 }),
+        ...around('tree', 0, 0, 12.6, [0.45, 2.69, 3.59, 5.83], 0, { w: 1.6, n: 0 }),
+        ...around('tree', 0, 0, 12.6, [1.12, 4.26], 0, { w: 1.6, n: 1 }),
+        ...around('tent', 0, 0, 13.4, [2.02, 2.36, 5.0, 5.34, 1.95 - 0.5], Math.PI),
+        ...around('cot', 0, 0, 9.6, [2.02, 2.36, 5.0, 5.34], Math.PI / 2),
+        ...around('bench', 0, 0, 5.4, [0.785, 2.356, 3.927, 5.498], Math.PI, { w: 2.6 }),
+        ...around('crate', 0, 0, 15.6, [0.8, 0.9, 3.95], 0.3),
+        ...around('planter', 0, 0, 16.1, [0.33, 2.82, 3.47, 5.96], 0, { w: 1.8 }),
+        prop('brazier', 7.6, -6.6),
+        prop('brazier', -7.6, -6.6),
+        ...around('column', 0, 0, 36.9, [0.35, 1.2, 1.95, 2.8, 3.5, 4.35, 5.08, 5.95], 0, { w: 1.1, h: 7 }),
+        ...around('banner', 0, 0, 37.75, [0.5, 1.07, 2.07, 2.64, 3.64, 4.21, 5.21, 5.78], 0, {
+          w: 1.5,
+          h: 3.9,
+        }),
+        ...around('sandbags', 0, 0, 31.1, [0.42, 2.72, 3.56, 5.86], Math.PI),
+        ...around('crate', 0, 0, 31.2, [1.2, 1.25, 4.3, 1.95], 0.2),
+        ...around('cot', 0, 0, 30.9, [5.02, 5.16, 5.3], Math.PI),
+        prop('sandbags', -4.3, 45.2, 0),
+        prop('sandbags', 4.3, 45.2, 0),
+        prop('barrier', -4.6, 38.9, 0.1),
+        prop('barrier', 4.6, 38.9, -0.1),
+        prop('guide', 0, 37.4, 0, {
+          y: 5.5,
+          list: [
+            ['medbay', 'left'],
+            ['bar', 'left'],
+            ['jobs', 'left'],
+            ['map', 'on'],
+            ['shipyard', 'right'],
+            ['wardrobe', 'right'],
+            ['shop', 'right'],
+          ],
+        }),
+        prop('guide', 0, 30.8, B, { y: 5.2, list: [['hangar', 'on']] }),
+        prop('guide', 30.9, 0, L, {
+          y: 5,
+          list: [
+            ['shipyard', 'back'],
+            ['shop', 'right'],
+            ['hangar', 'left'],
+          ],
+        }),
+        prop('guide', -30.9, 0, R, {
+          y: 5,
+          list: [
+            ['hangar', 'right'],
+            ['bar', 'back'],
+            ['jobs', 'left'],
+          ],
+        }),
+        prop('guide', 0, -16.9, 0, {
+          y: 5.2,
+          list: [
+            ['jobs', 'left'],
+            ['map', 'on'],
+            ['shop', 'right'],
+          ],
+        }),
+        prop('bar', -55.5, 0, L, { w: 9 }),
+        prop('bottles', -58.6, 0, L, { w: 8 }),
+        prop('stage', -48, 9, B, { w: 6 }),
+        prop('band', -48, 9, 0),
+        prop('arcade', -43, -8, 0.4),
+        ...(
+          [
+            [-46, -2.5],
+            [-43, 3.4],
+            [-51, -7.2],
+            [-51, 5],
+          ] as const
+        ).flatMap(([x, z]) => [
+          prop('table', x, z, 0, { w: 1.5 }),
+          ...around('stool', x, z, 1.35, [0.4, 2.5, 4.6]),
+        ]),
+        prop('door', -37.1, 0, L, { text: 'bar', w: 7, y: 5.35 }),
+        prop('gantry', 51, 0, R, { w: 6, d: 6, h: 0.5 }),
+        prop('yardholo', 51, 0),
+        prop('tools', 46, -9.8, 0.2),
+        prop('generator', 52, 9.6, 2.7),
+        prop('shelf', 45, 10.4, 2.85, { w: 3 }),
+        prop('bigcrate', 55, -8.5, 0.5),
+        prop('door', 37.1, 0, R, { text: 'shipyard', w: 7, y: 5.35 }),
+        prop('wartable', 0, -48, 0, { w: 4.6 }),
+        ...around('console', 0, -48, 11.6, [1.1, -1.1, 0.8, -0.8], 0, { w: 2 }),
+        ...around('bench', 0, -48, 9.4, [0.42, 0, -0.42], 0, { w: 2.8 }),
+        prop('scope', 6.5, -57, -0.5),
+        prop('banner', -6.5, -36.9, B, { w: 1.9, h: 5.6 }),
+        prop('banner', 6.5, -36.9, B, { w: 1.9, h: 5.6 }),
+        prop('door', 0, -36.6, 0, { text: 'map', w: 6, y: 5.35 }),
+        prop('statue', 9.8, -41, -2.1, { w: 2.2, h: 5.5 }),
+        prop('bar', 34.5, -34.5, -0.785, { w: 6 }),
+        prop('shelf', 36.3, -36.3, -0.785, { w: 5 }),
+        prop('shelf', 28.5, -36.6, 0.3, { w: 3 }),
+        prop('bigcrate', 36.4, -28.6, 0.9),
+        prop('door', 26.4, -26.4, -0.785, { text: 'shop', w: 6, y: 4.5 }),
+        prop('board', -35, -35, 0.785, { w: 5 }),
+        prop('desk', -28.5, -36.3, -0.3, { w: 2.4 }),
+        prop('desk', -36.3, -28.5, 1.87, { w: 2.4 }),
+        prop('door', -26.4, -26.4, 0.785, { text: 'jobs', w: 6, y: 4.5 }),
+        prop('locker', 34.4, 34.4, -2.356, { w: 4 }),
+        prop('mirror', 29, 35.8, 2.8),
+        prop('bench', 35.6, 28.6, 1.2, { w: 2 }),
+        prop('door', 26.9, 26.9, -2.356, { text: 'wardrobe', w: 5.4, y: 4.2 }),
+        prop('medbed', -35, 33, 1.9),
+        prop('medbed', -33, 35, 2.8),
+        prop('cot', -28.2, 35.4, 2.95),
+        prop('cot', -35.3, 28.6, 1.45),
+        prop('tank', -29.9, 36.6),
+        prop('shelf', -36.9, 30.4, 1.55, { w: 1.5 }),
+        prop('door', -26.9, 26.9, 2.356, { text: 'medbay', w: 5.4, y: 4.2 }),
+        ...h.props,
+      ],
+      panes: [
+        { x: 0, z: -58, w: 30, d: 13, y0: 0.7, y1: 9, every: 3, canopy: 0.5 },
+        { x: 61, z: 0, w: 5, d: 12, y0: 1.2, y1: 6.5, every: 2.4 },
+        ...h.panes,
+      ],
+      spots: [
+        ...h.spots,
+        spot('jobs', -33.6, -33.6, 0.785, 'Missions', { r: 2.5 }),
+        spot('shop', 33, -33, -0.785, 'Gear', { r: 2 }),
+        spot('shipyard', 46.5, 0, R, 'Shipyard', { r: 2.5 }),
+        spot('wardrobe', 33.2, 33.2, -2.356, 'Tailor', { r: 2 }),
+        spot('medbay', -33.3, 31.5, 1.9, 'Clinic'),
+        spot('map', 0, -44.9, 0, 'Star map', { r: 2 }),
+        spot('bar', -54, 0, L, 'Order a drink', { r: 2 }),
+        spot('stage', -48, 4.8, B, 'Listen to the band', { r: 2.5 }),
+        spot('arcade', -43.5, -6.4, 0.4, 'Hologram game', { r: 1.8 }),
+        ...h.extra,
+        spot('egg', 9.2, -39.2, -2.1, 'Read the statue', {
+          n: 1,
+          r: 2,
+          text: 'FOUNDER OF THE LANES. Someone has scratched below it: "He got lost twice. Ask the janitor."',
+        }),
+        spot('egg', 6.2, -56.2, -0.5, 'Use the telescope', {
+          n: 2,
+          text: 'You find a moon, then a small light that blinks in threes. It stops as soon as you start to count.',
+        }),
+        spot('egg', 5, 5, -2.36, 'Look under the bench', {
+          n: 3,
+          r: 1.9,
+          text: 'A lunch box with a name tag: "Property of Unit 7. Unit 7 does not eat. Unit 7 is practicing."',
+        }),
+      ],
+      posts: [
+        post(-4.3, 43.9, B, 'guard'),
+        post(3.8, 3.8, 0.785, 'sit'),
+        post(-3.8, 3.8, -0.785, 'sit'),
+        post(4, -11.4, 0.3, 'talk'),
+        post(2.6, -12.4, -2.4, 'talk'),
+        post(4.3, 43.9, B, 'guard'),
+        post(-34, 2, 0, 'walk'),
+        post(33, -8, B, 'talk'),
+        post(33.8, -9.6, 0, 'talk'),
+        post(-33, -12, 0.5, 'walk'),
+        post(-3.2, 29, 0, 'guard'),
+        post(-57.4, 0, R, 'serve'),
+        post(-46, -1.1, 0, 'drink'),
+        post(-44.3, 3.9, 1.2, 'drink'),
+        post(-50, 4.6, B, 'dance'),
+        post(3.4, -45.2, 0.6, 'look'),
+        post(-5, -58.8, 0, 'look'),
+        post(35.2, -35.2, 2.356, 'serve'),
+        post(-28.5, -37.3, B, 'serve'),
+        post(-31.5, 34.4, 2.4, 'work'),
+        post(47, 6, -2.4, 'work'),
+        ...h.posts,
+      ],
+      ways: [
+        ['medbay', [pt(0, 54), ...arc(34, 0, -0.7), pt(-32.4, 31)]],
+        ['bar', [pt(0, 54), ...arc(34, 0, -Math.PI / 2), pt(-53, 0)]],
+        ['jobs', [pt(0, 54), ...arc(34, 0, -2.3), pt(-32.8, -32.8)]],
+        ['map', [pt(0, 54), pt(0, 20), pt(0, 7), ...arc(7, 0, Math.PI), pt(0, -20), pt(0, -44)]],
+        ['shipyard', [pt(0, 54), ...arc(34, 0, Math.PI / 2), pt(45.5, 0)]],
+        ['wardrobe', [pt(0, 54), ...arc(34, 0, 0.7), pt(32.6, 32.6)]],
+        ['shop', [pt(0, 54), ...arc(34, 0, 2.3), pt(32.4, -32.4)]],
+      ].map(([kind, pts]) => ({ kind, pts }) as Plan['ways'][0]),
+    })
+  })(),
   // ---- The free port: an alley that grew ----
-  make('lantern', 'The Rusty Lantern', 'lantern', {
-    zones: [
-      box('hangar', 0, 46, 40, 28, 13, 'Dock'),
-      box('street', 0, 12, 12, 44, 8, 'Lantern Street'),
-      box('street', 0, 2, 56, 7, 5.2, 'Cross Alley'),
-      disc('cantina', -30, -2, 13, 6.5, 'The Ninth Moon'),
-      disc('yard', 30, 4, 12, 9, 'Chop shop'),
-      box('street', 0, -13.5, 7, 9, 5),
-      box('view', 0, -22, 50, 10, 8, 'Window Row'),
-      disc('den', 20, -32, 6.6, 4, 'Back room'),
-      disc('cabin', -9.6, 24, 5, 4, 'Second skins'),
-      disc('shop', 9.6, 24, 5, 4, 'Guns and prayers'),
-      disc('office', 10.4, 12, 5.4, 4.4, 'Contract wall'),
-    ],
-    props: [
-      prop('parked', -12, 42, 2.4, { text: 'raider' }),
-      prop('parked', 13, 52, -2.5, { text: 'jackal', w: 11 }),
-      prop('bigcrate', 16, 36, 0.2),
-      prop('bigcrate', 13.8, 36.4, -0.1),
-      prop('crate', 15.6, 38.2, 0.5),
-      prop('bigcrate', -17, 55, 0.3),
-      prop('barrel', -15, 56.4),
-      prop('barrel', -14.1, 56),
-      prop('generator', -18.2, 50, L),
-      prop('gate', 0, 59.6, B, { w: 30, h: 10.5 }),
-      prop('padring', 0, 50, 0, { w: 15 }),
-      ...(
-        [
-          [-4.3, 30, L],
-          [4.3, 30, R],
-          [-4.3, 17.2, L],
-          [-4.3, 9.6, L],
-          [4.3, -5.6, R],
-          [-4.3, -5.6, L],
-        ] as const
-      ).map(([x, z, yaw], n) => prop('stall', x, z, yaw, { n })),
-      prop('hang', 0, 27, 0, { y: 7.8 }),
-      prop('hang', 1.6, 20, 0, { y: 7.8 }),
-      prop('hang', -1.4, 12, 0, { y: 7.8 }),
-      prop('hang', 0.8, -4, 0, { y: 7.8 }),
-      prop('sign', -5.85, 24, L, { text: 'SECOND SKINS', w: 5, y: 4.5 }),
-      prop('sign', 5.85, 24, R, { text: 'GUNS & PRAYERS', w: 5.4, y: 4.5 }),
-      prop('sign', 5.85, 12, R, { text: 'CONTRACTS', w: 5, y: 4.9 }),
-      prop('sign', -17.6, 5.35, B, { text: 'NINTH MOON', w: 5, y: 3.6 }),
-      prop('sign', 17.6, 5.35, B, { text: 'CHOP SHOP', w: 5, y: 3.6 }),
-      prop('sign', 0, -17.1, B, { text: 'LANTERN', w: 6, y: 6.2 }),
-      prop('locker', -12.9, 24, L, { w: 3.6 }),
-      prop('mirror', -9.6, 20, 0),
-      prop('bar', 12.4, 24, R, { w: 5 }),
-      prop('shelf', 13.9, 24, R, { w: 4 }),
-      prop('board', 14.3, 12, R, { w: 5 }),
-      prop('couch', 10.4, 16.3, B, { w: 2.6 }),
-      prop('barring', -33, -2, 0, { w: 5 }),
-      prop('bar', -33, -2, 0, { w: 4.4, d: 4.4 }),
-      prop('stage', -30, -11, 0, { w: 6 }),
-      prop('band', -30, -11, B),
-      prop('arcade', -23.4, -8, -0.6),
-      ...(
-        [
-          [-24, 0.8],
-          [-27.5, 6.2],
-          [-35.6, 7],
-          [-39.4, 1.6],
-          [-38.2, -7],
-        ] as const
-      ).flatMap(([x, z]) => [
-        prop('table', x, z, 0, { w: 1.5 }),
-        ...around('stool', x, z, 1.3, [0.9, 3, 5.1]),
-      ]),
-      ...around('column', -30, -2, 9.6, [0.9, 2.2, 4.2, 5.5], 0, { w: 0.8, h: 6.5 }),
-      prop('gantry', 33, 4, R, { w: 6, d: 6, h: 0.5 }),
-      prop('yardholo', 33, 4),
-      prop('tools', 27, 14, 2.9),
-      prop('generator', 35, 13.2, 2.6),
-      prop('bigcrate', 25.6, -5.2, 0.4),
-      prop('barrel', 29, -6.8),
-      prop('barrel', 30, -7),
-      ...[-18, -8, 2, 12].map((x) => prop('bench', x, -24.4, 0, { w: 3 })),
-      prop('planter', -23, -24.5, 0, { w: 1.6 }),
-      prop('vend', -23.9, -19, L),
-      prop('vend', 23.9, -19, R),
-      prop('table', -13, -20, 0, { w: 1.3 }),
-      prop('stool', -12, -20),
-      prop('stool', -14, -20),
-      prop('brazier', 6.8, -19),
-      prop('bar', 22.4, -34.4, -0.785, { w: 3.6, d: 0.9 }),
-      prop('carbon', 15.3, -34.4, 1.2, { w: 1.4 }),
-      prop('shelf', 23.9, -36, -0.785, { w: 3 }),
-      prop('column', 17, -28.4, 0, { w: 0.5, h: 4 }),
-      prop('rug', 20, -31.4, 0, { w: 3.6, d: 3.6 }),
-    ],
-    panes: [
-      { x: -4, z: -27, w: 36, d: 1, y0: 0.6, y1: 6.8, every: 3.4 },
-      { x: 0, z: 60, w: 30, d: 1, y0: 0, y1: 10.5, every: 99 },
-    ],
-    bay: { x: 0, z: 50, r: 7.5, yaw: B },
-    spots: [
-      spot('hangar', 5, 41.4, B, 'Ships'),
-      spot('exit', 0, 42, B, 'Board your ship', { r: 2.5 }),
-      spot('jobs', 13, 12, R, 'Contracts', { r: 2.5 }),
-      spot('shop', 11.2, 24, R, 'Gear', { r: 2 }),
-      spot('shipyard', 28.6, 4, R, 'Shipyard', { r: 2.5 }),
-      spot('wardrobe', -11.9, 24, L, 'Second skins', { r: 2 }),
-      spot('bar', -30, -2, L, 'Order a drink', { r: 2 }),
-      spot('stage', -30, -6.9, 0, 'Listen to the band', { r: 2.5 }),
-      spot('arcade', -24.6, -6.7, -0.6, 'Hologram game', { r: 1.8 }),
-      spot('buyer', 21, -33, -0.785, 'Black market', { r: 2 }),
-      spot('egg', 17, -33.4, 1.2, 'Look at the frozen slab', {
-        n: 1,
-        r: 1.8,
-        text: 'The man inside is smiling. The tag says "Paid in advance. Do not thaw. He talks."',
-      }),
-      spot('egg', -18, -23.4, 0, 'Sit by the cold window', {
-        n: 2,
-        r: 1.6,
-        text: 'A hand print on the glass, as big as your chest. It is on the outside.',
-      }),
-      spot('egg', -2, 20.8, 1.2, 'Loose floor plate', {
-        n: 3,
-        r: 1.5,
-        text: 'Under the plate: a family of crawlers wearing tiny scarves. Somebody knits for them.',
-      }),
-    ],
-    spawn: [
-      { x: 0, z: 39, yaw: 0 },
-      { x: 2, z: 39, yaw: 0 },
-      { x: -2, z: 39, yaw: 0 },
-      { x: 0, z: 36, yaw: 0 },
-      { x: 2, z: 36, yaw: 0 },
-      { x: -2, z: 36, yaw: 0 },
-      { x: 3.4, z: 37.4, yaw: 0 },
-      { x: -3.4, z: 37.4, yaw: 0 },
-    ],
-    posts: [
-      post(-2.5, 30, L, 'browse'),
-      post(2.6, 30.6, R, 'browse'),
-      post(-2.5, 9.2, L, 'browse'),
-      post(1.5, 7.6, 1.2, 'talk'),
-      post(0.3, 7, -1.9, 'talk'),
-      post(-33, -2, R, 'serve'),
-      post(-29.9, 0.6, 0.9, 'drink'),
-      post(-33.6, 1.3, 0, 'drink'),
-      post(-25.2, 1.3, -1.2, 'drink'),
-      post(-27, 7.4, 0, 'drink'),
-      post(-28.4, -6.3, 0, 'dance'),
-      post(-32, -6.2, 0, 'dance'),
-      post(-38.6, 2.8, 0.3, 'drink'),
-      post(23.3, -35.3, 2.356, 'serve'),
-      post(13.1, 25, L, 'serve'),
-      post(-7, -23.2, 0, 'look'),
-      post(13, -23.2, 0, 'look'),
-      post(27, 9, -2.4, 'work'),
-      post(-20, 2.4, L, 'walk'),
-      post(8.5, 34.5, 0.4, 'guard'),
-      post(18.4, 1, 1.4, 'talk'),
-    ],
-  }),
+  (() => {
+    const h = hangar(33.5, { h: 30, bay: 15, gate: [62, 22], door: 8 })
+    return station('lantern', 'The Rusty Lantern', {
+      ...h,
+      zones: [
+        box('street', 0, 12, 12, 44, 8, 'Lantern Street'),
+        box('street', 0, 2, 56, 7, 5.2, 'Cross Alley'),
+        disc('cantina', -30, -2, 13, 6.5, 'The Ninth Moon'),
+        disc('yard', 30, 4, 12, 9, 'Chop shop'),
+        box('street', 0, -13.5, 7, 9, 5),
+        box('view', 0, -22, 50, 10, 8, 'Window Row'),
+        disc('den', 20, -32, 6.6, 4, 'Back room'),
+        disc('cabin', -9.6, 24, 5, 4, 'Second skins'),
+        disc('shop', 9.6, 24, 5, 4, 'Guns and prayers'),
+        disc('office', 10.4, 12, 5.4, 4.4, 'Contract wall'),
+        disc('med', -9.6, 12, 4.7, 3.8, 'Stitch and go'),
+        ...h.zones,
+      ],
+      props: [
+        ...(
+          [
+            [-4.3, 30, L],
+            [4.3, 30, R],
+            [-4.3, 18, L],
+            [4.3, 18, R],
+            [4.3, -5.6, R],
+            [-4.3, -5.6, L],
+          ] as const
+        ).map(([x, z, yaw], n) => prop('stall', x, z, yaw, { n })),
+        prop('hang', 0, 27, 0, { y: 7.8 }),
+        prop('hang', 1.6, 20, 0, { y: 7.8 }),
+        prop('hang', -1.4, 12, 0, { y: 7.8 }),
+        prop('hang', 0.8, -4, 0, { y: 7.8 }),
+        prop('neon', -5.9, 27.6, L, { y: 5.9, n: 0 }),
+        prop('neon', 5.9, 21, R, { y: 6.1, n: 1 }),
+        prop('neon', -5.9, 7, L, { y: 5.9, n: 2 }),
+        prop('neon', 5.9, 15.8, R, { y: 5.8, n: 3 }),
+        prop('door', -5.9, 24, L, { text: 'wardrobe', w: 5, y: 4.6 }),
+        prop('door', 5.9, 24, R, { text: 'shop', w: 5, y: 4.6 }),
+        prop('door', 5.9, 12, R, { text: 'jobs', w: 5, y: 4.9 }),
+        prop('door', -5.9, 12, L, { text: 'medbay', w: 5, y: 4.4 }),
+        prop('door', -19.2, 2, L, { text: 'bar', w: 5, y: 4.1 }),
+        prop('door', 19.6, 2, R, { text: 'shipyard', w: 5, y: 4.1 }),
+        prop('door', 0, -17, 0, { text: 'map', w: 5, y: 4.2 }),
+        prop('guide', 0, 31.8, 0, {
+          y: 6.4,
+          list: [
+            ['wardrobe', 'left'],
+            ['medbay', 'left'],
+            ['bar', 'left'],
+            ['map', 'on'],
+            ['shipyard', 'right'],
+            ['shop', 'right'],
+            ['jobs', 'right'],
+          ],
+        }),
+        prop('guide', 0, 6.2, 0, {
+          y: 6.1,
+          list: [
+            ['bar', 'left'],
+            ['map', 'on'],
+            ['shipyard', 'right'],
+          ],
+        }),
+        prop('guide', 0, 31.2, B, { y: 6.4, list: [['hangar', 'on']] }),
+        prop('locker', -12.9, 24, L, { w: 3.6 }),
+        prop('mirror', -9.6, 20, 0),
+        prop('bar', 12.4, 24, R, { w: 5 }),
+        prop('shelf', 13.9, 24, R, { w: 4 }),
+        prop('board', 14.3, 12, R, { w: 5 }),
+        prop('couch', 10.4, 16.3, B, { w: 2.6 }),
+        prop('medbed', -12.6, 13.4, 1.2),
+        prop('tank', -9.4, 8.6),
+        prop('cot', -9.6, 15.5, B),
+        prop('shelf', -12.9, 10.2, 2, { w: 1.5 }),
+        prop('barring', -33, -2, 0, { w: 5 }),
+        prop('bar', -33, -2, 0, { w: 4.4, d: 4.4 }),
+        prop('stage', -30, -11, 0, { w: 6 }),
+        prop('band', -30, -11, B),
+        prop('arcade', -23.4, -8, -0.6),
+        ...(
+          [
+            [-24, 0.8],
+            [-27.5, 6.2],
+            [-35.6, 7],
+            [-39.4, 1.6],
+            [-38.2, -7],
+          ] as const
+        ).flatMap(([x, z]) => [
+          prop('table', x, z, 0, { w: 1.5 }),
+          ...around('stool', x, z, 1.3, [0.9, 3, 5.1]),
+        ]),
+        ...around('column', -30, -2, 9.6, [0.9, 2.2, 4.2, 5.5], 0, { w: 0.8, h: 6.5 }),
+        prop('gantry', 33, 4, R, { w: 6, d: 6, h: 0.5 }),
+        prop('yardholo', 33, 4),
+        prop('tools', 27, 14, 2.9),
+        prop('generator', 35, 13.2, 2.6),
+        prop('bigcrate', 25.6, -5.2, 0.4),
+        prop('wreck', 36.6, -4.6, 0.7),
+        prop('barrel', 29, -6.8),
+        prop('barrel', 30, -7),
+        ...[-18, -8, 12].map((x) => prop('bench', x, -24.4, 0, { w: 3 })),
+        prop('holo', 0, -24, 0, { w: 2.2 }),
+        prop('planter', -23, -24.5, 0, { w: 1.6 }),
+        prop('vend', -23.9, -19, L),
+        prop('vend', 23.9, -19, R),
+        prop('table', -13, -20, 0, { w: 1.3 }),
+        prop('stool', -12, -20),
+        prop('stool', -14, -20),
+        prop('brazier', 6.8, -19),
+        prop('bar', 22.4, -34.4, -0.785, { w: 3.6, d: 0.9 }),
+        prop('carbon', 15.3, -34.4, 1.2, { w: 1.4 }),
+        prop('shelf', 23.9, -36, -0.785, { w: 3 }),
+        prop('column', 17, -28.4, 0, { w: 0.5, h: 4 }),
+        prop('rug', 20, -31.4, 0, { w: 3.6, d: 3.6 }),
+        prop('wreck', -31.5, 35.5, 0.4),
+        prop('bigcrate', 33, 35.4, 0.2),
+        prop('bigcrate', 30.8, 35.2, -0.1),
+        ...h.props,
+      ],
+      panes: [{ x: -4, z: -27, w: 36, d: 1, y0: 0.6, y1: 6.8, every: 3.4 }, ...h.panes],
+      spots: [
+        ...h.spots,
+        spot('jobs', 13, 12, R, 'Contracts', { r: 2.5 }),
+        spot('shop', 11.2, 24, R, 'Gear', { r: 2 }),
+        spot('shipyard', 28.6, 4, R, 'Shipyard', { r: 2.5 }),
+        spot('wardrobe', -11.9, 24, L, 'Second skins', { r: 2 }),
+        spot('medbay', -11.4, 12.2, L, 'Clinic'),
+        spot('map', 0, -22.2, 0, 'Star map', { r: 2 }),
+        spot('bar', -29, -2, L, 'Order a drink', { r: 2 }),
+        spot('stage', -30, -6.9, 0, 'Listen to the band', { r: 2.5 }),
+        spot('arcade', -24.6, -6.7, -0.6, 'Hologram game', { r: 1.8 }),
+        spot('buyer', 21, -33, -0.785, 'Black market', { r: 2 }),
+        ...h.extra,
+        spot('egg', 17, -33.4, 1.2, 'Look at the frozen slab', {
+          n: 1,
+          r: 1.8,
+          text: 'The man inside is smiling. The tag says "Paid in advance. Do not thaw. He talks."',
+        }),
+        spot('egg', -18, -23.4, 0, 'Sit by the cold window', {
+          n: 2,
+          r: 1.6,
+          text: 'A hand print on the glass, as big as your chest. It is on the outside.',
+        }),
+        spot('egg', -2, 20.8, 1.2, 'Loose floor plate', {
+          n: 3,
+          r: 1.5,
+          text: 'Under the plate: a family of crawlers wearing tiny scarves. Somebody knits for them.',
+        }),
+      ],
+      posts: [
+        post(-2.5, 30, L, 'browse'),
+        post(2.6, 30.6, R, 'browse'),
+        post(-2.5, 17.6, L, 'browse'),
+        post(1.5, 7.6, 1.2, 'talk'),
+        post(0.3, 7, -1.9, 'talk'),
+        post(-33, -2, R, 'serve'),
+        post(-28.9, 0.6, 0.9, 'drink'),
+        post(-33.6, 1.9, 0, 'drink'),
+        post(-25.2, 1.3, -1.2, 'drink'),
+        post(-27, 7.4, 0, 'drink'),
+        post(-28.4, -6.3, 0, 'dance'),
+        post(-32, -6.2, 0, 'dance'),
+        post(-38.6, 2.8, 0.3, 'drink'),
+        post(23.3, -35.3, 2.356, 'serve'),
+        post(13.1, 25, L, 'serve'),
+        post(-7, -23.2, 0, 'look'),
+        post(13, -23.2, 0, 'look'),
+        post(27, 9, -2.4, 'work'),
+        post(-20, 2.4, L, 'walk'),
+        post(18.4, 1, 1.4, 'talk'),
+        ...h.posts,
+      ],
+      ways: [
+        ['wardrobe', [pt(-1, 41), pt(-1, 24), pt(-11, 24)]],
+        ['medbay', [pt(-1, 41), pt(-1, 12), pt(-10.6, 12)]],
+        ['bar', [pt(-1, 41), pt(-1, 2), pt(-22, 2), pt(-28.4, -1.2)]],
+        ['map', [pt(0, 41), pt(0, -21.4)]],
+        ['shipyard', [pt(1, 41), pt(1, 2), pt(22, 2), pt(27.8, 4)]],
+        ['shop', [pt(1, 41), pt(1, 24), pt(10.4, 24)]],
+        ['jobs', [pt(1, 41), pt(1, 12), pt(12, 12)]],
+      ].map(([kind, pts]) => ({ kind, pts }) as Plan['ways'][0]),
+    })
+  })(),
   // ---- The Separatist war station ----
-  make('synod', 'Iron Synod', 'synod', {
-    zones: [
-      box('nave', 0, 0, 18, 64, 22, 'The Nave'),
-      disc('view', 0, -40, 14, 18, 'The Apse'),
-      box('nave', 0, -6, 76, 12, 13),
-      disc('office', -41, -6, 12, 9, 'War room'),
-      disc('yard', 41, -6, 12, 10, 'Ship forge'),
-      box('hall', 12, 18, 8, 6, 5),
-      box('hall', -12, 18, 8, 6, 5),
-      box('forge', 30, 18, 30, 20, 9, 'Assembly line'),
-      box('cantina', -30, 18, 30, 20, 7, 'The Quiet Hall'),
-      box('hangar', 0, 50, 46, 38, 18, 'Hangar'),
-    ],
-    props: [
-      ...both('pillar', 7.2, [-26, -18, 6, 12.5, 23.5, 29.5], { w: 2, h: 22 }),
-      ...both('banner', 8.85, [-22, 9.2, 26.5], { h: 13, w: 3 }),
-      prop('rug', 0, 0, 0, { w: 5, d: 62 }),
-      ...both('brazier', 4.3, [-29, -14, 2, 15.5, 30], { w: 1.1 }),
-      ...both('pillar', 20, [-10.9], { w: 1.6, h: 13 }),
-      ...both('pillar', 20, [-1.1], { w: 1.6, h: 13 }),
-      ...around('statue', 0, -40, 11.3, [2.1, -2.1, 1.45, -1.45], 0, { w: 2.6, h: 9 }),
-      prop('throne', 0, -38, B, { w: 3, h: 4 }),
-      ...around('bench', 0, -40, 9.5, [0.45, -0.45], 0, { w: 3.4 }),
-      prop('wartable', -41, -6, 0, { w: 7 }),
-      ...around('console', -41, -6, 10.4, [0.7, 2.44], 0, { w: 2.2 }),
-      ...around('screen', -41, -6, 11.7, [0.7, 2.44], 0, { w: 4, h: 2.6, y: 3.2 }),
-      prop('board', -50.8, -6, L, { w: 5 }),
-      prop('sign', -29.2, -6, L, { text: 'WAR ROOM', w: 5, y: 7 }),
-      prop('gantry', 44, -6, R, { w: 6, d: 6, h: 0.5 }),
-      prop('yardholo', 44, -6),
-      prop('generator', 40, 4, 3, { w: 2.4 }),
-      prop('tools', 44.8, 3.9, 2.8),
-      prop('shelf', 38, -16.2, 0.2, { w: 4 }),
-      prop('tank', 46, -14.6, 0, { w: 2 }),
-      prop('sign', 29.2, -6, R, { text: 'SHIP FORGE', w: 5.5, y: 7 }),
-      prop('botline', 31, 14, 0, { w: 22 }),
-      prop('botline', 31, 22.4, 0, { w: 22 }),
-      ...[21, 26, 31, 36, 41].map((x) => prop('rack', x, 27.4, B, { w: 2 })),
-      prop('locker', 17.4, 11, 0.8, { w: 2.4 }),
-      prop('crate', 43.6, 18, 0.2),
-      prop('bar', -42, 18, L, { w: 9 }),
-      prop('bottles', -44.4, 18, L, { w: 8 }),
-      prop('stage', -30, 25, B, { w: 5 }),
-      prop('band', -30, 25, 0),
-      prop('arcade', -21, 10.6, -0.3),
-      ...(
+  (() => {
+    const h = hangar(38.5, { h: 34, bay: 17, gate: [58, 26], door: 11 })
+    return station('synod', 'Iron Synod', {
+      ...h,
+      zones: [
+        box('nave', 0, 0, 18, 64, 22, 'The Nave'),
+        disc('view', 0, -40, 14, 18, 'The Apse'),
+        box('nave', 0, -6, 76, 12, 13),
+        disc('office', -41, -6, 12, 9, 'War room'),
+        disc('yard', 41, -6, 12, 10, 'Ship forge'),
+        box('hall', 12, 18, 8, 6, 5),
+        box('hall', -12, 18, 8, 6, 5),
+        box('forge', 30, 18, 30, 20, 9, 'Assembly line'),
+        box('cantina', -30, 18, 30, 20, 7, 'The Quiet Hall'),
+        box('gatehall', 0, 35.5, 12, 8, 11, 'Iron Gate'),
+        disc('med', -16, -22, 7.6, 6, 'Repair ward'),
+        ...h.zones,
+      ],
+      props: [
+        ...both('pillar', 7.2, [-27, -17, 6, 12.5, 23.5, 29.5], { w: 2, h: 22 }),
+        ...both('banner', 8.85, [9.2, 26.5], { h: 13, w: 3 }),
+        prop('banner', 8.85, -14.6, R, { h: 13, w: 2.4 }),
+        prop('rug', 0, 0, 0, { w: 5, d: 62 }),
+        ...both('brazier', 5.5, [-30, -13.6, 2, 15.5, 31], { w: 1.1 }),
+        ...both('pillar', 20, [-10.9], { w: 1.6, h: 13 }),
+        ...both('pillar', 20, [-1.1], { w: 1.6, h: 13 }),
+        ...around('statue', 0, -40, 11.3, [2.1, -2.1, 1.45, -1.45], 0, { w: 2.6, h: 9 }),
+        prop('throne', 0, -38, B, { w: 3, h: 4 }),
+        ...around('bench', 0, -40, 9.5, [0.45, -0.45], 0, { w: 3.4 }),
+        prop('wartable', -41, -6, 0, { w: 7 }),
+        ...around('console', -41, -6, 10.4, [0.7, 2.44], 0, { w: 2.2 }),
+        ...around('screen', -41, -6, 11.7, [0.7, 2.44], 0, { w: 4, h: 2.6, y: 3.2 }),
+        prop('board', -50.8, -6, L, { w: 5 }),
+        prop('door', -29.4, -6, L, { text: 'jobs', w: 7, y: 7.4 }),
+        prop('gantry', 44, -6, R, { w: 6, d: 6, h: 0.5 }),
+        prop('yardholo', 44, -6),
+        prop('generator', 40, 4, 3, { w: 2.4 }),
+        prop('tools', 44.8, 3.9, 2.8),
+        prop('shelf', 38, -16.2, 0.2, { w: 4 }),
+        prop('tank', 46, -14.6, 0, { w: 2 }),
+        prop('door', 29.4, -6, R, { text: 'shipyard', w: 7, y: 7.4 }),
+        prop('botline', 31, 14, 0, { w: 22 }),
+        prop('botline', 31, 22.4, 0, { w: 22 }),
+        ...[21, 26, 31, 36, 41].map((x) => prop('rack', x, 27.4, B, { w: 2 })),
+        prop('locker', 17.4, 11, 0.8, { w: 2.4 }),
+        prop('crate', 43.6, 18, 0.2),
+        prop('door', 8.9, 18, R, { text: 'wardrobe', w: 5.6, y: 5.9 }),
+        prop('bar', -42, 18, L, { w: 9 }),
+        prop('bottles', -44.4, 18, L, { w: 8 }),
+        prop('stage', -30, 25, B, { w: 5 }),
+        prop('band', -30, 25, 0),
+        prop('arcade', -21, 10.6, -0.3),
+        prop('door', -8.9, 18, L, { text: 'bar', w: 5.6, y: 5.9 }),
+        ...(
+          [
+            [-33.5, 12],
+            [-27, 15],
+            [-36, 22.5],
+            [-22, 22],
+          ] as const
+        ).flatMap(([x, z]) => [
+          prop('table', x, z, 0, { w: 1.8 }),
+          ...around('stool', x, z, 1.5, [0.6, 2.7, 4.8]),
+        ]),
+        prop('bar', -19, 26.9, B, { w: 4, d: 0.9 }),
+        prop('shelf', 15.9, 26.6, 2.4, { w: 2.2 }),
+        ...[-20.6, -16, -11.8].map((x, i) => prop('medbed', x, [-25.6, -27.4, -26.6][i], [2, 1.57, 1.2][i])),
+        prop('tank', -19.6, -17),
+        prop('tank', -17.2, -16),
+        prop('carbon', -14, -16.3, B, { w: 1.2 }),
+        prop('door', -8.9, -22, L, { text: 'medbay', w: 5.6, y: 6.9 }),
+        prop('bar', 7.4, -22, R, { w: 4, d: 0.9 }),
+        prop('door', 8.9, -22, R, { text: 'shop', w: 5.2, y: 4.6 }),
+        prop('guide', 0, 31.6, 0, {
+          y: 8.4,
+          list: [
+            ['bar', 'left'],
+            ['jobs', 'left'],
+            ['medbay', 'left'],
+            ['map', 'left'],
+            ['wardrobe', 'right'],
+            ['shipyard', 'right'],
+            ['shop', 'right'],
+          ],
+        }),
+        prop('guide', 0, 1.2, 0, {
+          y: 7.6,
+          list: [
+            ['jobs', 'left'],
+            ['map', 'left'],
+            ['medbay', 'on'],
+            ['shop', 'on'],
+            ['shipyard', 'right'],
+          ],
+        }),
+        prop('guide', 0, 30.9, B, { y: 8.4, list: [['hangar', 'on']] }),
+        ...[46, 50].map((z) => prop('rack', 36.9, z, R, { w: 2 })),
+        ...[46, 50].map((z) => prop('rack', -36.9, z, L, { w: 2 })),
+        ...h.props,
+      ],
+      panes: [{ x: 0, z: -49, w: 26, d: 11, y0: 0.9, y1: 16, every: 2.4 }, ...h.panes],
+      spots: [
+        ...h.spots,
+        spot('jobs', -48.6, -6, L, 'Orders', { r: 2.5 }),
+        spot('map', -41, -1.3, 0, 'War table', { r: 2 }),
+        spot('shop', 5.9, -22, R, 'Armory', { r: 2 }),
+        spot('shipyard', 39.5, -6, R, 'Ship forge', { r: 2.5 }),
+        spot('wardrobe', 18.4, 12.2, 0.8, 'Refit cradle', { r: 2 }),
+        spot('medbay', -16.2, -24.8, 0, 'Repair cradle'),
+        spot('bar', -40.6, 18, L, 'Order a drink', { r: 2 }),
+        spot('stage', -30, 21.5, B, 'Listen to the choir', { r: 2.5 }),
+        spot('arcade', -21.5, 12.2, -0.3, 'Hologram game', { r: 1.8 }),
+        spot('buyer', -19, 25.6, B, 'Quiet dealer', { r: 2 }),
+        ...h.extra,
+        spot('egg', 0, -35.2, 0, 'Touch the empty throne', {
+          n: 1,
+          r: 2,
+          text: 'The seat is warm. Every bot in the nave turns its head, then pretends it did not.',
+        }),
+        spot('egg', 31, 18.2, 0, 'Watch the line', {
+          n: 2,
+          r: 2,
+          text: 'One bot on the line waves at you. The inspector stamps it REJECTED. It waves at the inspector too.',
+        }),
+        spot('egg', -6.2, -46.5, 0.4, 'Listen at the glass', {
+          n: 3,
+          r: 2,
+          text: 'The dark hums a low note. If you wait, it hums back the tune you had in your head.',
+        }),
+      ],
+      posts: [
+        post(3.4, 24, 0, 'guard'),
+        post(-3.4, 24, 0, 'guard'),
+        post(3.4, -20, B, 'guard'),
+        post(-3.4, -20, B, 'guard'),
+        post(0, -33, 0, 'kneel'),
+        post(-38, -2, 0.7, 'talk'),
+        post(-44.2, -2.4, -0.8, 'talk'),
+        post(-41, -10.6, B, 'work'),
+        post(38.5, -1, 0.6, 'work'),
+        post(28, 17.8, 0, 'work'),
+        post(4.4, 36, B, 'guard'),
+        post(-43.3, 18, R, 'serve'),
+        post(-33.5, 13.6, 0, 'drink'),
+        post(-28.6, 15.6, -1.2, 'drink'),
+        post(-35, 23.8, 0.6, 'drink'),
+        post(-4.4, 36, B, 'guard'),
+        post(8.5, -22, L, 'serve'),
+        post(-19, 27.6, 0, 'serve'),
+        post(-24, -4, L, 'walk'),
+        post(25, -7, R, 'walk'),
+        ...h.posts,
+      ],
+      ways: [
+        ['bar', [pt(-3.6, 46), pt(-3.6, 18), pt(-39.8, 18)]],
         [
-          [-33.5, 12],
-          [-27, 15],
-          [-36, 22.5],
-          [-22, 22],
-        ] as const
-      ).flatMap(([x, z]) => [
-        prop('table', x, z, 0, { w: 1.8 }),
-        ...around('stool', x, z, 1.5, [0.6, 2.7, 4.8]),
-      ]),
-      prop('bar', -19, 26.9, 0, { w: 4, d: 0.9 }),
-      prop('shelf', 15.9, 26.6, 2.4, { w: 2.2 }),
-      prop('parked', -14, 42, 2.5, { text: 'stiletto' }),
-      prop('parked', -14.5, 58, 2.3, { text: 'stiletto' }),
-      prop('gate', 0, 68.6, B, { w: 36, h: 14 }),
-      prop('padring', 6, 53, 0, { w: 22 }),
-      prop('bigcrate', 20, 35),
-      prop('bigcrate', 20, 37.4, 0.05),
-      ...[40, 44, 48].map((z) => prop('rack', 22.4, z, R, { w: 2 })),
-      prop('generator', 21, 62, R),
-      prop('bar', 7.4, -22, R, { w: 4, d: 0.9 }),
-      prop('sign', 8.9, -22, R, { text: 'ARMORY', w: 3.6, y: 5 }),
-    ],
-    panes: [
-      { x: 0, z: -49, w: 26, d: 11, y0: 0.9, y1: 16, every: 2.4 },
-      { x: 0, z: 69, w: 36, d: 2, y0: 0, y1: 14, every: 99 },
-    ],
-    bay: { x: 6, z: 53, r: 11, yaw: B },
-    spots: [
-      spot('hangar', 6, 40.4, B, 'Ships'),
-      spot('exit', -3, 44, -2.4, 'Board your ship', { r: 2.5 }),
-      spot('jobs', -48.6, -6, L, 'Orders', { r: 2.5 }),
-      spot('map', -41, -1.3, 0, 'War table', { r: 2 }),
-      spot('shop', 5.9, -22, R, 'Armory', { r: 2 }),
-      spot('shipyard', 39.5, -6, R, 'Ship forge', { r: 2.5 }),
-      spot('wardrobe', 18.4, 12.2, 0.8, 'Refit cradle', { r: 2 }),
-      spot('bar', -40.6, 18, L, 'Order a drink', { r: 2 }),
-      spot('stage', -30, 21.5, B, 'Listen to the choir', { r: 2.5 }),
-      spot('arcade', -21.5, 12.2, -0.3, 'Hologram game', { r: 1.8 }),
-      spot('buyer', -19, 25.6, B, 'Quiet dealer', { r: 2 }),
-      spot('egg', 0, -35.2, 0, 'Touch the empty throne', {
-        n: 1,
-        r: 2,
-        text: 'The seat is warm. Every bot in the nave turns its head, then pretends it did not.',
-      }),
-      spot('egg', 31, 18.2, 0, 'Watch the line', {
-        n: 2,
-        r: 2,
-        text: 'One bot on the line waves at you. The inspector stamps it REJECTED. It waves at the inspector too.',
-      }),
-      spot('egg', -6.2, -46.5, 0.4, 'Listen at the glass', {
-        n: 3,
-        r: 2,
-        text: 'The planet hums a low note. If you wait, it hums back the tune you had in your head.',
-      }),
-    ],
-    spawn: [
-      { x: 0, z: 38, yaw: 0 },
-      { x: 2, z: 38, yaw: 0 },
-      { x: -2, z: 38, yaw: 0 },
-      { x: 0, z: 35.6, yaw: 0 },
-      { x: 2, z: 35.6, yaw: 0 },
-      { x: -2, z: 35.6, yaw: 0 },
-      { x: 3.6, z: 36.8, yaw: 0 },
-      { x: -3.6, z: 36.8, yaw: 0 },
-    ],
-    posts: [
-      post(3, 24, 0, 'guard'),
-      post(-3, 24, 0, 'guard'),
-      post(3, -20, B, 'guard'),
-      post(-3, -20, B, 'guard'),
-      post(0, -33, 0, 'kneel'),
-      post(-38, -2, 0.7, 'talk'),
-      post(-44.2, -2.4, -0.8, 'talk'),
-      post(-41, -10.6, B, 'work'),
-      post(38.5, -1, 0.6, 'work'),
-      post(28, 17.8, 0, 'work'),
-      post(35, 18.4, B, 'work'),
-      post(-43.3, 18, R, 'serve'),
-      post(-33.5, 13.6, 0, 'drink'),
-      post(-28.6, 15.6, -1.2, 'drink'),
-      post(-35, 23.8, 0.6, 'drink'),
-      post(8.5, -22, L, 'serve'),
-      post(-19, 27.6, 0, 'serve'),
-      post(12, 42, 0.5, 'guard'),
-      post(-24, -4, L, 'walk'),
-      post(25, -7, R, 'walk'),
-    ],
-  }),
+          'jobs',
+          [pt(-3.6, 46), pt(-3.6, -7.5), pt(-36.4, -7.5), ...[pt(-39, -11), pt(-44, -10.4), pt(-47.8, -6.6)]],
+        ],
+        ['map', [pt(-3.6, 46), pt(-3.6, -4), pt(-36, -4), pt(-40.6, -1)]],
+        ['medbay', [pt(-3.6, 46), pt(-3.6, -22), pt(-15.6, -22), pt(-16.2, -24)]],
+        ['shop', [pt(3.6, 46), pt(3.6, -22), pt(5, -22)]],
+        ['shipyard', [pt(3.6, 46), pt(3.6, -6), pt(38.6, -6)]],
+        ['wardrobe', [pt(3.6, 46), pt(3.6, 18), pt(15, 18), pt(18, 12.8)]],
+      ].map(([kind, pts]) => ({ kind, pts }) as Plan['ways'][0]),
+    })
+  })(),
 ]
 export const decks = Object.fromEntries(all.map(([d]) => [d.id, d])) as Record<DeckId, Deck>
 export const plans = Object.fromEntries(all.map(([d, p]) => [d.id, p])) as Record<DeckId, Plan>
+
+// ---- Moods ----
+// What a place feels like, for sound and colour grading.
+export type Mood =
+  'hangar' | 'command' | 'market' | 'cantina' | 'medical' | 'quarters' | 'engine' | 'brig' | 'corridor'
+const moods: Record<string, Mood> = {
+  hangar: 'hangar',
+  dock: 'hangar',
+  gatehall: 'corridor',
+  ring: 'corridor',
+  hall: 'corridor',
+  garden: 'quarters',
+  street: 'market',
+  den: 'market',
+  shop: 'market',
+  cantina: 'cantina',
+  lounge: 'cantina',
+  yard: 'engine',
+  forge: 'engine',
+  engine: 'engine',
+  rackroom: 'engine',
+  well: 'engine',
+  view: 'command',
+  office: 'command',
+  nave: 'command',
+  bridge: 'command',
+  cockpit: 'command',
+  atrium: 'command',
+  med: 'medical',
+  cabin: 'quarters',
+  brig: 'brig',
+  secret: 'brig',
+  hold: 'hangar',
+  bay: 'hangar',
+}
+export function areaAt(d: Deck, x: number, z: number): Mood {
+  const q = zoneAt(d, x, z)
+  return (q && moods[q.kind]) ?? 'corridor'
+}
 
 // ---- Movement ----
 export function inZone(q: Zone, x: number, z: number, grow = 0) {
@@ -1204,10 +1662,33 @@ const hits = (s: Solid, x: number, z: number, r: number) => {
   return u * u + v * v < r * r
 }
 const rim = Array.from({ length: 10 }, (_, i) => [Math.sin((i / 10) * 6.28319), Math.cos((i / 10) * 6.28319)])
+// Zones and solids near a tile of 8 m, so a big station costs no more than a small ship.
+type Near = { zones: Zone[]; solids: Solid[] }
+const tiles = new WeakMap<Deck, Map<number, Near>>()
+function near(d: Deck, x: number, z: number): Near {
+  let all = tiles.get(d)
+  if (!all) tiles.set(d, (all = new Map()))
+  const i = Math.floor(x / 8),
+    j = Math.floor(z / 8),
+    key = i * 8192 + j
+  let out = all.get(key)
+  if (!out) {
+    const cx = i * 8 + 4,
+      cz = j * 8 + 4,
+      close = (o: { x: number; z: number; r?: number; w?: number; d?: number }) =>
+        Math.hypot(o.x - cx, o.z - cz) < (o.r ?? Math.hypot(o.w!, o.d!) / 2) + 5.7 + 1.5
+    out = { zones: d.zones.filter(close), solids: d.solids.filter(close) }
+    if (all.size < 9000) all.set(key, out)
+  }
+  return out
+}
 export function walkable(d: Deck, x: number, z: number, r: number): boolean {
-  if (!Number.isFinite(x + z) || !onDeck(d, x, z)) return false
-  for (const [s, c] of rim) if (!onDeck(d, x + s * r, z + c * r)) return false
-  for (const s of d.solids) if (s.y0 < 1.7 && hits(s, x, z, r)) return false
+  if (!Number.isFinite(x + z)) return false
+  const { zones, solids } = near(d, x, z),
+    on = (x: number, z: number) => zones.some((q) => inZone(q, x, z))
+  if (!on(x, z)) return false
+  for (const [s, c] of rim) if (!on(x + s * r, z + c * r)) return false
+  for (const s of solids) if (s.y0 < 1.7 && hits(s, x, z, r)) return false
   return true
 }
 // Nearest free point, for anyone who ends up inside a wall.
@@ -1255,10 +1736,10 @@ export function sightline(d: Deck, a: P, b: P): boolean {
     const t = n ? i / n : 0,
       x = a.x + (b.x - a.x) * t,
       z = a.z + (b.z - a.z) * t
-    if (!onDeck(d, x, z)) return false
+    const { zones, solids } = near(d, x, z)
+    if (!zones.some((q) => inZone(q, x, z))) return false
     // Waist-high furniture does not hide anyone.
-    if (i && i < n)
-      for (const s of d.solids) if (s.y1 > 1.6 && s.y0 < 1.5 && hits(s, x, z, 0.02)) return false
+    if (i && i < n) for (const s of solids) if (s.y1 > 1.6 && s.y0 < 1.5 && hits(s, x, z, 0.02)) return false
   }
   return true
 }

@@ -1,253 +1,46 @@
-// Screens that open over the game: galaxy map, missions, shipyard, shop, crew, ID checks and secrets.
+// Screens of one place or moment: missions, shipyard, outfitter, ID checks and the arcade.
 import { useEffect, useRef, useState } from 'react'
 import {
   Check,
   Coins,
   Crosshair,
   Gauge as Dial,
-  Hexagon,
   MapPin,
-  Navigation,
-  Orbit,
   Paintbrush,
   Radio,
   Rocket,
   Shield,
-  Star,
+  Snowflake,
+  Swords,
   Wrench,
   X,
+  type LucideIcon,
 } from 'lucide-react'
-import { Btn, Key, Modal, Tabs } from '../common/ui'
+import { Btn, Tabs } from '../common/ui'
 import {
   factions,
   fleet,
   hulls,
   maxLevel,
-  orbitGate,
-  orbitRange,
   patterns,
-  planetIds,
   planets,
   shipGuns,
-  stations,
   upgradeIds,
   upgradePrice,
   upgrades,
-  dockRange,
   type Fit,
   type HullId,
-  type PlanetId,
   type ShipGun,
-  type Side,
 } from './data'
 import { emblemNames } from './emblems'
 import { specOf } from './flight'
-import type { Link } from './link'
-import { tracked } from './scene'
-import { sector, stationOf } from './sector'
+import { gear } from './kit'
+import { usePick, useProfile } from './live'
 import { Portrait } from './portrait'
-import type { JobView, View } from './wire'
+import { tracked } from './scene'
+import { Dots, Empty, Sheet, number, type Page } from './sheet'
+import type { JobView } from './wire'
 
-type P = { v: View; link: Link; send: (d: unknown) => void; close: () => void }
-const ink: Record<Side, string> = {
-  republic: '#7fbdff',
-  separatist: '#ff8276',
-  hunter: '#f7c96b',
-  free: '#d5dee4',
-  pirate: '#ff9a5e',
-}
-const globe: Record<PlanetId, [string, string, string]> = {
-  solace: ['#8fd0ff', '#3c8a52', '#1b4b8f'],
-  kharat: ['#ffe0a8', '#c98a4c', '#6d3a1e'],
-  veyra: ['#c8f0cf', '#2f7a40', '#0d3a33'],
-  nerith: ['#dff2f7', '#3a8799', '#0b2c48'],
-  morrow: ['#ff9a5a', '#4a1f1a', '#120a0c'],
-  hyoth: ['#ffffff', '#a8cfe6', '#3a6c96'],
-}
-const lanes: [PlanetId, PlanetId][] = [
-  ['solace', 'veyra'],
-  ['solace', 'hyoth'],
-  ['solace', 'nerith'],
-  ['nerith', 'morrow'],
-  ['nerith', 'kharat'],
-  ['kharat', 'hyoth'],
-  ['kharat', 'morrow'],
-  ['veyra', 'nerith'],
-]
-export function GalaxyMap({ v, link, send, close }: P) {
-  const here = v.me.sector,
-    [at, pick] = useState<PlanetId>(here),
-    p = planets[at],
-    st = stationOf(at),
-    pilot = v.me.seat === 'pilot',
-    jobs = v.jobs.filter((j) => j.steps[j.now]?.at?.sector === at)
-  const course = (pos: [number, number, number], near: number, name: string) => {
-    link.course = { at: pos, near, name, planet: at }
-    close()
-  }
-  return (
-    <Modal wide title="Galaxy map" close={close}>
-      <div className="by-map">
-        <svg viewBox="0 0 100 92" role="img" aria-label="Six worlds and the lanes between them">
-          <defs>
-            {planetIds.map((id) => (
-              <radialGradient key={id} id={'by-' + id} cx="0.32" cy="0.3" r="0.85">
-                <stop offset="0" stopColor={globe[id][0]} />
-                <stop offset="0.45" stopColor={globe[id][1]} />
-                <stop offset="1" stopColor={globe[id][2]} />
-              </radialGradient>
-            ))}
-          </defs>
-          {Array.from({ length: 90 }, (_, i) => (
-            <circle
-              key={i}
-              cx={(i * 37.7) % 100}
-              cy={(i * 53.3) % 92}
-              r={0.08 + ((i * 7) % 5) * 0.045}
-              fill="#dfeeff"
-              opacity={0.25 + ((i * 3) % 5) * 0.12}
-            />
-          ))}
-          {lanes.map(([a, b]) => (
-            <line
-              key={a + b}
-              x1={planets[a].map[0]}
-              y1={planets[a].map[1]}
-              x2={planets[b].map[0]}
-              y2={planets[b].map[1]}
-              className="lane"
-            />
-          ))}
-          {at !== here && (
-            <line
-              x1={planets[here].map[0]}
-              y1={planets[here].map[1]}
-              x2={p.map[0]}
-              y2={p.map[1]}
-              className="route"
-            />
-          )}
-          {planetIds.map((id) => {
-            const [x, y] = planets[id].map,
-              towns = v.towns.filter((t) => t.id.startsWith(id)),
-              job = v.jobs.some((j) => j.steps[j.now]?.at?.sector === id)
-            return (
-              <g
-                key={id}
-                className={'world' + (id === at ? ' is-on' : '')}
-                onClick={() => pick(id)}
-                role="button"
-                tabIndex={0}
-                aria-label={planets[id].name}
-                onKeyDown={(e) => e.key === 'Enter' && pick(id)}
-              >
-                <circle cx={x} cy={y} r="8.6" fill="transparent" />
-                {id === at && <circle cx={x} cy={y} r="7.4" className="pick" />}
-                <circle cx={x} cy={y} r="5" fill={`url(#by-${id})`} />
-                {towns.map((t, i) => (
-                  <circle
-                    key={t.id}
-                    cx={x - 2.6 + i * 2.6}
-                    cy={y + 7.1}
-                    r="0.75"
-                    fill={ink[t.side]}
-                    className={t.hot ? 'hot' : ''}
-                  />
-                ))}
-                {stationOf(id) && (
-                  <path
-                    d={`M${x + 5.6} ${y - 5.8}h2.2v2.2h-2.2z`}
-                    fill={ink[stations[stationOf(id)!].side]}
-                  />
-                )}
-                {job && <path d={`M${x} ${y - 10.4}l1.5 1.7-1.5 1.7-1.5-1.7z`} fill="#ffd25a" />}
-                <text x={x} y={y + 11.4}>
-                  {planets[id].name}
-                </text>
-                {id === here && (
-                  <text x={x} y={y + 14.3} className="here">
-                    You are here
-                  </text>
-                )}
-              </g>
-            )
-          })}
-        </svg>
-        <aside>
-          <h3>{p.name}</h3>
-          <p>{p.line}</p>
-          <p className="by-note">{p.hazard}</p>
-          <ul>
-            {p.towns.map((name, i) => {
-              const t = v.towns.find((o) => o.id === at + ':' + i)
-              return (
-                <li key={name}>
-                  <i style={{ background: ink[t?.side ?? 'free'] }} />
-                  {name}
-                  <span>
-                    {t?.hot
-                      ? 'Under attack'
-                      : t?.side === 'free'
-                        ? 'Free town'
-                        : t
-                          ? factions[t.side as 'republic']?.name
-                          : ''}
-                  </span>
-                </li>
-              )
-            })}
-          </ul>
-          {jobs.map((j) => (
-            <p key={j.id} className="by-jobhere">
-              <Star /> {j.title}
-            </p>
-          ))}
-          {at === here ? (
-            <div className="by-stack">
-              {st && (
-                <Btn
-                  icon={<Hexagon />}
-                  disabled={!pilot}
-                  onClick={() => course(stations[st].at, dockRange * 0.7, stations[st].name)}
-                >
-                  Course to {stations[st].name}
-                </Btn>
-              )}
-              <Btn
-                icon={<Orbit />}
-                disabled={!pilot}
-                onClick={() => course(orbitGate, orbitRange * 0.5, p.name + ' orbit')}
-              >
-                Course to orbit
-              </Btn>
-              {sector(at).signals.map((s, i) => (
-                <Btn key={s.id} icon={<Radio />} disabled={!pilot} onClick={() => course(s.at, 300, s.name)}>
-                  {link.profile?.eggs.includes(s.id) ? s.name : 'Unknown signal ' + (i + 1)}
-                </Btn>
-              ))}
-            </div>
-          ) : (
-            <Btn
-              tone="primary"
-              size="large"
-              icon={<Navigation />}
-              disabled={!pilot || !!v.me.jump}
-              sound="power"
-              onClick={() => {
-                link.course = undefined
-                send({ type: 'jump', to: at })
-                close()
-              }}
-            >
-              Jump to {p.name}
-            </Btn>
-          )}
-          {!pilot && <p className="by-note">Take the pilot's seat to set a course.</p>}
-        </aside>
-      </div>
-    </Modal>
-  )
-}
 function JobCard({ j, children, on }: { j: JobView; children?: React.ReactNode; on?: boolean }) {
   return (
     <article className={'by-job' + (on ? ' is-on' : '')}>
@@ -274,36 +67,39 @@ function JobCard({ j, children, on }: { j: JobView; children?: React.ReactNode; 
     </article>
   )
 }
-export function Missions({ v, link, send, close, offers }: P & { offers: JobView[] }) {
-  const t = tracked(v),
+export function Missions({ live, link, send, close, offers }: Page & { offers: JobView[] }) {
+  const jobs = usePick(live, (v) => v.jobs),
+    t = usePick(live, (v) => tracked(v)?.id),
     f = factions[link.profile!.faction]
   return (
-    <Modal wide title={link.profile!.faction === 'hunter' ? 'Contracts' : 'Missions'} close={close}>
-      <div className="by-jobs">
+    <Sheet title="Missions" nav="jobs" link={link} send={send} close={close}>
+      <div className="by-two by-jobs">
         <section>
-          <h3>Your crew's jobs</h3>
-          {!v.jobs.length && <p className="by-note">Nothing yet. Take one from the board.</p>}
-          {v.jobs.map((j) => (
-            <JobCard key={j.id} j={j} on={j.id === t?.id}>
-              {j.id !== t?.id && (
+          <h2>In progress</h2>
+          {!jobs.length && <Empty>Nothing yet. Take one from the board.</Empty>}
+          {jobs.map((j) => (
+            <JobCard key={j.id} j={j} on={j.id === t}>
+              {j.id !== t && (
                 <Btn size="small" icon={<Crosshair />} onClick={() => send({ type: 'track', id: j.id })}>
                   Track
                 </Btn>
               )}
-              <Btn size="small" tone="ghost" icon={<X />} onClick={() => send({ type: 'dropjob', id: j.id })}>
+              <Btn size="small" icon={<X />} onClick={() => send({ type: 'dropjob', id: j.id })}>
                 Drop
               </Btn>
             </JobCard>
           ))}
         </section>
         <section>
-          <h3>{f.name} board</h3>
+          <h2>{link.profile!.faction === 'hunter' ? 'Contracts' : `${f.name} board`}</h2>
+          {jobs.length >= 4 && <p className="by-note">Four at a time. Finish or drop one first.</p>}
+          {!offers.length && <Empty>The board is being updated.</Empty>}
           {offers.map((j) => (
             <JobCard key={j.id} j={j}>
               <Btn
                 size="small"
                 tone="primary"
-                disabled={v.jobs.length >= 4}
+                disabled={jobs.length >= 4}
                 onClick={() => send({ type: 'job', id: j.id })}
               >
                 Take it
@@ -312,7 +108,7 @@ export function Missions({ v, link, send, close, offers }: P & { offers: JobView
           ))}
         </section>
       </div>
-    </Modal>
+    </Sheet>
   )
 }
 const swatches = [
@@ -353,9 +149,10 @@ const Rate = ({ label, now, next, top }: { label: string; now: number; next?: nu
     <b>{Math.round(next ?? now)}</b>
   </div>
 )
-export function Shipyard({ v, link, send, close }: P) {
-  const pr = link.profile!,
-    docked = v.me.place.startsWith('station:'),
+export function Shipyard({ live, link, send, close }: Page) {
+  const pr = useProfile(link)!,
+    docked = usePick(live, (v) => v.me.place.startsWith('station:')),
+    purse = usePick(live, (v) => v.me.credits),
     fit = pr.fits[pr.active],
     [tab, set] = useState<'ships' | 'guns' | 'parts' | 'paint'>('ships'),
     [look, view] = useState<HullId>(fit.hull),
@@ -397,10 +194,10 @@ export function Shipyard({ v, link, send, close }: P) {
       <header>
         <h2>Shipyard</h2>
         <span>
-          <Coins /> {v.me.credits.toLocaleString('en-US')}
+          <Coins /> {number(purse)}
         </span>
         <Btn tone="ghost" size="small" onClick={close} aria-label="Close" sound="back">
-          ✕
+          <X />
         </Btn>
       </header>
       <Tabs
@@ -444,7 +241,7 @@ export function Shipyard({ v, link, send, close }: P) {
                 key={g}
                 type="button"
                 className={'by-pick' + (fit.gun === g ? ' is-on' : '')}
-                disabled={!docked || (!have && v.me.credits < shipGuns[g].price)}
+                disabled={!docked || (!have && purse < shipGuns[g].price)}
                 onClick={() => send({ type: 'yard', do: 'gun', gun: g })}
               >
                 <strong>{shipGuns[g].name}</strong>
@@ -464,15 +261,11 @@ export function Shipyard({ v, link, send, close }: P) {
               <div key={u} className="by-part">
                 <strong>{upgrades[u].name}</strong>
                 <small>{upgrades[u].text}</small>
-                <span>
-                  {Array.from({ length: maxLevel }, (_, i) => (
-                    <i key={i} className={i < l ? 'is-on' : ''} />
-                  ))}
-                </span>
+                <Dots n={l} of={maxLevel} />
                 <Btn
                   size="small"
                   tone={l < maxLevel ? 'primary' : 'plain'}
-                  disabled={!docked || l >= maxLevel || v.me.credits < price}
+                  disabled={!docked || l >= maxLevel || purse < price}
                   sound="wrench"
                   onClick={() => send({ type: 'yard', do: 'upgrade', up: u })}
                 >
@@ -540,7 +333,7 @@ export function Shipyard({ v, link, send, close }: P) {
           <Btn
             tone="primary"
             size="large"
-            disabled={!docked || (!owned(look) && v.me.credits < h.price)}
+            disabled={!docked || (!owned(look) && purse < h.price)}
             sound="cash"
             onClick={() => send({ type: 'yard', do: 'hull', hull: look })}
           >
@@ -563,102 +356,56 @@ export function Shipyard({ v, link, send, close }: P) {
     </div>
   )
 }
-const wares = [
-  { id: 'armor', name: 'Armor plates', text: '+15 health', price: 350, icon: Shield },
-  {
-    id: 'cell',
-    name: 'Power cell',
-    text: 'Powers, jetpack and Force recover faster',
-    price: 300,
-    icon: Dial,
-  },
-  { id: 'stash', name: 'Spare magazines', text: 'More shots before you reload', price: 250, icon: Crosshair },
-]
-export function Shop({ v, link, send, close }: P) {
+const icons = { armor: Shield, cell: Dial, stash: Snowflake } as Record<string, LucideIcon>
+export function Shop({ live, link, send, close }: Page) {
+  const pr = useProfile(link)!,
+    purse = usePick(live, (v) => v.me.credits)
   return (
-    <Modal title="Outfitter" close={close}>
+    <Sheet
+      size="small"
+      title="Outfitter"
+      close={close}
+      aside={
+        <span className="by-cash">
+          <Coins /> {number(purse)}
+        </span>
+      }
+    >
       <div className="by-shop">
-        {wares.map(({ id, name, text, price, icon: Icon }) => {
-          const l = link.profile!.stats[id] ?? 0,
-            cost = price * (l + 1)
+        {gear.map(({ id, name, text, price }) => {
+          const l = pr.stats[id] ?? 0,
+            cost = price * (l + 1),
+            Icon = icons[id]
           return (
             <div key={id} className="by-part">
               <Icon />
               <strong>{name}</strong>
               <small>{text}</small>
-              <span>
-                {[0, 1, 2].map((i) => (
-                  <i key={i} className={i < l ? 'is-on' : ''} />
-                ))}
-              </span>
+              <Dots n={l} of={3} />
               <Btn
                 size="small"
                 tone="primary"
-                disabled={l >= 3 || v.me.credits < cost}
+                disabled={l >= 3 || purse < cost}
                 sound="cash"
                 onClick={() => send({ type: 'shop', item: id })}
               >
-                {l >= 3 ? 'Best' : cost + ' cr'}
+                {l >= 3 ? 'Best' : number(cost) + ' cr'}
               </Btn>
             </div>
           )
         })}
-        <p className="by-note">You have {v.me.credits.toLocaleString('en-US')} credits.</p>
-      </div>
-    </Modal>
-  )
-}
-export function Crew({ v, link, send, close, me }: P & { me: string }) {
-  return (
-    <Modal title="Crew" close={close}>
-      <div className="by-crew">
-        {v.crew.map((c) => {
-          const same = c.faction === link.profile!.faction
-          return (
-            <div
-              key={c.id}
-              style={{ '--c': c.faction ? factions[c.faction].ink : '#fff' } as React.CSSProperties}
-            >
-              <i />
-              <b>{c.name}</b>
-              <small>{c.faction ? factions[c.faction].name : 'Choosing a side'}</small>
-              {c.id !== me && c.ready && (
-                <Btn
-                  size="small"
-                  disabled={!same}
-                  tip={same ? 'Beam to their ship' : 'Only for your own faction'}
-                  onClick={() => {
-                    send({ type: 'crew', id: c.id })
-                    close()
-                  }}
-                >
-                  Join their ship
-                </Btn>
-              )}
-            </div>
-          )
-        })}
         <p className="by-note">
-          One of you flies and the others take the turrets. Ships with one seat have no room for a crew.
+          Weapons and powers of your role are free. Change them in the character menu.
         </p>
-        <div className="by-chips">
-          {[
-            ['1', 'Wave'],
-            ['2', 'Cheer'],
-            ['3', 'Dance'],
-            ['4', 'Salute'],
-          ].map(([k, t]) => (
-            <span key={k}>
-              <Key>{k}</Key> {t}
-            </span>
-          ))}
-        </div>
+        <Btn icon={<Swords />} onClick={() => link.open('kit')}>
+          Weapons and powers
+        </Btn>
       </div>
-    </Modal>
+    </Sheet>
   )
 }
-export function Inspection({ v, send, close }: P) {
-  const c = v.check
+export function Inspection({ live, send, close }: Page) {
+  const c = usePick(live, (v) => v.check ?? null)
   if (!c) return null
   const row = (label: string, value: string) => (
     <div key={label}>
@@ -667,7 +414,7 @@ export function Inspection({ v, send, close }: P) {
     </div>
   )
   return (
-    <Modal wide title={'Inspection: ' + c.ship} close={close}>
+    <Sheet size="wide" title={'Inspection: ' + c.ship} close={close}>
       <div className="by-check">
         <section className="by-person">
           <Portrait seed={c.captain.face} />
@@ -736,7 +483,7 @@ export function Inspection({ v, send, close }: P) {
           Let them go
         </Btn>
       </div>
-    </Modal>
+    </Sheet>
   )
 }
 // The machine in the corner of every station. Dodge rocks, collect stars.
@@ -838,91 +585,9 @@ export function Arcade({ close }: { close: () => void }) {
     }
   }, [])
   return (
-    <Modal title="Rock Hopper '88" close={close}>
+    <Sheet size="small" title="Rock Hopper '88" close={close}>
       <canvas ref={ref} width={160} height={220} className="by-arcade" />
       <p className="by-note">Best score {best}. Move with A and D.</p>
-    </Modal>
-  )
-}
-const help: [string, [string, string][]][] = [
-  [
-    'Flying',
-    [
-      ['Mouse', 'Steer'],
-      ['W S', 'Throttle'],
-      ['A D', 'Roll. Tap twice for a barrel roll'],
-      ['Shift', 'Boost'],
-      ['C', 'Drift'],
-      ['LMB', 'Fire'],
-      ['RMB', 'Lock a target, then launch a missile'],
-      ['T', 'Lock the target ahead'],
-      ['R', 'Repair'],
-      ['Z', 'Autopilot to your job or course'],
-      ['M', 'Galaxy map and hyperspace'],
-      ['H', 'Hail the ship ahead'],
-      ['E', 'Hold to board, dock, scan or beam down'],
-      ['V', 'Cockpit or chase view'],
-      ['F', 'Leave the seat'],
-    ],
-  ],
-  [
-    'On foot',
-    [
-      ['W A S D', 'Move'],
-      ['Shift', 'Run'],
-      ['C', 'Crouch'],
-      ['Space', 'Jump. Hunters hold it to fly'],
-      ['LMB', 'Attack'],
-      ['RMB', 'Aim, or block with a saber'],
-      ['Q G', 'Your two powers'],
-      ['R', 'Reload'],
-      ['X', 'Draw or put away'],
-      ['E', 'Interact'],
-      ['H', 'Hold to beam up'],
-      ['V', 'First or third person'],
-      ['J', 'Missions'],
-      ['U', 'Wardrobe'],
-      ['P', 'Crew'],
-      ['1 2 3 4', 'Emotes'],
-    ],
-  ],
-]
-export function Help({ close, link }: { close: () => void; link: Link }) {
-  const [sense, set] = useState(link.sense)
-  return (
-    <Modal wide title="Controls" close={close}>
-      <div className="by-help">
-        {help.map(([title, list]) => (
-          <section key={title}>
-            <h3>{title}</h3>
-            {list.map(([k, t]) => (
-              <p key={t}>
-                <span>
-                  {k.split(' ').map((o) => (
-                    <Key key={o}>{o}</Key>
-                  ))}
-                </span>
-                {t}
-              </p>
-            ))}
-          </section>
-        ))}
-      </div>
-      <label className="by-name">
-        Mouse speed
-        <input
-          type="range"
-          min="0.3"
-          max="2.5"
-          step="0.1"
-          value={sense}
-          onChange={(e) => {
-            link.sense = +e.target.value
-            set(link.sense)
-            localStorage.setItem('ronda-beyonders-sense', String(link.sense))
-          }}
-        />
-      </label>
-    </Modal>
+    </Sheet>
   )
 }

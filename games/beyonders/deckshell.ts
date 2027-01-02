@@ -5,6 +5,7 @@ import { Clay, type Finish } from '../galaxykeepers/clay'
 import { rng } from '../common/net'
 import type { Deck, Zone } from './data'
 import { inZone, type Pane, type Plan, type Theme } from './decks'
+import type { Air, Roof } from './deckskin'
 import { A, S, dark, iron, lit, soot, steel } from './shipkit'
 
 type P = { x: number; z: number }
@@ -29,29 +30,34 @@ export type Style = {
   wear: number
   finish: Finish
   deco: string[]
+  haze: number // what the air fades to
+  thick: number // per metre
 }
 const white: Finish = { rough: 0.5, metal: 0.05 },
   metal: Finish = { rough: 0.5, metal: 0.45 },
   rust: Finish = { rough: 0.8, metal: 0.2 }
 export const styles: Record<Theme, Style> = {
   republic: {
-    wall: 0xd3dae0,
-    low: 0x76828e,
+    wall: 0xb4bec7,
+    low: 0x59646f,
     band: A,
     rib: 0xb2bcc6,
     floor: 0x59636d,
     inlay: 0x39424c,
-    ceil: 0x9aa5af,
+    ceil: 0x707b86,
     beam: 0xc3ccd4,
     lamp: 0xe6f1ff,
     strip: 0x9fd4ff,
     bay: 1.5,
     ribs: [0.2, 0.13],
-    ambient: 0.16,
+    ambient: 0.1,
     panels: 0.9,
-    wear: 0.16,
+    wear: 0.34,
     finish: white,
     deco: ['panel', 'lightbar', 'locker', 'panel', 'vent', 'readout'],
+    haze: 0x141c26,
+    thick: 0.012,
+    bright: 0.7,
   },
   separatist: {
     wall: 0x5d626b,
@@ -66,11 +72,13 @@ export const styles: Record<Theme, Style> = {
     strip: 0xff3a22,
     bay: 1.3,
     ribs: [0.24, 0.24],
-    ambient: 0.16,
+    ambient: 0.1,
     panels: 0.8,
-    wear: 0.35,
+    wear: 0.45,
     finish: metal,
     deco: ['vent', 'pipes', 'panel', 'slit', 'vent', 'greeble'],
+    haze: 0x180807,
+    thick: 0.02,
   },
   nomad: {
     wall: 0x8c8a84,
@@ -85,11 +93,13 @@ export const styles: Record<Theme, Style> = {
     strip: 0xffb45a,
     bay: 1.3,
     ribs: [0.14, 0.16],
-    ambient: 0.14,
+    ambient: 0.1,
     panels: 0.8,
     wear: 0.65,
     finish: metal,
     deco: ['greeble', 'pipes', 'net', 'panel', 'locker', 'pipes'],
+    haze: 0x17110a,
+    thick: 0.016,
   },
   corsair: {
     wall: 0xa89f8c,
@@ -104,12 +114,14 @@ export const styles: Record<Theme, Style> = {
     strip: 0xffdca6,
     bay: 1.15,
     ribs: [0.3, 0.2],
-    ambient: 0.13,
+    ambient: 0.1,
     bright: 0.56,
     panels: 0.7,
     wear: 0.5,
     finish: { rough: 0.75 },
     deco: ['pad', 'pad', 'readout', 'pad', 'greeble', 'pad', 'pipes'],
+    haze: 0x1a1109,
+    thick: 0.016,
   },
   hauler: {
     wall: 0x8f9488,
@@ -124,34 +136,38 @@ export const styles: Record<Theme, Style> = {
     strip: 0xffd58a,
     bay: 1.8,
     ribs: [0.2, 0.16],
-    ambient: 0.14,
+    ambient: 0.1,
     panels: 1.1,
     wear: 0.55,
     finish: metal,
     deco: ['panel', 'greeble', 'vent', 'pipes', 'locker', 'panel'],
+    haze: 0x16130c,
+    thick: 0.014,
   },
   concord: {
-    wall: 0xcfd5d8,
-    low: 0x7d8f9d,
-    band: 0x3f86d8,
-    rib: 0xe2e6e8,
-    floor: 0x838e97,
-    inlay: 0x4f7ca8,
-    ceil: 0xc6ced4,
-    beam: 0xe6eaec,
-    lamp: 0xfff4e2,
+    wall: 0x9aa5ae,
+    low: 0x46525e,
+    band: 0x2b62b8,
+    rib: 0xaab4bc,
+    floor: 0x525c66,
+    inlay: 0x2f5f9e,
+    ceil: 0x5d6872,
+    beam: 0x7b868f,
+    lamp: 0xe4eeff,
     strip: 0xbfe2ff,
     bay: 4,
     ribs: [0.5, 0.34],
-    ambient: 0.15,
-    bright: 0.62,
+    ambient: 0.07,
+    bright: 0.78,
     panels: 2.4,
-    wear: 0.06,
-    finish: { rough: 0.38, metal: 0.05 },
-    deco: ['panel', 'lightbar', 'hedge', 'panel', 'readout', 'panel'],
+    wear: 0.42,
+    finish: { rough: 0.5, metal: 0.12 },
+    deco: ['panel', 'lightbar', 'vent', 'panel', 'readout', 'pipes', 'panel', 'greeble'],
+    haze: 0x101822,
+    thick: 0.007,
   },
   lantern: {
-    wall: 0x7d7468,
+    wall: 0x6b6054,
     low: 0x3f3c38,
     band: 0xa04a26,
     rib: 0x4f4a44,
@@ -159,19 +175,21 @@ export const styles: Record<Theme, Style> = {
     inlay: 0x2c2a28,
     ceil: 0x403d39,
     beam: 0x2e2b28,
-    lamp: 0xffd2a4,
+    lamp: 0xffa858,
     strip: 0xff9a3c,
     bay: 2.6,
     ribs: [0.3, 0.3],
-    ambient: 0.14,
-    bright: 1.15,
+    ambient: 0.06,
+    bright: 1.1,
     panels: 1.3,
-    wear: 0.5,
+    wear: 0.72,
     finish: rust,
     deco: ['pipes', 'greeble', 'vent', 'neon', 'panel', 'shutter', 'pipes'],
+    haze: 0x1c1007,
+    thick: 0.012,
   },
   synod: {
-    wall: 0x5a5e68,
+    wall: 0x484c55,
     low: 0x2c2f35,
     band: 0x8f1d18,
     rib: 0x383b42,
@@ -179,17 +197,292 @@ export const styles: Record<Theme, Style> = {
     inlay: 0x7a1a16,
     ceil: 0x2c2e33,
     beam: 0x222428,
-    lamp: 0xffdccc,
+    lamp: 0xe8d8d8,
     strip: 0xff3420,
     bay: 4,
     ribs: [0.8, 0.6],
-    ambient: 0.19,
-    bright: 1.35,
+    ambient: 0.06,
+    bright: 1.2,
     panels: 2.2,
-    wear: 0.3,
+    wear: 0.45,
     finish: { rough: 0.42, metal: 0.4 },
     deco: ['slit', 'panel', 'slit', 'vent', 'slit', 'greeble'],
+    haze: 0x190504,
+    thick: 0.009,
   },
+}
+
+// What a kind of room changes in the style of its station.
+const looks: Partial<Record<Theme, Record<string, Partial<Style>>>> = {
+  concord: {
+    hangar: {
+      wall: 0x7d8993,
+      floor: 0x3e464e,
+      ceil: 0x39424b,
+      beam: 0x59646e,
+      lamp: 0xcfe2ff,
+      bay: 10,
+      ribs: [1.5, 1.3],
+      deco: ['panel', 'vent', 'greeble', 'panel', 'pipes'],
+      wear: 0.6,
+      panels: 3.4,
+      thick: 0.0045,
+      haze: 0x101c2b,
+      finish: { rough: 0.5, metal: 0.35 },
+      ambient: 0.085,
+      bright: 1.75,
+    },
+    garden: { lamp: 0xffd9ae, strip: 0xffc98a, haze: 0x1c160f, thick: 0.01, ambient: 0.06, bright: 0.66 },
+    cantina: {
+      wall: 0x5f4a42,
+      low: 0x33251f,
+      band: 0xb0703a,
+      floor: 0x3d2f29,
+      inlay: 0xa0602c,
+      ceil: 0x35292a,
+      beam: 0x4f3c36,
+      lamp: 0xffab78,
+      strip: 0xff5fa2,
+      deco: ['panel', 'lightbar', 'panel', 'shutter'],
+      thick: 0.02,
+      haze: 0x260f12,
+      bright: 0.72,
+    },
+    med: {
+      wall: 0xa9b6b6,
+      low: 0x3f5f5c,
+      band: 0x2fb98a,
+      floor: 0x5a6867,
+      inlay: 0x2f8f74,
+      ceil: 0x8d9c9b,
+      lamp: 0xe6fff6,
+      strip: 0x3dffb4,
+      wear: 0.4,
+      finish: { rough: 0.3, metal: 0.05 },
+      deco: ['panel', 'locker', 'readout', 'panel'],
+      bright: 0.62,
+      haze: 0x0c1f1b,
+    },
+    yard: {
+      wall: 0x6d6a60,
+      low: 0x3a3934,
+      band: 0xd9991c,
+      floor: 0x3b3b39,
+      inlay: 0xd9991c,
+      ceil: 0x3c3c3a,
+      beam: 0x5b5950,
+      lamp: 0xffe2bd,
+      strip: 0xffb347,
+      wear: 0.75,
+      bright: 0.66,
+      deco: ['greeble', 'pipes', 'vent', 'shutter'],
+      haze: 0x1a140b,
+      thick: 0.014,
+    },
+    view: {
+      wall: 0x4a5564,
+      low: 0x262e38,
+      rib: 0x5d6a79,
+      floor: 0x232a33,
+      inlay: 0x2b62b8,
+      ceil: 0x1f262e,
+      beam: 0x3a4552,
+      lamp: 0x8fbcff,
+      strip: 0x58b4ff,
+      deco: ['readout', 'panel', 'readout', 'slit'],
+      finish: { rough: 0.35, metal: 0.4 },
+      bright: 0.6,
+      haze: 0x0a1424,
+      wear: 0.2,
+    },
+    office: {
+      wall: 0x58636f,
+      low: 0x2c343d,
+      floor: 0x343c45,
+      inlay: 0xa8801e,
+      ceil: 0x2f3740,
+      lamp: 0xffe2b4,
+      strip: 0xffc02e,
+      deco: ['readout', 'panel', 'locker'],
+      bright: 0.72,
+    },
+    shop: {
+      wall: 0x5d6152,
+      low: 0x33362d,
+      band: 0xff6a34,
+      inlay: 0xa8502c,
+      floor: 0x41433b,
+      ceil: 0x3a3c35,
+      lamp: 0xffcfae,
+      strip: 0xff6a34,
+      deco: ['locker', 'vent', 'locker', 'greeble'],
+      wear: 0.6,
+    },
+    cabin: {
+      wall: 0x74697f,
+      low: 0x3a3344,
+      band: 0xb286ff,
+      inlay: 0x7a5cb8,
+      floor: 0x494253,
+      ceil: 0x443d4f,
+      lamp: 0xf0dcff,
+      strip: 0xb286ff,
+      deco: ['panel', 'locker', 'lightbar'],
+      wear: 0.25,
+    },
+  },
+  lantern: {
+    hangar: {
+      wall: 0x5d5347,
+      floor: 0x37332e,
+      ceil: 0x2a2622,
+      beam: 0x453d34,
+      lamp: 0xffbd80,
+      bay: 9,
+      ribs: [1.3, 1.2],
+      panels: 2.8,
+      deco: ['greeble', 'pipes', 'vent', 'shutter', 'pipes'],
+      wear: 0.85,
+      thick: 0.007,
+      haze: 0x211307,
+      ambient: 0.07,
+      bright: 2,
+    },
+    cantina: {
+      wall: 0x4b3a44,
+      low: 0x2b2027,
+      band: 0xff5fa2,
+      floor: 0x2e262b,
+      lamp: 0xff7a9a,
+      strip: 0xff5fa2,
+      haze: 0x240a1a,
+      thick: 0.024,
+      deco: ['neon', 'panel', 'neon', 'shutter', 'pipes'],
+      bright: 0.95,
+    },
+    med: {
+      wall: 0x8fa09a,
+      low: 0x3f5f58,
+      band: 0x3dffb4,
+      floor: 0x5d6a66,
+      ceil: 0x4a5552,
+      lamp: 0xbfffe6,
+      strip: 0x3dffb4,
+      deco: ['panel', 'locker', 'pipes'],
+      wear: 0.6,
+      haze: 0x0c1c17,
+    },
+    yard: {
+      wall: 0x5a4f3f,
+      floor: 0x332f2a,
+      lamp: 0xffc070,
+      strip: 0xffb347,
+      deco: ['greeble', 'pipes', 'shutter'],
+      wear: 0.9,
+    },
+    view: {
+      wall: 0x464a52,
+      low: 0x272a30,
+      floor: 0x2c2e33,
+      ceil: 0x24262a,
+      lamp: 0x7fa8d8,
+      strip: 0x4ff0ff,
+      haze: 0x0b121e,
+      bright: 0.8,
+    },
+    den: {
+      wall: 0x3a3136,
+      floor: 0x2a2126,
+      lamp: 0xff5a4a,
+      strip: 0xff4a3a,
+      haze: 0x200806,
+      thick: 0.035,
+      bright: 0.9,
+    },
+    shop: { lamp: 0xff8a5a, strip: 0xff6a34, deco: ['locker', 'vent', 'shutter'] },
+    cabin: { wall: 0x5c4f66, lamp: 0xd9a8ff, strip: 0xb286ff, deco: ['panel', 'neon', 'locker'] },
+    office: { lamp: 0xffc870, strip: 0xffc02e, deco: ['readout', 'panel', 'greeble'] },
+  },
+  synod: {
+    hangar: {
+      wall: 0x3d4048,
+      floor: 0x26282d,
+      ceil: 0x1f2125,
+      beam: 0x2e3036,
+      lamp: 0xe9dfe4,
+      bay: 10,
+      ribs: [1.8, 1.7],
+      panels: 3.6,
+      deco: ['slit', 'vent', 'panel', 'greeble'],
+      wear: 0.6,
+      thick: 0.006,
+      haze: 0x1f0604,
+      ambient: 0.065,
+      bright: 2,
+    },
+    cantina: {
+      wall: 0x3f3540,
+      low: 0x231d26,
+      floor: 0x29242d,
+      lamp: 0xe0b0ff,
+      strip: 0xff5fa2,
+      haze: 0x170818,
+      thick: 0.024,
+      deco: ['panel', 'slit', 'panel'],
+      bright: 1,
+    },
+    med: {
+      wall: 0x5c6e6b,
+      low: 0x2b3b38,
+      band: 0x3dffb4,
+      floor: 0x3a4644,
+      lamp: 0xd4fff0,
+      strip: 0x3dffb4,
+      haze: 0x081713,
+      deco: ['locker', 'panel', 'readout'],
+    },
+    yard: {
+      lamp: 0xffa050,
+      strip: 0xff7a2a,
+      floor: 0x2d2a28,
+      wear: 0.8,
+      haze: 0x200d04,
+      thick: 0.014,
+      deco: ['greeble', 'vent', 'pipes'],
+    },
+    forge: {
+      lamp: 0xffae70,
+      strip: 0xff6a20,
+      floor: 0x2b2725,
+      wall: 0x4b423d,
+      wear: 0.9,
+      haze: 0x281004,
+      thick: 0.02,
+      deco: ['greeble', 'pipes', 'vent'],
+    },
+    office: {
+      lamp: 0xffb0a4,
+      floor: 0x232429,
+      strip: 0xff3420,
+      bright: 1,
+      deco: ['readout', 'slit', 'panel'],
+    },
+  },
+}
+// Bays burn in another light than the hall they open to.
+for (const [k, o] of Object.entries(looks))
+  o.dock = {
+    ...o.hangar,
+    bay: 6,
+    ribs: [0.9, 0.8],
+    lamp: { concord: 0xffc48a, lantern: 0xa8e8dc, synod: 0xff6a48 }[k],
+  }
+const made = new Map<string, Style>()
+export function styleOf(theme: Theme, kind: string): Style {
+  const key = theme + kind
+  let st = made.get(key)
+  if (!st) made.set(key, (st = { ...styles[theme], ...looks[theme]?.[kind] }))
+  return st
 }
 
 const unit = new T.BoxGeometry(1, 1, 1),
@@ -256,7 +549,7 @@ const half = (poly: P[], a: P, b: P, keep: 1 | -1): P[] => {
       q = poly[(i + 1) % poly.length],
       u = at(p),
       v = at(q)
-    if (u >= 0) out.push(p)
+    if (u >= -1e-7) out.push(p)
     if ((u > 1e-7 && v < -1e-7) || (u < -1e-7 && v > 1e-7))
       out.push({ x: p.x + ((q.x - p.x) * u) / (u - v), z: p.z + ((q.z - p.z) * u) / (u - v) })
   }
@@ -385,11 +678,11 @@ const onRun = (r: Run, s: number) => {
   return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, yaw: Math.atan2(side * dz, -side * dx) }
 }
 
-export type Shell = { chunks: { clay: Clay; name: string }[]; bulbs: Bulb[] }
+export type Chunk = { clay: Clay; zone: Zone; name: string; st: Style; air: Air; roof?: Roof }
+export type Shell = { chunks: Chunk[]; bulbs: Bulb[] }
 
 export function shell(d: Deck, plan: Plan, big: boolean): Shell {
-  const st = styles[plan.theme],
-    rand = rng(d.id.length * 131 + 7),
+  const rand = rng(d.id.length * 131 + 7),
     bulbs: Bulb[] = [],
     chunks: Shell['chunks'] = []
   let step = big ? 2 : 0.9
@@ -401,10 +694,14 @@ export function shell(d: Deck, plan: Plan, big: boolean): Shell {
 
   d.zones.forEach((q, zi) => {
     const clay = new Clay(),
+      st = styleOf(plan.theme, q.kind),
+      hall = q.kind === 'hangar' && big,
+      vast = hall || (q.kind === 'dock' && big),
       tall = q.h > 6.5,
       outer = hullOf(q),
       inner = q.r0 ? circle(q, q.r0) : undefined,
       k = d.id === 'concord' && q.kind === 'garden'
+    let roof: Roof | undefined
     step = k ? 1 : big ? 2 : 0.9
     // ---- floor and ceiling ----
     const sheet = new Sheet()
@@ -475,21 +772,23 @@ export function shell(d: Deck, plan: Plan, big: boolean): Shell {
                 return !hit.length || area(hit) < 1e-5 ? [p] : area(hit) > area(p) - 1e-5 ? [] : minus(p, o)
               })
             }
-          if (k && up) {
-            // Lawn with stone paths: a circle around the fountain and four ways out.
-            const x = x0 + step / 2 - q.x,
-              z = z0 + step / 2 - q.z,
+          const ground = (px: number, pz: number) => {
+            // Trampled grass with stone paths: a circle around the memorial and four ways out.
+            const x = px - q.x,
+              z = pz - q.z,
               l = Math.hypot(x, z),
-              path = (l < 8.4 && l > 3) || Math.min(Math.abs(x), Math.abs(z)) < 1.6 || l > 16.9
+              path = (l < 8.4 && l > 3) || Math.min(Math.abs(x), Math.abs(z)) < 1.6 || l > 16.9,
+              rand = () => Math.abs(Math.sin(px * 127.1 + pz * 311.7) * 43758.5) % 1
             tint
-              .setHex(path ? 0xb3aa98 : 0x527a3c)
-              .multiplyScalar(path ? 0.9 + rand() * 0.16 : 0.72 + rand() * 0.5)
+              .setHex(path ? 0x6b665c : rand() < 0.5 ? 0x3a3023 : rand() < 0.75 ? 0x40432a : 0x35401f)
+              .multiplyScalar(path ? 0.85 + rand() * 0.2 : 0.7 + rand() * 0.45)
           }
           for (const p of polys)
             for (let t = 1; t < p.length - 1; t++) {
               // Seen from above these loops run clockwise, so a floor takes them reversed.
               const tri = up ? [p[0], p[t + 1], p[t]] : [p[0], p[t], p[t + 1]]
-              for (const v of tri)
+              for (const v of tri) {
+                if (k && up) ground(Math.round(v.x), Math.round(v.z))
                 sheet.corner(
                   v.x,
                   up ? 0 : q.h,
@@ -503,10 +802,11 @@ export function shell(d: Deck, plan: Plan, big: boolean): Shell {
                       : { rough: 0.42, metal: 0.25 }
                     : { rough: 0.7, metal: 0.1 },
                 )
+              }
             }
         }
     }
-    tint.setHex(q.kind === 'street' ? 0x3c3834 : st.floor)
+    tint.setHex(q.kind === 'street' ? 0x35302b : st.floor)
     lid(true)
     tint.setHex(st.ceil)
     lid(false)
@@ -697,14 +997,15 @@ export function shell(d: Deck, plan: Plan, big: boolean): Shell {
           const wide = r.long / n - rw - 0.12
           box(s + r.long / n / 2, () => {
             const top = ribTop - 0.25
-            for (let y0 = stripe + 0.12, t = 0; y0 < top - 0.5; y0 += tall ? 3.3 : 99, t++)
+            const rise = vast ? 7.2 : 3.3
+            for (let y0 = stripe + 0.12, t = 0; y0 < top - 0.5; y0 += tall ? rise : 99, t++)
               decorate(
                 clay,
                 st,
                 st.deco[Math.floor(rand() * st.deco.length)],
                 wide,
                 y0,
-                Math.min(top, y0 + (tall ? 2.9 : 99)),
+                Math.min(top, y0 + (tall ? rise - 0.4 : 99)),
                 rand,
                 t,
               )
@@ -745,8 +1046,8 @@ export function shell(d: Deck, plan: Plan, big: boolean): Shell {
         }
       }
     }
-    const bw = big ? 0.45 : 0.14,
-      bh = big ? 0.5 : 0.11
+    const bw = hall ? 1.5 : big ? 0.45 : 0.14,
+      bh = hall ? 2.2 : big ? 0.5 : 0.11
     const lamp = (x: number, z: number, yaw: number, l: number, color = st.lamp) => {
       if (!inZone(q, x, z) || higher(q, x, z) || roofs.some((v) => inPane(v, x, z))) return
       if (d.zones.some((v, i) => v !== q && v.h === q.h && i < zi && inZone(v, x, z))) return
@@ -783,6 +1084,9 @@ export function shell(d: Deck, plan: Plan, big: boolean): Shell {
           : plan.theme === 'lantern'
             ? [0xffdcb4, 0xff9a60, 0x6fd8e0, 0xffe2bc, 0xff6aa8][i % 5]
             : st.lamp
+    if (vast) {
+      roof = { h: q.h - 1, sx: 24, sz: 24, ox: 0, oz: 0, w: 1.3, l: 3.4, color: st.lamp, power: 1.5 }
+    }
     if (q.r0) {
       const mid = (q.r! + q.r0) / 2,
         n = Math.round((mid * 6.283) / (big ? 7 : 2.4))
@@ -850,7 +1154,20 @@ export function shell(d: Deck, plan: Plan, big: boolean): Shell {
           b = at(W / 2, -L / 2 + (L * i) / n)
         beam(a.x, a.z, b.x, b.z, q.h, bw, bh, st.beam)
       }
+      if (vast) return void finish()
       const m = Math.max(1, Math.round(L / (big ? 7.5 : 2.6)))
+      if (!q.yaw)
+        roof = {
+          h: q.h - 0.1,
+          sx: deep ? W / rows : L / m,
+          sz: deep ? L / m : W / rows,
+          ox: q.x + (deep ? W / rows : L / m) * (((deep ? rows : m) % 2) - 1) * 0.5,
+          oz: q.z + (deep ? L / m : W / rows) * (((deep ? m : rows) % 2) - 1) * 0.5,
+          w: deep ? 0.35 : Math.min(big ? 1.7 : 0.65, (L / m) * 0.3),
+          l: deep ? Math.min(big ? 1.7 : 0.65, (L / m) * 0.3) : 0.35,
+          color: st.lamp,
+          power: 1.4,
+        }
       for (let j = 0; j < rows; j++)
         for (let i = 0; i < m; i++) {
           const p = at(-W / 2 + (W * (j + 0.5)) / rows, -L / 2 + (L * (i + 0.5)) / m)
@@ -883,7 +1200,7 @@ export function shell(d: Deck, plan: Plan, big: boolean): Shell {
       const rings = q.r0 ? [q.r0 + (q.r - q.r0) * 0.22, q.r - (q.r - q.r0) * 0.22] : [q.r * 0.86, q.r * 0.5]
       for (const r of rings) {
         const n = sides(r),
-          w = big ? 0.3 : 0.07
+          w = big ? 0.13 : 0.07
         tint.setHex(st.inlay)
         for (let i = 0; i < n; i++) {
           const a = (i / n) * 6.283185,
@@ -900,15 +1217,41 @@ export function shell(d: Deck, plan: Plan, big: boolean): Shell {
         }
       }
     }
-    sheet.into(clay)
-    chunks.push({ clay, name: q.name ?? q.kind })
+    finish()
+    function finish() {
+      sheet.into(clay)
+      chunks.push({
+        clay,
+        zone: q,
+        name: q.name ?? q.kind,
+        st,
+        air: { haze: st.haze, thick: st.thick, wear: st.wear, panels: st.panels },
+        roof,
+      })
+    }
   })
+  // Big lamps of hangars hang where the plan says.
+  for (const l of plan.lamps) {
+    const k = chunks.find((c) => inZone(c.zone, l.x, l.z))
+    if (!k) continue
+    const y = l.y ?? k.zone.h - 0.5,
+      hall = k.zone.kind === 'hangar',
+      color = l.color ?? k.st.lamp,
+      [w, D] = hall ? [2.6, 6.8] : [1.2, 4.4]
+    k.clay
+      .box(k.st.beam, l.x, y + 0.25, l.z, w + 0.5, 0.6, D + 0.5, { ...metal, bevel: 0.08 })
+      .mesh(unit, color, l.x, y - 0.06, l.z, w, 0.05, D, lit(4.5))
+    for (let i = 1; i < 5; i++)
+      k.clay.mesh(unit, k.st.beam, l.x, y - 0.1, l.z - D / 2 + (D * i) / 5, w + 0.2, 0.08, 0.14, metal)
+    bulbs.push({ x: l.x, y: y - 0.4, z: l.z, color, power: l.power ?? 1, range: l.range ?? 20 })
+  }
   // Lattice over big skylights.
   for (const w of roofs)
     if (w.canopy !== 1) {
       const q = d.zones.find((v) => inZone(v, w.x, w.z)),
-        clay = chunks[0].clay
-      if (!q) continue
+        chunk = chunks.find((c) => c.zone === q)
+      if (!q || !chunk) continue
+      const { clay, st } = chunk
       const nx = Math.round(w.w / (w.every ?? 3)),
         nz = Math.round(w.d / (w.every ?? 3)),
         f: Finish = { ...metal, bevel: 0.03 }
@@ -1146,13 +1489,19 @@ function decorate(
 const leaf = new T.IcosahedronGeometry(0.5, 0)
 
 // ---- Light ----
-// Adds a `light` attribute: every bulb within range, blocked by walls, plus darkening near corners.
-export function bake(g: T.BufferGeometry, d: Deck, bulbs: Bulb[], st: Style, mask: Mask) {
+// Four numbers per corner: the light of every bulb within range, blocked by walls and darker near corners, and a mark for plated surfaces.
+export function bake(g: T.BufferGeometry, bulbs: Bulb[], st: Style, mask: Mask) {
   const P = g.getAttribute('position').array,
     N = g.getAttribute('normal').array,
     surf = g.getAttribute('surf').array as Float32Array,
     out = new Float32Array((P.length / 3) * 4),
-    hues = bulbs.map((b) => new T.Color(b.color)),
+    // Flat numbers: this loop runs tens of millions of times.
+    lamps = new Float32Array(
+      bulbs.flatMap((b) => {
+        const c = new T.Color(b.color)
+        return [b.x, b.y, b.z, b.range, b.power, c.r, c.g, c.b]
+      }),
+    ),
     warm = new T.Color(st.lamp).lerp(new T.Color(0xffffff), 0.5),
     bright = 1.15 * (st.bright ?? 1)
   // Most lamps are far from most corners, so each 4 m tile keeps its own short list.
@@ -1190,23 +1539,25 @@ export function bake(g: T.BufferGeometry, d: Deck, bulbs: Bulb[], st: Style, mas
     let r = st.ambient * shade * warm.r,
       q = st.ambient * shade * warm.g,
       b = st.ambient * shade * warm.b
-    for (const j of around(x, z)) {
-      const L = bulbs[j],
-        dx = L.x - x,
-        dy = L.y - y,
-        dz = L.z - z,
-        l = Math.sqrt(dx * dx + dy * dy + dz * dz)
-      if (l > L.range) continue
-      const face = (nx * dx + ny * dy + nz * dz) / (l + 0.05),
-        wrap = Math.max(0, face * 0.75 + 0.25)
-      if (wrap <= 0) continue
-      const fall = (1 - l / L.range) ** 2
-      let k = L.power * wrap * fall * shade * bright
-      if (k < 0.004) continue
-      k *= mask.clear(fx, fz, L.x, L.z)
-      r += hues[j].r * k
-      q += hues[j].g * k
-      b += hues[j].b * k
+    const list = around(x, z)
+    for (let m = 0; m < list.length; m++) {
+      const j = list[m] * 8,
+        range = lamps[j + 3],
+        dx = lamps[j] - x,
+        dy = lamps[j + 1] - y,
+        dz = lamps[j + 2] - z,
+        ll = dx * dx + dy * dy + dz * dz
+      if (ll > range * range) continue
+      const dot = nx * dx + ny * dy + nz * dz
+      if (dot < 0 && dot * dot > ll * 0.111) continue
+      const l = Math.sqrt(ll),
+        w = 1 - l / range
+      let k = lamps[j + 4] * ((dot / (l + 0.05)) * 0.75 + 0.25) * w * w * shade * bright
+      if (k < 0.008) continue
+      k *= mask.clear(fx, fz, lamps[j], lamps[j + 2])
+      r += lamps[j + 5] * k
+      q += lamps[j + 6] * k
+      b += lamps[j + 7] * k
     }
     const o = (i / 3) * 4
     out[o] = r
@@ -1217,7 +1568,7 @@ export function bake(g: T.BufferGeometry, d: Deck, bulbs: Bulb[], st: Style, mas
       out[o + 3] = 1
     }
   }
-  g.setAttribute('light', new T.BufferAttribute(out, 4))
+  return out
 }
 // The floor plan as a raster with the distance to the nearest wall.
 export class Mask {
@@ -1227,6 +1578,7 @@ export class Mask {
   private w: number
   private h: number
   private far: Float32Array
+  private own: Uint8Array
   constructor(d: Deck, big: boolean) {
     this.cell = big ? 0.4 : 0.15
     let x1 = -Infinity,
@@ -1240,8 +1592,9 @@ export class Mask {
     }
     const w = (this.w = Math.ceil((x1 - this.x0) / this.cell)),
       h = (this.h = Math.ceil((z1 - this.z0) / this.cell)),
-      f = (this.far = new Float32Array(w * h))
-    for (const q of d.zones) {
+      f = (this.far = new Float32Array(w * h)),
+      own = (this.own = new Uint8Array(w * h))
+    for (const [n, q] of d.zones.entries()) {
       const r = q.r ?? Math.hypot(q.w!, q.d!) / 2,
         i0 = Math.max(0, Math.floor((q.x - r - this.x0) / this.cell)),
         i1 = Math.min(w - 1, Math.ceil((q.x + r - this.x0) / this.cell)),
@@ -1249,7 +1602,10 @@ export class Mask {
         j1 = Math.min(h - 1, Math.ceil((q.z + r - this.z0) / this.cell))
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++)
-          if (inZone(q, this.x0 + (i + 0.5) * this.cell, this.z0 + (j + 0.5) * this.cell)) f[j * w + i] = 99
+          if (inZone(q, this.x0 + (i + 0.5) * this.cell, this.z0 + (j + 0.5) * this.cell)) {
+            f[j * w + i] = 99
+            own[j * w + i] = n + 1
+          }
     }
     // Two sweeps give a good enough distance.
     const c = this.cell
@@ -1276,6 +1632,25 @@ export class Mask {
     const i = Math.floor((x - this.x0) / this.cell),
       j = Math.floor((z - this.z0) / this.cell)
     return i < 0 || j < 0 || i >= this.w || j >= this.h ? 0 : this.far[j * this.w + i]
+  }
+  // Follows lines of sight all around and reports every zone and place they pass.
+  look(x: number, z: number, lines: number, see: (zone: number, x: number, z: number) => void) {
+    for (let i = 0; i < lines; i++) {
+      const a = (i / lines) * 6.283185,
+        dx = Math.sin(a),
+        dz = Math.cos(a)
+      for (let s = 0, miss = 0; s < 400;) {
+        const px = x + dx * s,
+          pz = z + dz * s,
+          f = this.wall(px, pz)
+        if (f > 0) {
+          const n =
+            this.own[Math.floor((pz - this.z0) / this.cell) * this.w + Math.floor((px - this.x0) / this.cell)]
+          if (n) see(n - 1, px, pz)
+        } else if (++miss > 2) break
+        s += Math.max(this.cell, Math.min(3, f * 0.9))
+      }
+    }
   }
   // 1 with a free line, less when it only brushes a corner, 0 behind a wall. Steps grow in open space.
   clear(ax: number, az: number, bx: number, bz: number) {

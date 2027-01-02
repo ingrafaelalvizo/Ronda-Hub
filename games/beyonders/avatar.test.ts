@@ -4,6 +4,8 @@ import { Avatar, Hands, idle, sculpt, stature, weaponShape, type Act, type Pose 
 import { blades, cleanLook, colorSlots, partKeys, partOptions, presets, presetsFor, type Look } from './look'
 import { powers, roles, type Role, type Side, type Tool } from './data'
 import { npcLook } from './npc'
+import { pieces } from './outfit-gear'
+import { limpBodies } from './ragdoll'
 import { fitKit, fromHex, fromHsv, hex, randomLook, toHsv } from './wardrobe-state'
 
 const roleIds = Object.keys(roles) as Role[],
@@ -116,7 +118,8 @@ describe('characters', () => {
         lite = sculpt(p.look, tool, true).g
       sound(full)
       sound(lite)
-      expect(triangles(full), p.id).toBeLessThan(23500)
+      // An open face with hair is the heaviest kind. Crowds draw about a dozen full models at most.
+      expect(triangles(full), p.id).toBeLessThan(25000)
       expect(triangles(lite), p.id).toBeLessThan(5000)
     }
   }, 60000)
@@ -190,6 +193,17 @@ describe('characters', () => {
         { held: 'whip' },
         { held: 'cuffed' },
         { hurt: 1 },
+        { down: true, aid: 0.5 },
+        { down: true, speed: 1 },
+        { down: true, dead: true },
+        { rest: 'bench', seatY: 0.6 },
+        { rest: 'floor' },
+        { bare: true },
+        { empty: true, bare: true },
+        { act: 'interact', stoop: 'kneel' },
+        { act: 'interact', stoop: 'low' },
+        { heat: 1, act: 'reload' },
+        { seeYaw: 1, seePitch: 0.3, calm: true },
       ]
     const out = new T.Vector3()
     for (const tool of [...tools, null]) {
@@ -203,18 +217,122 @@ describe('characters', () => {
           h.pose(p, 1 / 60, i / 10)
           for (const v of [a.muzzle(out), a.hand(-1, out), a.hand(1, out), h.muzzle(out)])
             expect(v.toArray().every(Number.isFinite), JSON.stringify([tool, s, i])).toBe(true)
-          a.root.traverse((o) => {
-            if (o instanceof T.Bone && ![...o.position, ...o.quaternion.toArray()].every(Number.isFinite))
-              throw new Error(`${o.id} is not finite in ${JSON.stringify([tool, s, i])}`)
-          })
+          for (const b of (meshes(a)[0] as T.SkinnedMesh).skeleton.bones)
+            if (!b.matrixWorld.elements.every(Number.isFinite))
+              throw new Error(`not finite in ${JSON.stringify([tool, s, i])}`)
         }
       a.dispose()
       h.dispose()
     }
   }, 60000)
-  it('models every weapon', () => {
+  it('models every weapon within its budget', () => {
     const look = presets[0].look
-    for (const t of tools) sound(weaponShape(look, t))
+    for (const t of tools) {
+      const g = weaponShape(look, t)
+      sound(g)
+      // Pistols come as a pair.
+      expect(triangles(g) / (t === 'pistols' ? 2 : 1), t).toBeLessThan(2500)
+    }
+  })
+  // Plays a list of states and reports the worst frames.
+  function play(look: Look, tool: Tool | null, list: [number, Partial<Pose>][]) {
+    const a = new Avatar(look, tool, { lite: true }),
+      k = stature(look),
+      bones = (meshes(a)[0] as T.SkinnedMesh).skeleton.bones,
+      last = bones.map(() => new T.Vector3()),
+      at = new T.Vector3()
+    let t = 0,
+      low = 9,
+      jump = 0,
+      hips = 0
+    for (const [secs, s] of list)
+      for (let i = 0; i < secs * 60; i++) {
+        a.pose({ ...idle, ...s, actT: i / 60 }, 1 / 60, (t += 1 / 60))
+        for (let b = 0; b < 16; b++) {
+          at.setFromMatrixPosition(bones[b].matrixWorld)
+          expect(at.toArray().every(Number.isFinite)).toBe(true)
+          low = Math.min(low, at.y)
+          if (t > 0.1) jump = Math.max(jump, at.distanceTo(last[b]))
+          last[b].copy(at)
+        }
+        hips = last[0].y
+      }
+    a.dispose()
+    return { low, jump, hips, k }
+  }
+  it('sits, kneels, falls and gets up again without a jump or a sunken limb', () => {
+    for (const p of presets)
+      for (const tool of [roles[p.roles[0]].tools[0], null]) {
+        for (const s of [
+          { rest: 'bench' },
+          { rest: 'floor' },
+          { act: 'interact', stoop: 'kneel' },
+          { act: 'interact', stoop: 'low' },
+          { bare: true },
+          { down: true },
+          { down: true, aid: 0.4 },
+          { down: true, speed: 0.8 },
+        ] as Partial<Pose>[]) {
+          const r = play(p.look, tool, [
+            [0.5, { drawn: true }],
+            [2, s],
+            [2, { drawn: true }],
+          ])
+          expect(r.low, JSON.stringify([p.id, s])).toBeGreaterThan(0)
+          // No joint travels faster than about 15 m/s.
+          expect(r.jump, JSON.stringify([p.id, s])).toBeLessThan(0.25)
+          expect(r.hips).toBeGreaterThan(0.8)
+        }
+      }
+  }, 90000)
+  it('lies down when it dies, with or without a ragdoll, and stands after a respawn', () => {
+    for (let n = 0; n < 14; n++) {
+      const look = presets[n % presets.length].look,
+        dead = { down: true, dead: true }
+      const r = play(look, 'rifle', [
+        [0.4, { drawn: true, speed: n % 2 ? 6 : 0 }],
+        [6, dead],
+      ])
+      // The middle of a hand may sink a little into soft ground, never more.
+      expect(r.low).toBeGreaterThan(-0.05)
+      expect(r.hips).toBeLessThan(0.5)
+    }
+    // More bodies than ragdolls.
+    const many = Array.from({ length: 16 }, () => new Avatar(presets[0].look, 'rifle', { lite: true }))
+    for (let i = 0; i < 30; i++) for (const a of many) a.pose({ ...idle, drawn: true }, 1 / 60, i / 60)
+    for (let i = 0; i < 400; i++)
+      for (const a of many) a.pose({ ...idle, down: true, dead: true }, 1 / 60, 1 + i / 60)
+    expect(limpBodies()).toBe(0)
+    for (const a of many) {
+      expect(a.asleep).toBe(true)
+      a.pose(idle, 1 / 60, 9)
+      expect(a.asleep).toBe(false)
+      a.dispose()
+    }
+  }, 60000)
+  it('keeps the face of everybody who can take a helmet off', () => {
+    for (const p of presets)
+      for (const lite of [false, true]) {
+        const g = sculpt(p.look, null, lite, false, true).g
+        sound(g)
+        expect(triangles(g), p.id).toBeLessThan(lite ? 6000 : 25500)
+        g.dispose()
+      }
+  }, 60000)
+  it('brings the sight of every gun to the middle of the screen', () => {
+    for (const t of tools) {
+      if (t === 'saber') continue
+      const h = new Hands(presets[0].look, t),
+        a = new T.Vector3(),
+        m = new T.Vector3()
+      for (let i = 0; i < 120; i++) h.pose({ ...idle, drawn: true, aim: true }, 1 / 60, i / 60)
+      const gun = h.weapon()
+      a.fromArray(pieces[t].sight).applyMatrix4(gun)
+      m.set(pieces[t].sight[0], pieces[t].sight[1], -20).applyMatrix4(gun)
+      expect(Math.hypot(a.x, a.y), t).toBeLessThan(0.002)
+      expect(Math.hypot(m.x, m.y), t).toBeLessThan(0.12)
+      h.dispose()
+    }
   })
 })
 

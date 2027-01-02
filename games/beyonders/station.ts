@@ -1,5 +1,5 @@
 // Station exteriors. One still hull, one turning part and one additive sheet of fields and beacons per station.
-// The hangar mouth opens toward +z, like the decks inside.
+// The hangar mouth opens toward +z. The decks inside are their own space and look out toward -z.
 import * as T from 'three'
 import type { Paint, StationId, V3 } from './data'
 import { matter, type Matter } from './matter'

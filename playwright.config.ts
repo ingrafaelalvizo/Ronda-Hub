@@ -28,7 +28,13 @@ export default defineConfig({
   webServer: {
     command: 'node --import tsx apps/server/index.ts',
     url: url + '/health',
-    env: { PORT: String(port), HOST: '127.0.0.1', DATA_DIR: '.tmp/test-db-' + Date.now(), APP_ORIGIN: url },
+    env: {
+      PORT: String(port),
+      HOST: '127.0.0.1',
+      DATA_DIR: '.tmp/test-db-' + Date.now(),
+      APP_ORIGIN: url,
+      RONDA_FIREBASE_ENABLED: '0',
+    },
     stdout: 'pipe',
     timeout: 60000,
   },

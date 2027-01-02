@@ -816,8 +816,15 @@ export function banner(k: Kit, x: number, z: number, h = 5) {
     metal,
   )
   k.box(colors.dark, x + 0.6, y + h - 0.2, z, 1.3, 0.08, 0.08, metal)
-    .box(flag, x + 0.66, y + h - 1.7, z, 1.05, 2.9, 0.04, { rough: 0.9 })
-    .box(0xf2f2ee, x + 0.66, y + h - 1.4, z, 0.5, 0.5, 0.06, { rough: 0.9, rot: [0, 0, 0.785] })
+  // Three strips of dark worn cloth, torn at different lengths, with a hem in the color of the side.
+  for (const [dx, len] of [
+    [-0.35, 2.9],
+    [0, 2.45],
+    [0.35, 2.7],
+  ])
+    k.box(0x24252a, x + 0.66 + dx, y + h - 0.24 - len / 2, z, 0.352, len, 0.04, { rough: 1, bevel: 0.01 })
+  k.box(flag - 0x200, x + 0.66, y + h - 0.42, z, 1.07, 0.3, 0.05, { rough: 1 })
+  k.emblem(x + 0.66, y + h - 1.35, z, 0.86, 0, true)
 }
 export function relay(k: Kit, s: Style, label: string, id: string) {
   const { skin: q } = s

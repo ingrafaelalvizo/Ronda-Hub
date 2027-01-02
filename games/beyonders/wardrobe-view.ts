@@ -1,6 +1,7 @@
 // The live preview of the wardrobe. One small renderer draws the turntable and, between frames, the option tiles.
 import * as T from 'three'
 import { Avatar, idle, stature, weaponShape, type Act, type Pose } from './avatar'
+import { physics } from './ragdoll'
 import { matter, repaint, type Matter } from './matter'
 import { colorSlots, type Look } from './look'
 import type { Tool } from './data'
@@ -45,9 +46,9 @@ function dial(ink: string) {
   c.width = c.height = 1024
   g.translate(512, 512)
   const glow = g.createRadialGradient(0, 0, 40, 0, 0, 510)
-  glow.addColorStop(0, '#2b3647')
-  glow.addColorStop(0.55, '#16202e')
-  glow.addColorStop(1, '#0a101900')
+  glow.addColorStop(0, '#33363a')
+  glow.addColorStop(0.55, '#1b1e21')
+  glow.addColorStop(1, '#0c0e1000')
   g.fillStyle = glow
   g.fillRect(-512, -512, 1024, 1024)
   g.strokeStyle = ink
@@ -76,11 +77,11 @@ function dial(ink: string) {
   t.anisotropy = 4
   return t
 }
-function backdrop(ink: string) {
+function backdrop(ink: string, ground: string) {
   const c = document.createElement('canvas'),
     g = c.getContext('2d')!
   c.width = c.height = 256
-  g.fillStyle = '#070b12'
+  g.fillStyle = ground
   g.fillRect(0, 0, 256, 256)
   const a = g.createRadialGradient(128, 120, 8, 128, 120, 150)
   a.addColorStop(0, ink)
@@ -128,6 +129,7 @@ export class Booth {
     look: Look,
     tool: Tool,
     ink: string,
+    ground = '#0c0e10',
   ) {
     this.look = look
     this.tool = tool
@@ -137,12 +139,12 @@ export class Booth {
     this.r.toneMappingExposure = 1.05
     this.r.shadowMap.enabled = true
     this.r.shadowMap.type = T.PCFShadowMap
-    this.textures = [dial(ink), backdrop(ink)]
+    this.textures = [dial(ink), backdrop(ink, ground)]
     const color = new T.Color(ink).getHex()
     lights(this.scene, color, true)
     lights(this.tiles, color, false)
     this.scene.background = this.textures[1]
-    this.tiles.background = new T.Color(0x101824)
+    this.tiles.background = new T.Color(0x16191c)
     const floor = new T.Mesh(
       new T.CircleGeometry(1.5, 64),
       new T.MeshStandardMaterial({
@@ -254,7 +256,11 @@ export class Booth {
       p.actT = this.clock % 3
     }
     // Without motion the pose settles at once.
+    // The feet must find this stage, not the hills of the planet the player stands on.
+    const terrain = physics.terrain
+    physics.terrain = undefined
     for (let i = this.still ? 12 : 1; i > 0; i--) this.hero.pose(p, this.still ? 0.05 : dt, this.time)
+    physics.terrain = terrain
   }
   private tile({ into, look, tool, shot, done }: Job) {
     const ratio = this.r.getPixelRatio(),
@@ -295,7 +301,10 @@ export class Booth {
       a.root.visible = true
       const s = shots[shot]
       a.root.rotation.y = s[2]
+      const terrain = physics.terrain
+      physics.terrain = undefined
       for (let i = 0; i < 4; i++) a.pose(idle, 0.1, 2)
+      physics.terrain = terrain
       this.aim(this.lens, s[0], s[1], stature(look), this.lens.aspect)
     }
     const cw = w / ratio,
@@ -338,5 +347,10 @@ export class Booth {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
     this.r.dispose()
+    // Browsers keep only a few 3D contexts alive and drop the oldest, which would be the game. Free this one now,
+    // unless the canvas is still on the page and about to be used again.
+    setTimeout(() => {
+      if (!this.canvas.isConnected) this.r.forceContextLoss()
+    })
   }
 }

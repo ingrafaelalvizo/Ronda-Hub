@@ -24,7 +24,7 @@ export default (ctx: GameContext) =>
     const saveAll = () => {
       for (const id of r.pads.keys()) checkpoint(id)
     }
-    let nextSave = 300
+    let nextSave = 60
     return {
       rate: 3,
       join(p) {
@@ -40,7 +40,7 @@ export default (ctx: GameContext) =>
       step(dt) {
         sim.tick(dt)
         if (sim.time >= nextSave) {
-          nextSave = sim.time + 300
+          nextSave = sim.time + 60
           saveAll()
         }
         if (sim.over !== undefined && sim.time - sim.over > rules.board) r.end(sim.scores())

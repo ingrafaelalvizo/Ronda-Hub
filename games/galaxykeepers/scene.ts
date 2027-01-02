@@ -503,7 +503,11 @@ export class Game {
   // ---- Frame ----
   private frames = 0
   frame = (dt: number, t: number) => {
-    if (++this.frames === 20) this.prepare()
+    // The first picture waits until its shaders are ready. The menu stays responsive meanwhile.
+    if (++this.frames === 1) this.w.hold = true
+    if (this.frames === 2)
+      void this.w.pipe.prepare(this.w.scene, this.w.camera, this.w.scene).then(() => (this.w.hold = false))
+    if (this.frames === 20) this.prepare()
     else this.chores.shift()?.()
     const { w } = this,
       v = this.v

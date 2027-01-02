@@ -2,10 +2,13 @@
 import * as T from 'three'
 import type { Tier } from '../common/render'
 import type { World } from '../common/stage'
-import { planets, type PlanetId } from './data'
+import type { PlanetId } from './data'
 import type { Ground } from './ground'
+import { airs } from './planet-air'
+import { Battle, skyGlsl, skyUniforms } from './planet-battle'
 import { heightGlsl } from './planet-terrain'
 import { groundTextures } from './planet-textures'
+import { warAt } from './planet-zones'
 
 const fog = () => T.UniformsUtils.clone(T.UniformsLib.fog) as Record<string, { value: unknown }>
 type Body = {
@@ -45,108 +48,106 @@ type Weather = {
   sway: number
   alpha: number
 }
+// Ash and dust everywhere. `war` swarms only show on a battle front.
+const ash: Weather = {
+  n: 420,
+  box: 40,
+  v: [1.1, -0.5, 0.6],
+  size: 0.022,
+  long: 1,
+  color: 0x8d857c,
+  glow: 0,
+  sway: 1,
+  alpha: 0.6,
+}
+const embers: Weather = {
+  n: 520,
+  box: 34,
+  v: [1.5, 1.2, 0.8],
+  size: 0.022,
+  long: 1.8,
+  color: 0xff7a2a,
+  glow: 5,
+  sway: 1.5,
+  alpha: 1,
+}
+const flakes: Weather = {
+  n: 900,
+  box: 36,
+  v: [1.3, -0.9, 0.8],
+  size: 0.03,
+  long: 1,
+  color: 0x3a3634,
+  glow: 0,
+  sway: 1.1,
+  alpha: 0.75,
+}
 const weathers: Record<PlanetId, Weather[]> = {
-  solace: [
-    {
-      n: 260,
-      box: 34,
-      v: [0.7, -0.12, 0.3],
-      size: 0.028,
-      long: 1,
-      color: 0xfff6d0,
-      glow: 0.5,
-      sway: 0.5,
-      alpha: 0.75,
-    },
-  ],
+  solace: [ash],
   kharat: [
     {
-      n: 1500,
+      n: 1700,
       box: 46,
-      v: [9, -0.6, 4],
-      size: 0.02,
-      long: 10,
-      color: 0xf3d3a0,
-      glow: 0.1,
+      v: [11, -0.6, 5],
+      size: 0.018,
+      long: 12,
+      color: 0xd9a878,
+      glow: 0,
       sway: 0.5,
-      alpha: 0.3,
+      alpha: 0.26,
     },
   ],
   veyra: [
     {
-      n: 420,
+      n: 300,
       box: 36,
       v: [0.3, 0.1, 0.2],
-      size: 0.035,
+      size: 0.026,
       long: 1,
-      color: 0xa8ffcf,
-      glow: 2.6,
+      color: 0x8dffc4,
+      glow: 2.4,
       sway: 1.2,
-      alpha: 0.9,
+      alpha: 0.8,
     },
   ],
   nerith: [
     {
-      n: 3600,
+      n: 4200,
       box: 34,
-      v: [3, -21, 1.5],
-      size: 0.011,
-      long: 46,
-      color: 0xcfe4ee,
+      v: [5, -22, 2.5],
+      size: 0.01,
+      long: 52,
+      color: 0xb9d0dc,
       glow: 0.1,
       sway: 0,
       alpha: 0.3,
     },
   ],
   morrow: [
-    {
-      n: 700,
-      box: 40,
-      v: [1.4, 1.1, 0.6],
-      size: 0.032,
-      long: 1.6,
-      color: 0xff7a2a,
-      glow: 4,
-      sway: 1.4,
-      alpha: 1,
-    },
-    {
-      n: 1100,
-      box: 44,
-      v: [1.2, -0.8, 0.5],
-      size: 0.035,
-      long: 1,
-      color: 0x6a6062,
-      glow: 0,
-      sway: 0.8,
-      alpha: 0.75,
-    },
+    { ...embers, n: 620, box: 40 },
+    { ...flakes, n: 1000, box: 44, color: 0x4d4443 },
   ],
   hyoth: [
     {
-      n: 3000,
+      n: 3200,
       box: 40,
-      v: [3.4, -2.2, 1.6],
-      size: 0.026,
-      long: 1.5,
-      color: 0xf4faff,
-      glow: 0.25,
+      v: [6.5, -2.4, 3],
+      size: 0.022,
+      long: 2.2,
+      color: 0xdfeaf6,
+      glow: 0.1,
       sway: 0.7,
-      alpha: 0.85,
+      alpha: 0.75,
     },
   ],
 }
 const waters: Record<PlanetId, { deep: number; shallow: number; swell: number; clear: number }> = {
-  solace: { deep: 0x1f5f78, shallow: 0x5fa59a, swell: 0.05, clear: 0.55 },
+  solace: { deep: 0x12262e, shallow: 0x3a5650, swell: 0.05, clear: 0.6 },
   kharat: { deep: 0, shallow: 0, swell: 0, clear: 1 },
-  veyra: { deep: 0x1d4a3f, shallow: 0x4f8468, swell: 0.03, clear: 0.7 },
-  nerith: { deep: 0x123a4a, shallow: 0x3f8f92, swell: 0.55, clear: 0.28 },
+  veyra: { deep: 0x0c1f1c, shallow: 0x2f4a3c, swell: 0.03, clear: 0.8 },
+  nerith: { deep: 0x07141b, shallow: 0x23474d, swell: 0.72, clear: 0.34 },
   morrow: { deep: 0, shallow: 0, swell: 0, clear: 1 },
   hyoth: { deep: 0, shallow: 0, swell: 0, clear: 1 },
-}
-// Small corrections to the shared sky colours so the ground stays readable.
-const airs: Partial<Record<PlanetId, Partial<(typeof planets)['solace']['sky']>>> = {
-  morrow: { top: 0x332630, horizon: 0xa56a50, clouds: 0, sun: 0xffb27a },
 }
 export class PlanetSky {
   root = new T.Group()
@@ -159,6 +160,9 @@ export class PlanetSky {
   private covered = 0
   private check = 0
   private hemi: number
+  private war = { value: 0 }
+  private battle: Battle
+  private fronts: T.Mesh[] = []
 
   constructor(
     readonly w: World,
@@ -166,68 +170,65 @@ export class PlanetSky {
     height: T.DataTexture,
     tier: Tier,
   ) {
-    const p = planets[g.id],
-      s = { ...p.sky, ...airs[g.id] },
-      sun = new T.Vector3(...p.light.dir).normalize()
-    w.sky(s.horizon, s.fog, s.fog * (g.id === 'veyra' ? 0.03 : 0.1), {
-      top: s.top,
-      horizon: s.horizon,
-      ground: s.ground,
-      sun: s.sun,
-      clouds: s.clouds,
-      stars: s.stars,
-      glow: g.id === 'nerith' ? 0.4 : 1,
-      size: g.id === 'nerith' ? 0.001 : 0.045,
-    })
-    const ash = g.id === 'morrow'
-    w.light.color.setHex(ash ? 0xffc39a : p.light.color)
-    w.light.intensity = p.light.power * (ash ? 1.25 : 1)
-    w.hemi.color.setHex(ash ? 0xa39aa8 : p.light.hemi)
-    w.hemi.groundColor.setHex(ash ? 0x6e4a42 : p.light.ground)
-    w.hemi.intensity = this.hemi = ash ? 1.9 : g.id === 'hyoth' ? 0.95 : 0.85
+    const s = airs[g.id],
+      u = skyUniforms(g.id),
+      sun = u.sunDir.value as T.Vector3
+    w.sky(s.horizon, s.far, s.near, { top: s.top, horizon: s.horizon, ground: s.ground, sun: s.sun })
+    w.skybox.mesh.visible = false // the battle sky covers it
+    w.light.color.setHex(s.sun)
+    w.light.intensity = s.power
+    w.hemi.color.setHex(s.hemi)
+    w.hemi.groundColor.setHex(s.ground)
+    w.hemi.intensity = this.hemi = s.fill
     w.relight(sun.x, sun.y, sun.z)
-    for (const b of bodies[g.id]) this.far.add(this.body(b, sun, s.horizon))
+    this.battle = new Battle(g, u)
+    this.far.add(this.battle.sky)
+    this.root.add(this.battle.land)
+    for (const b of bodies[g.id]) this.far.add(this.body(b))
     if (g.id === 'hyoth') this.far.add(this.aurora())
-    if (ash) this.far.add(this.smoke(s.top, s.horizon))
     this.root.add(this.far)
     const density = tier === 'low' ? 0.35 : tier === 'medium' ? 0.6 : 1
     for (const q of weathers[g.id]) this.root.add(this.weather(q, density))
+    if (g.id !== 'morrow')
+      this.root.add(this.weather(embers, density, this.war), this.weather(flakes, density * 0.7, this.war))
     if (g.water !== null) this.root.add(g.lava ? this.lava(height) : this.water(height, sun, s))
   }
-  private body(b: Body, sun: T.Vector3, sky: number) {
+  prepare() {
+    return this.battle.prepare()
+  }
+  private body(b: Body) {
     const m = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       blending: b.glow ? T.AdditiveBlending : T.NormalBlending,
       uniforms: {
+        ...this.battle.u,
         color: { value: new T.Color(b.color) },
         dark: { value: new T.Color(b.dark) },
-        sky: { value: new T.Color(sky) },
-        sun: { value: sun },
         info: { value: new T.Vector4(b.bands ?? 0, b.ring ?? 0, b.glow ?? 0, 0) },
         map: { value: groundTextures().soft },
       },
       vertexShader:
         'varying vec2 vUv; varying vec3 vDir; varying vec3 vX, vY, vZ; void main(){ vUv = uv * 2. - 1.; vDir = mat3(modelMatrix) * position + modelMatrix[3].xyz - cameraPosition; vX = normalize(modelMatrix[0].xyz); vY = normalize(modelMatrix[1].xyz); vZ = normalize(modelMatrix[2].xyz); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `varying vec2 vUv; varying vec3 vDir, vX, vY, vZ; uniform vec3 color, dark, sky, sun; uniform vec4 info; uniform sampler2D map;
+      fragmentShader: `varying vec2 vUv; varying vec3 vDir, vX, vY, vZ; uniform vec3 color, dark; uniform vec4 info; uniform sampler2D map; ${skyGlsl}
         void main(){
-          vec2 p = vUv * 2.2; float r = length(p);
-          if (info.z > .5) { float d = smoothstep(.55, .42, r); gl_FragColor = vec4(mix(color, vec3(1.), d * .8) * (d * 6. + pow(max(0., 1. - r / 2.2), 3.) * .7), 1.); return; }
+          vec2 p = vUv * 2.2; float r = length(p); vec3 see = normalize(vDir); float clear = 1. - coverAt(see) * .92;
+          if (info.z > .5) { float d = smoothstep(.55, .42, r); gl_FragColor = vec4(mix(color, vec3(1.), d * .8) * (d * 6. + pow(max(0., 1. - r / 2.2), 3.) * .7) * clear, 1.); return; }
           vec3 n = vec3(p, sqrt(max(0., 1. - r * r))), w = n.x * vX + n.y * vY + n.z * vZ;
           float aa = fwidth(r), body = 1. - smoothstep(1. - aa * 1.5, 1., r);
           vec2 q = vec2(atan(n.x, n.z) * .5, n.y);
           vec4 a = texture2D(map, q * vec2(.35, .8) + info.x), b = texture2D(map, vec2(q.x * .2 + a.b * .1, q.y * 2.4));
           float tone = mix(a.b, b.b * .7 + .5 * fract(q.y * 3.1), info.x);
-          float lit = smoothstep(-.15, .7, dot(w, sun));
-          vec3 c = mix(dark, color, smoothstep(.25, .7, tone)) * (.12 + lit);
-          float alpha = body * mix(.35, .95, lit);
+          float lit = smoothstep(-.1, .6, dot(w, sunDir));
+          vec3 c = mix(dark, color, smoothstep(.25, .7, tone)) * (.03 + lit * .9);
+          float alpha = body * mix(.5, .97, lit);
           if (info.y > .5) {
             vec2 e = vec2(p.x * .94 + p.y * .34, (p.y * .94 - p.x * .34) * 4.2); float d = length(e), band = smoothstep(1.32, 1.4, d) * (1. - smoothstep(2., 2.08, d));
             float line = band * (.35 + .65 * texture2D(map, vec2(d * .55, .3)).b) * .75; bool front = p.y * .94 - p.x * .34 < 0.;
             if (front || r > 1.) { c = mix(c, color * .95, line); alpha = max(alpha, line); }
           }
-          float up = normalize(vDir).y; c = mix(c, sky, .28 + .5 * (1. - smoothstep(0., .35, up)));
-          gl_FragColor = vec4(c, alpha * smoothstep(-.02, .12, up));
+          c = mix(c, airAt(see), .22 + .5 * (1. - smoothstep(0., .35, see.y)));
+          gl_FragColor = vec4(c, alpha * smoothstep(-.02, .12, see.y) * clear);
         }`,
     })
     const mesh = new T.Mesh(new T.PlaneGeometry(2.2, 2.2), m),
@@ -236,35 +237,6 @@ export class PlanetSky {
     mesh.scale.setScalar(b.size * 3000 * (b.ring ? 1 : 1))
     mesh.lookAt(0, 0, 0)
     mesh.renderOrder = -20
-    mesh.frustumCulled = false
-    return mesh
-  }
-  // Banks of smoke, lit from below by the lava.
-  private smoke(top: number, horizon: number) {
-    const m = new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: T.BackSide,
-      uniforms: {
-        time: this.time,
-        map: { value: groundTextures().soft },
-        top: { value: new T.Color(top) },
-        horizon: { value: new T.Color(horizon) },
-      },
-      vertexShader:
-        'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `varying vec3 d; uniform float time; uniform sampler2D map; uniform vec3 top, horizon;
-        void main(){
-          vec3 n = normalize(d); vec2 p = n.xz / (n.y + .16) * .16 + time * .0006;
-          float a = texture2D(map, p).b, b = texture2D(map, p * 2.7 + a * .12 - time * .0009).b, c = texture2D(map, p * 7.1 + b * .1).b;
-          float thick = a * .6 + b * .3 + c * .14, body = smoothstep(.42, .66, thick);
-          float under = smoothstep(.78, .46, thick) * (1. - smoothstep(0., .5, n.y));
-          vec3 col = mix(top * .55 + vec3(.012, .009, .01), horizon * 1.25 + vec3(.1, .02, 0.), under * .85);
-          gl_FragColor = vec4(col, body * smoothstep(.02, .16, n.y) * .92);
-        }`,
-    })
-    const mesh = new T.Mesh(new T.SphereGeometry(3100, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), m)
-    mesh.renderOrder = -18
     mesh.frustumCulled = false
     return mesh
   }
@@ -288,7 +260,7 @@ export class PlanetSky {
             float v = smoothstep(0., .09, y) * exp(-max(0., y) * (5. - k)) * (.35 + rays * 1.1) * smoothstep(.34, .6, texture2D(map, vec2(x * .16 + .2, k * .31 + time * .0012)).b + .06);
             c += mix(vec3(.15, 1., .55), vec3(.45, .25, 1.), smoothstep(.05, .45, y)) * v * (.75 - k * .15);
           }
-          gl_FragColor = vec4(c * smoothstep(0., .1, vUv.x) * smoothstep(1., .9, vUv.x) * .8, 1.);
+          gl_FragColor = vec4(c * smoothstep(0., .1, vUv.x) * smoothstep(1., .9, vUv.x) * .42, 1.);
         }`,
     })
     const mesh = new T.Mesh(g, m)
@@ -297,7 +269,7 @@ export class PlanetSky {
     mesh.frustumCulled = false
     return mesh
   }
-  private weather(q: Weather, density: number) {
+  private weather(q: Weather, density: number, show = { value: 1 }) {
     const g = new T.InstancedBufferGeometry(),
       n = Math.round(q.n * density),
       seed = new Float32Array(n * 4)
@@ -314,17 +286,18 @@ export class PlanetSky {
         time: this.time,
         eye: this.eye,
         roof: this.roof,
+        show,
         box: { value: q.box },
         v: { value: new T.Vector3(...q.v) },
         size: { value: new T.Vector4(q.size, q.long, q.sway, q.alpha) },
         color: { value: new T.Color(q.color).multiplyScalar(1 + q.glow) },
       },
-      vertexShader: `attribute vec4 seed; uniform float time, box, roof; uniform vec3 eye, v; uniform vec4 size; varying vec2 vUv; varying float vA;
+      vertexShader: `attribute vec4 seed; uniform float time, box, roof, show; uniform vec3 eye, v; uniform vec4 size; varying vec2 vUv; varying float vA;
         void main(){
           vec3 p = seed.xyz * box + v * time * (.75 + seed.w * .5);
           p += vec3(sin(time * .9 + seed.w * 40.), sin(time * .6 + seed.x * 40.) * .5, cos(time * .8 + seed.y * 40.)) * size.z * .6;
           p = mod(p - eye + box * .5, box) - box * .5;
-          float d = length(p); vA = size.w * (1. - smoothstep(box * .34, box * .5, d)) * smoothstep(.3, 1.4, d);
+          float d = length(p); vA = size.w * (1. - smoothstep(box * .34, box * .5, d)) * smoothstep(.3, 1.4, d) * show;
           if (roof > .01) vA *= smoothstep(7., 12., d) * (1. - roof) + (1. - roof) * .0;
           vec3 dir = normalize(v), look = normalize(p), right = normalize(cross(look, dir)), up = size.y > 3. ? dir : normalize(cross(right, look));
           float s = size.x * (.6 + seed.w * .8);
@@ -338,6 +311,7 @@ export class PlanetSky {
     const mesh = new T.Mesh(g, m)
     mesh.frustumCulled = false
     mesh.renderOrder = 30
+    if (show === this.war) this.fronts.push(mesh)
     return mesh
   }
   // Rings around the eye: dense close by, a kilometre wide at the rim.
@@ -384,7 +358,7 @@ export class PlanetSky {
         shallow: { value: new T.Color(q.shallow) },
         top: { value: new T.Color(s.top) },
         horizon: { value: new T.Color(s.horizon) },
-        glint: { value: new T.Color(s.sun).multiplyScalar(planets[this.g.id].light.power) },
+        glint: { value: new T.Color(s.sun).multiplyScalar(airs[this.g.id].power) },
         info: { value: new T.Vector4(this.g.water!, q.swell, q.clear, 0) },
       },
       vertexShader: `uniform vec3 eye; uniform vec4 info; uniform float time; varying vec3 vWorld; varying float vDepth, vCrest; varying vec3 vN;
@@ -477,12 +451,16 @@ export class PlanetSky {
   }
   update(dt: number, t: number, eye: T.Vector3) {
     this.time.value = t
+    this.w.light.shadow.normalBias = 0.16 // the suns are low
+    this.battle.update(t, (this.w.scene.fog as T.Fog) ?? undefined)
     this.eye.value.copy(eye)
     this.far.position.copy(eye)
     if ((this.check -= dt) < 0) {
       this.check = 0.3
       this.covered = this.g.ray(eye.x, eye.y, eye.z, 0, 1, 0, 26) < 25.5 ? 1 : 0
     }
+    this.war.value += (warAt(this.g, eye.x, eye.z) - this.war.value) * Math.min(1, dt * 2)
+    for (const m of this.fronts) m.visible = this.war.value > 0.2
     this.roof.value += (this.covered - this.roof.value) * Math.min(1, dt * 5)
     if (this.g.id === 'nerith' && !this.w.props.reducedMotion) {
       if ((this.next -= dt) < 0) {
@@ -491,10 +469,13 @@ export class PlanetSky {
       }
       this.bolt = Math.max(0, this.bolt - dt * 2.4)
       const k = this.bolt * (0.6 + 0.4 * Math.sin(t * 60))
-      this.w.hemi.intensity = this.hemi * (1 + Math.max(0, k) * 2.2)
+      this.battle.u.bolt.value = Math.max(0, k)
+      this.w.hemi.intensity = this.hemi * (1 + Math.max(0, k) * 2.6)
     }
   }
   dispose() {
+    this.w.light.shadow.normalBias = 0.05
+    this.battle.dispose()
     this.root.traverse((o) => {
       if (!(o instanceof T.Mesh)) return
       o.geometry.dispose()

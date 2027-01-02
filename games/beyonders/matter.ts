@@ -43,10 +43,16 @@ type Uniforms = {
   coat: { value: T.Color }
   coatAmount: { value: number }
   lamps: { value: T.Color } // color and strength of baked light
+  heat: { value: number } // 0..1, surfaces with a negative glow turn red hot
   dissolve: { value: number } // 0 solid, 1 gone: teleports and holograms
 }
 export type Matter = T.MeshStandardMaterial & { userData: { u: Uniforms } }
 
+// Lamps that do not reach a pixel cost almost nothing there.
+export const lampsInReach = T.ShaderChunk.lights_fragment_begin.replaceAll(
+  'RE_Direct( directLight,',
+  'if ( directLight.visible ) RE_Direct( directLight,',
+)
 export function matter(o: MatterOptions = {}): Matter {
   const m = new T.MeshStandardMaterial({
     vertexColors: true,
@@ -74,6 +80,7 @@ export function matter(o: MatterOptions = {}): Matter {
     coat: { value: new T.Color(o.coat ?? 0xffffff) },
     coatAmount: { value: o.coatAmount ?? 0 },
     lamps: { value: new T.Color(1, 1, 1) },
+    heat: { value: 0 },
     dissolve: { value: 0 },
   }
   m.userData.u = u
@@ -117,7 +124,7 @@ export function matter(o: MatterOptions = {}): Matter {
         `#include <common>
         varying vec3 vSurf, vLocal, vFace, vWorldUp; varying float vShade; flat varying float vSlot;
         uniform vec3 slots[10], tint, coat; uniform sampler2D patina;
-        uniform float panels, wear, sun, rim, pattern, scale, hurt, flash, power, dissolve, coatAmount;
+        uniform float panels, wear, sun, rim, pattern, scale, hurt, flash, power, heat, dissolve, coatAmount;
         float mRough, mMetal, mEmber;
         float mHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float motif(vec3 p){
@@ -131,7 +138,7 @@ export function matter(o: MatterOptions = {}): Matter {
       )
       .replace(
         '#include <lights_fragment_begin>',
-        T.ShaderChunk.lights_fragment_begin.replace(
+        lampsInReach.replace(
           'getDirectionalLightInfo( directionalLight, directLight );',
           '$& directLight.color *= sun;',
         ),
@@ -201,7 +208,11 @@ export function matter(o: MatterOptions = {}): Matter {
       )
       .replace(
         '#include <emissivemap_fragment>',
-        `totalEmissiveRadiance = paint * vSurf.z * power;
+        `totalEmissiveRadiance = paint * max(0., vSurf.z) * power;
+        if (heat > .01 && vSurf.z < -.01) {
+          float h = clamp(heat * 1.25 * -vSurf.z + (grime - .5) * .25, 0., 1.);
+          totalEmissiveRadiance += mix(vec3(.55, .012, .0), vec3(1.9, .3, .02), smoothstep(.4, 1.1, h)) * h * h;
+        }
         totalEmissiveRadiance += (dissolve > 0. ? vec3(.3, .9, 1.8) : vec3(2.6, .6, .1)) * mEmber;
         float facing = 1. - abs(dot(normalize(vViewPosition), normal));
         totalEmissiveRadiance += vec3(.62, .78, 1.) * rim * facing * facing * facing;

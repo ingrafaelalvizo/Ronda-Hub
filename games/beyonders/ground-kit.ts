@@ -90,6 +90,10 @@ export abstract class Kit {
   plant(_kind: string, _x: number, _z: number, _s = 1, _y?: number): this {
     return this
   }
+  // Emblem of whoever holds the town, on both sides of a cloth or flat against a wall.
+  emblem(_x: number, _y: number, _z: number, _size: number, _yaw = 0, _both = false): this {
+    return this
+  }
 }
 export class SolidKit extends Kit {
   solids: Solid[] = []

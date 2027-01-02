@@ -1,5 +1,6 @@
 // Furniture for stations: gardens, market, cathedral, hangars. Same conventions as deckprops.
 import * as T from 'three'
+import { crest } from './deckbays'
 import type { Finish } from '../galaxykeepers/clay'
 import {
   bare,
@@ -19,7 +20,7 @@ import { dark, iron, lit, soot, steel } from './shipkit'
 
 const leaf = new T.IcosahedronGeometry(0.5, 0),
   cone = new T.ConeGeometry(0.5, 1, 7)
-const greens = [0x3f7a3a, 0x5a9a48, 0x2f6634, 0x7fb25a]
+const greens = [0x3a5230, 0x4f6a38, 0x2f4428, 0x66743c]
 const bush = (k: Kit, x: number, y: number, z: number, r: number, n: number, pool = greens) => {
   for (let i = 0; i < n; i++) {
     const a = k.rand() * 6.28,
@@ -137,7 +138,7 @@ export const cityProps: Record<string, Draw> = {
   tree: (k) => {
     const { c, w, st } = k,
       s = w / 1.6,
-      hue = k.rand() < 0.4 ? [0xe59ab4, 0xf0b8c8, 0xd87a9c, 0xf6d4de] : greens
+      dry = [0x5a4a2a, 0x6e5a30, 0x4a4426, 0x3f4a28]
     c.tube(st.rib, 0, 0.3, 0, w * 1.3, 0.6, w * 1.3, { rough: 0.5, sides: 18 }).tube(
       0x3e2f22,
       0,
@@ -148,7 +149,7 @@ export const cityProps: Record<string, Draw> = {
       w * 1.14,
       { ...cloth, sides: 18 },
     )
-    bush(k, 0, 0.6, 0, w * 0.5, 6)
+    bush(k, 0, 0.6, 0, w * 0.5, 4, dry)
     let a: [number, number, number] = [0, 0.5, 0]
     const tip: [number, number, number][] = []
     for (let i = 0; i < 3; i++) {
@@ -157,7 +158,7 @@ export const cityProps: Record<string, Draw> = {
         a[1] + 1.1 * s,
         a[2] + (k.rand() - 0.5) * 0.5,
       ]
-      c.limb(0x5c4430, a, b, (0.19 - i * 0.04) * s, (0.15 - i * 0.04) * s, { ...cloth, plain: true })
+      c.limb(0x4a3a2c, a, b, (0.19 - i * 0.04) * s, (0.15 - i * 0.04) * s, { ...cloth, plain: true })
       a = b
       if (i)
         for (let j = 0; j < 3; j++) {
@@ -167,11 +168,18 @@ export const cityProps: Record<string, Draw> = {
               b[1] + (0.5 + k.rand() * 0.5) * s,
               b[2] + Math.cos(t) * 1.3 * s,
             ]
-          c.limb(0x5c4430, b, q, 0.08 * s, 0.03 * s, { ...cloth, plain: true })
+          c.limb(0x4a3a2c, b, q, 0.08 * s, 0.03 * s, { ...cloth, plain: true })
           tip.push(q)
         }
     }
-    for (const q of [...tip, a]) bush(k, q[0], q[1] - 0.2, q[2], 0.95 * s, 8, hue)
+    // Smoke and a year without rain took most of the leaves.
+    for (const q of tip) {
+      c.limb(0x4a3a2c, q, [q[0] * 1.35, q[1] + 0.5 * s, q[2] * 1.35], 0.03 * s, 0.01, {
+        ...cloth,
+        plain: true,
+      })
+      if (k.p.n && k.rand() < 0.75) bush(k, q[0], q[1] - 0.1, q[2], 0.5 * s, 7, dry)
+    }
   },
   planter: (k) => {
     const { c, w, st } = k
@@ -240,12 +248,14 @@ export const cityProps: Record<string, Draw> = {
       h = k.p.h ?? 4,
       w = k.p.w ?? 1,
       top = h * 1.28,
-      col = 0x8f1813
+      blue = k.theme === 'concord',
+      col = blue ? 0x24508f : 0x8f1813,
+      fold = blue ? 0x1d4379 : 0x7c1511
     c.tube(iron, 0, top, 0.22, 0.09, w * 1.25, 0.09, { ...bare, sides: 8, rot: [0, 0, Math.PI / 2] })
     for (let i = 0; i < 8; i++)
       c.mesh(
         unit,
-        i % 2 ? col : 0x7c1511,
+        i % 2 ? col : fold,
         -w / 2 + (w * (i + 0.5)) / 8,
         top - h / 2 + (i === 3 || i === 4 ? -0.12 * w : 0.06 * w),
         0.2 + Math.sin(i * 1.5) * 0.035,
@@ -254,6 +264,7 @@ export const cityProps: Record<string, Draw> = {
         0.03,
         cloth,
       )
+    if (blue) return void crest(k, 0, top - h * 0.38, 0.27, w * 0.32, 0xe6edf2)
     // The order's mark: a split wheel.
     c.mesh(hoop, 0xe9dcc8, 0, top - h * 0.36, 0.27, w * 0.6, w * 0.6, w * 0.8, { rough: 0.7, glow: 0.1 })
     for (let i = 0; i < 3; i++)

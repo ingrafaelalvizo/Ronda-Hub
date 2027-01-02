@@ -4,7 +4,9 @@ import * as T from 'three'
 import type { Tier } from '../common/render'
 import type { PlanetId, V3 } from './data'
 import { half, side, step, type Ground } from './ground'
+import { lampsInReach } from './matter'
 import { groundTextures } from './planet-textures'
+import { zoneSide, zoneStep, zones } from './planet-zones'
 
 type Paint = {
   base: number
@@ -23,91 +25,115 @@ type Paint = {
   ember?: number // glowing cracks where the mask is high
   ice?: number // smooth, shiny biome
   rough?: number
+  litter: number // under trees: leaves, moss, needles
+  mud: number // churned soil of a battlefield
+  puddle: number // 0 dry .. 1 water, or glazed ice, in every crater
+  coals?: number // craters that still glow
 }
 export const paints: Record<PlanetId, Paint> = {
   solace: {
-    base: 0x6d8f3c,
-    base2: 0x8fa548,
-    biome: 0x587f35,
-    rock: 0x9b917d,
-    rock2: 0x766d5d,
-    high: 0xb5ac92,
-    shore: 0xc2ad7c,
-    path: 0xb39a6c,
-    pave: 0xcfc6b4,
+    base: 0x4f5a2e,
+    base2: 0x67683a,
+    biome: 0x3f4f2b,
+    rock: 0x7d7567,
+    rock2: 0x4f4a42,
+    high: 0x8f8873,
+    shore: 0x7d6f52,
+    path: 0x6f5d43,
+    pave: 0x8d8678,
     rockAt: [0.16, 0.3],
     highAt: [165, 215],
+    litter: 0x3f3a22,
+    mud: 0x3a2f24,
+    puddle: 0.9,
   },
   kharat: {
-    base: 0xd9a868,
-    base2: 0xe6bd80,
-    biome: 0xb97d4d,
-    rock: 0xb56f42,
-    rock2: 0x8a4f31,
-    high: 0xd0a070,
-    shore: 0xc9a06a,
-    path: 0xc59560,
-    pave: 0xc2a075,
+    base: 0xa08462,
+    base2: 0xb39a78,
+    biome: 0x80604a,
+    rock: 0x8f5638,
+    rock2: 0x5f3626,
+    high: 0xa9805a,
+    shore: 0xa07f55,
+    path: 0x8f6b45,
+    pave: 0x94795a,
     rockAt: [0.2, 0.34],
     highAt: [400, 500],
     strata: 1,
     ripple: 1,
+    litter: 0x7a5c3c,
+    mud: 0x54402f,
+    puddle: 0.0,
+    coals: 0.5,
   },
   veyra: {
-    base: 0x46592b,
-    base2: 0x5c6a34,
-    biome: 0x6a5a38,
-    rock: 0x6c7264,
-    rock2: 0x4b5346,
-    high: 0x7c8a60,
-    shore: 0x5c5038,
-    path: 0x7d6645,
-    pave: 0x8a7658,
+    base: 0x2f3d20,
+    base2: 0x414a27,
+    biome: 0x433723,
+    rock: 0x525a50,
+    rock2: 0x30382f,
+    high: 0x566248,
+    shore: 0x3a3224,
+    path: 0x4f3f2c,
+    pave: 0x5f5240,
     rockAt: [0.2, 0.36],
     highAt: [120, 160],
+    litter: 0x3b2c1a,
+    mud: 0x40342a,
+    puddle: 1,
   },
   nerith: {
-    base: 0xd2c093,
-    base2: 0xbfae82,
-    biome: 0x58803f,
-    rock: 0x6c7473,
-    rock2: 0x4e5759,
-    high: 0x6b8c4c,
-    shore: 0xd9c99c,
-    path: 0xa89a78,
-    pave: 0x8d9aa2,
+    base: 0x8c8165,
+    base2: 0x776f58,
+    biome: 0x3a5330,
+    rock: 0x4b5354,
+    rock2: 0x2f3638,
+    high: 0x475a37,
+    shore: 0x6f684f,
+    path: 0x6f6651,
+    pave: 0x66717a,
     rockAt: [0.22, 0.4],
     highAt: [200, 260],
+    litter: 0x4a4a30,
+    mud: 0x4c483e,
+    puddle: 1,
   },
   morrow: {
-    base: 0x4a4547,
-    base2: 0x625b5c,
-    biome: 0x4a3530,
-    rock: 0x5f585d,
-    rock2: 0x332f34,
-    high: 0x8a807c,
-    shore: 0x1b1718,
-    path: 0x7d706a,
-    pave: 0x7a7072,
+    base: 0x2f2c30,
+    base2: 0x454145,
+    biome: 0x2a2224,
+    rock: 0x464248,
+    rock2: 0x211f24,
+    high: 0x6a6566,
+    shore: 0x141113,
+    path: 0x5a504d,
+    pave: 0x575154,
     rockAt: [0.12, 0.3],
     highAt: [110, 190],
     ember: 1,
     rough: 0.72,
+    litter: 0x2a2628,
+    mud: 0x393337,
+    puddle: 0.0,
+    coals: 1,
   },
   hyoth: {
-    base: 0xdfeaf2,
-    base2: 0xc9dbe8,
-    biome: 0x8fc0de,
-    rock: 0x6f7f8c,
-    rock2: 0x4d5a66,
-    high: 0xf0f6fa,
-    shore: 0xbfd5e4,
-    path: 0xb5c3cd,
-    pave: 0x9aa9b5,
+    base: 0xb9c8d6,
+    base2: 0x9fb3c6,
+    biome: 0x6f8da0,
+    rock: 0x515f6c,
+    rock2: 0x343f4b,
+    high: 0xcfdbe6,
+    shore: 0x93abbf,
+    path: 0x7f8b96,
+    pave: 0x6d7a86,
     rockAt: [0.24, 0.42],
     highAt: [230, 300],
     ripple: 0.55,
     ice: 1,
+    litter: 0x8b9aa8,
+    mud: 0x4a4f57,
+    puddle: 0.55,
   },
 }
 const quads = 32,
@@ -120,6 +146,7 @@ export class PlanetTerrain {
   height: T.DataTexture
   info: T.DataTexture // normal x, normal z, path, biome
   shade: T.DataTexture // sun reaching the ground past hills, canopy above it
+  soil: T.DataTexture // war, shade of leaves, wet soil, soot of towns
   private far: T.DataTexture
   private infoData = new Uint8Array(side * side * 4)
   private shadeData = new Uint8Array(side * side * 2).fill(255)
@@ -155,6 +182,7 @@ export class PlanetTerrain {
     this.height = data(g.heights, side, T.RedFormat, T.FloatType, false)
     this.info = data(this.infoData, side, T.RGBAFormat, T.UnsignedByteType, true)
     this.shade = data(this.shadeData, side, T.RGFormat, T.UnsignedByteType, true)
+    this.soil = data(zones(g).soil, zoneSide, T.RGBAFormat, T.UnsignedByteType, true)
     this.far = data(this.farData, farSide, T.RedFormat, T.FloatType, false)
     const near = tier === 'low' ? 150 : tier === 'medium' ? 190 : tier === 'high' ? 235 : 300
     this.reach.value.set(near, near * 2.1)
@@ -166,6 +194,7 @@ export class PlanetTerrain {
       infoMap: { value: this.info },
       shadeMap: { value: this.shade },
       farMap: { value: this.far },
+      soilMap: { value: this.soil },
       softMap: { value: tex.soft },
       rockMap: { value: tex.rock },
       eye: this.eye,
@@ -179,6 +208,9 @@ export class PlanetTerrain {
       cShore: c(p.shore),
       cPath: c(p.path),
       cPave: c(p.pave),
+      cLitter: c(p.litter),
+      cMud: c(p.mud),
+      scars: { value: new T.Vector2(p.puddle, p.coals ?? 0) },
       bands: { value: new T.Vector4(...p.rockAt, ...p.highAt) },
       extra: { value: new T.Vector4(p.strata ?? 0, p.ripple ?? 0, p.ember ?? 0, p.ice ?? 0) },
       level: { value: new T.Vector2(g.water ?? -9999, p.rough ?? 0.95) },
@@ -286,8 +318,9 @@ export class PlanetTerrain {
       rise = sy / flat,
       top = h.reduce((a, b) => Math.max(a, b), -1e9),
       s = this.shadeData
-    for (let j = 0; j < side; j++) {
-      for (let i = 0; i < side; i++) {
+    // Every second cell is enough for soft shadows, the rest is filled in between.
+    for (let j = 0; j < side; j += 2) {
+      for (let i = 0; i < side; i += 2) {
         const k = j * side + i,
           base = h[k] + 0.6
         let lit = 1
@@ -303,8 +336,12 @@ export class PlanetTerrain {
           }
         }
         s[k * 2] = Math.max(0, lit) * 255
+        if (i) s[k * 2 - 2] = (s[k * 2] + s[k * 2 - 4]) >> 1
       }
-      if (j % 12 === 11) yield
+      if (j)
+        for (let i = 0, k = (j - 1) * side; i < side; i++, k++)
+          s[k * 2] = (s[(k - side) * 2] + s[(k + side) * 2]) >> 1
+      if (j % 16 === 0) yield
     }
     // Trees darken the ground below them and a little down-sun.
     const wide: Record<string, number> = {
@@ -429,10 +466,18 @@ export class PlanetTerrain {
           '#include <common>',
           `#include <common>
           varying vec3 vWorld; varying vec4 vFar;
-          uniform sampler2D infoMap, shadeMap, softMap, rockMap;
-          uniform vec3 cBase, cBase2, cBiome, cRock, cRock2, cHigh, cShore, cPath, cPave; uniform vec4 bands, extra; uniform vec2 level; uniform float time;
+          uniform sampler2D infoMap, shadeMap, softMap, rockMap, soilMap;
+          uniform vec3 cBase, cBase2, cBiome, cRock, cRock2, cHigh, cShore, cPath, cPave, cLitter, cMud; uniform vec4 bands, extra; uniform vec2 level, scars; uniform float time;
           float gRough, gEmber, gSun, gSky; vec3 gNormal, gColor;
           float hash2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+          // One shell hole per cell: xy slope, z depth of the bowl 0..1, w scorched ring.
+          vec4 shell(vec2 p, float size, float chance){
+            vec2 q = p / size, id = floor(q); float h = hash2(id + 3.7); if (h > chance) return vec4(0.);
+            float r = .17 + .2 * hash2(id + 17.3); vec2 d = q - id - .5 - (vec2(hash2(id + 31.1), hash2(id + 47.9)) - .5) * (1. - r * 2.7); float l = length(d) / r;
+            if (l > 2.2) return vec4(0.);
+            float slope = l < 1. ? -l * (1.6 - .6 * l) : 1.15 * exp(-(l - 1.) * 4.5) * smoothstep(1., 1.12, l);
+            return vec4(d / max(l * r, .001) * slope, smoothstep(1., .15, l), smoothstep(2.1, .8, l));
+          }
           void paintGround(){
             vec2 p = vWorld.xz, uv = ((p + ${half}.) / ${step}. + .5) / ${side}.;
             float dist = length(vViewPosition);
@@ -453,12 +498,19 @@ export class PlanetTerrain {
             // Wind ripples on loose ground, broken up by noise
             if (extra.y > 0.) {
               float calm = extra.y * (1. - isle) * (1. - smoothstep(.1, .22, slope)) * (1. - smoothstep(.1, .4, road));
-              vec2 dir = normalize(vec2(.8, .6) + (c.xy - .5) * 1.6);
-              float wave = dot(p, dir) * 5.2 + b.b * 9. + a.b * 1.2, fine = calm * (1. - smoothstep(12., 46., dist));
+              vec2 dir = vec2(.8, .6); // one wind: a turning direction would fold the waves far from the origin
+              float wave = dot(p, dir) * 5.2 + b.b * 7. + c.b * 30. + a.b * 1.2, fine = calm * (1. - smoothstep(12., 46., dist));
               bump += dir * cos(wave) * .2 * fine; col *= 1. + sin(wave) * .05 * fine;
               float swell = dot(p, dir) * .42 + c.b * 16.;
               bump += dir * cos(swell) * .09 * calm; 
             }
+            vec4 soil = texture2D(soilMap, ((p + ${half}.) / ${zoneStep}. + .5) / ${zoneSide}.);
+            float crisp = (1. - smoothstep(9., 38., dist)) * (1. - extra.y * .7); vec4 grit = texture2D(rockMap, p * .43 + b.xy * .05, 1.6);
+            // Leaves and moss gather under trees.
+            float litter = smoothstep(.35, .75, soil.g * .8 + (b.b - .5) * 1.3 + (a.b - .5) * .4) * (1. - smoothstep(.12, .3, slope));
+            col = mix(col, cLitter * (.55 + a.b * .6 + grit.b * .35), litter * .85);
+            // Fine stones close to the eye
+            col *= 1. + (grit.a - .42) * .55 * crisp; bump += (grit.xy - .5) * .34 * crisp;
             // Cliffs: two projections with cracks, and layers on worlds with sediment
             float cliff = smoothstep(bands.x, bands.y, slope + (b.b - .5) * .2 + (a.b - .5) * .06);
             if (cliff > .003) {
@@ -495,11 +547,28 @@ export class PlanetTerrain {
             float worn = smoothstep(.2, .55, edge), track = smoothstep(.58, .74, edge);
             vec3 dirt = cPath * (.68 + .5 * a.b + (b.a - .5) * .3);
             col = mix(col, dirt, max(worn * .55, track) * (1. - cliff * .5));
-            float laid = smoothstep(.87, .93, road + (a.b - .5) * .05);
+            // Ground that armies fought over: torn soil, shell holes, soot and standing water
+            float war = smoothstep(.3, .62, soil.r + (b.b - .5) * .75 + (c.b - .5) * .3) * (1. - cliff), deep = 0.;
+            if (soil.r > .06) {
+              vec3 clods = cMud * (.5 + grit.b * .75 + (a.b - .5) * .5);
+              col = mix(col, clods, war * .88); bump += ((grit.xy - .5) * .7 * near + (b.xy - .5) * .5) * war; gRough = mix(gRough, .97, war);
+              vec4 s1 = shell(p, 19., .25 + soil.r * .6), s2 = shell(p + 7.3, 6.5, soil.r * .62);
+              float live = smoothstep(.1, .3, soil.r + (b.b - .5) * .2) * (1. - smoothstep(.72, .86, road)) * (1. - cliff);
+              bump += (s1.xy * 1.05 + s2.xy * .8) * live * (1. - smoothstep(60., 190., dist)); deep = max(s1.z, s2.z * .8) * live;
+              float ring = clamp(max(s1.w, s2.w) * live * (.55 + b.b * .9 - .25), 0., 1.);
+              col = mix(col, cMud * (.32 + grit.b * .3), ring * .8); col *= 1. - deep * .42;
+              float pool = smoothstep(.56, .74, deep + (1. - b.b) * .16) * scars.x + smoothstep(.66, .8, 1. - b.b + soil.b * .1) * war * scars.x * .55; pool = min(1., pool * (1. - slope * 3.));
+              if (pool > 0.) { col = mix(col, cMud * .22 + cBase * .05 * extra.w * 5., pool); bump = mix(bump, (texture2D(softMap, p * .23 + time * .012).xy - .5) * .05, pool); gRough = mix(gRough, .09, pool); }
+            }
+            // Burnt and dirty corners of a town
+            float soot = soil.a * smoothstep(.5, .7, (1. - b.b) * .8 + c.b * .35 + (a.b - .5) * .25);
+            col = mix(col, cMud * (.45 + .5 * grit.b), soot * .6);
+            float wetland = soil.b * (1. - cliff) * step(0., level.x + 999.); col *= 1. - wetland * .22; gRough = mix(gRough, gRough * .72, wetland * (1. - extra.z));
+            float laid = smoothstep(.87, .93, road + (a.b - .5) * .05) * smoothstep(.1, .3, 1.02 - soot * .9 + (grit.b - .5) * .5);
             if (laid > 0.) {
               vec2 q = p / 1.2; q.x += step(.5, fract(floor(q.y) * .5)) * .5; vec2 id = floor(q), f = abs(fract(q) - .5);
               float gap = max(f.x, f.y), aa = fwidth(q.x) + fwidth(q.y), seam = smoothstep(.45 - aa, .485, gap) * (1. - smoothstep(.25, 1., aa)), tone = hash2(id);
-              col = mix(col, cPave * (.72 + .26 * tone * (1. - smoothstep(.3, 1.2, aa)) + (a.b - .5) * .45) * (1. - seam * .55), laid);
+              col = mix(col, cPave * (.72 + .26 * tone * (1. - smoothstep(.3, 1.2, aa)) + (a.b - .5) * .45) * (1. - seam * .62) * (1. - (1. - b.b) * .5) * (1. - soot * .5) * (.82 + .36 * grit.a), laid);
               bump = mix(bump, (a.xy - .5) * .2 + (fract(q) - .5) * smoothstep(.4, .5, gap) * .5 * near, laid); gRough = mix(gRough, .66 + tone * .2, laid);
             }
             // Heat under thin crust
@@ -509,6 +578,7 @@ export class PlanetTerrain {
               float heat = mask * extra.z * (1. - smoothstep(.1, .3, road)) * (1. - smoothstep(1., 9., above));
               gEmber = (1. - smoothstep(.1, .3, crust.b)) * smoothstep(.2, .75, heat + (b.b - .5) * .4) * (.6 + .4 * sin(time * .7 + c.b * 40.));
             }
+            if (scars.y > 0.) gEmber += scars.y * smoothstep(.5, .95, deep) * (1. - smoothstep(.1, .26, grit.b)) * .5 * (.6 + .4 * sin(time * 1.1 + b.b * 30.));
             gColor = col;
             gSun = shade.x * mix(1., shade.y, smoothstep(34., 52., dist) * .8); gSky = mix(1., shade.y, .42) * (.8 + .2 * smoothstep(.2, .6, a.b + b.b * .5));
             gNormal = normalize(vec3(n.x + bump.x * (1. - cliff) , n.y, n.z + bump.y * (1. - cliff)) + (cliff > .003 ? vec3(-bump.x * n.z + bump.x * .3, bump.y, bump.x * n.x) * cliff : vec3(0.)));
@@ -523,7 +593,7 @@ export class PlanetTerrain {
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vec3(3.4, .75, .1) * gEmber;')
         .replace(
           '#include <lights_fragment_begin>',
-          T.ShaderChunk.lights_fragment_begin.replace(
+          lampsInReach.replace(
             'getDirectionalLightInfo( directionalLight, directLight );',
             '$& directLight.color *= gSun;',
           ),
@@ -536,7 +606,7 @@ export class PlanetTerrain {
     return m
   }
   dispose() {
-    for (const t of [this.height, this.info, this.shade, this.far]) t.dispose()
+    for (const t of [this.height, this.info, this.shade, this.soil, this.far]) t.dispose()
     this.mesh.geometry.dispose()
     this.mesh.material.dispose()
     this.mesh.removeFromParent()

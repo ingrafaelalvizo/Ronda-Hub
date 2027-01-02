@@ -5,8 +5,9 @@ import type { Tool } from './data'
 import { colorSlots, partKeys, type Look } from './look'
 import { arms, bulk, drawBody } from './outfit-body'
 import { drawHead } from './outfit-head'
-import { drawCape, drawGun, drawHilt, drawPack, edges, pieces } from './outfit-gear'
+import { drawCape, drawGun, drawHilt, drawPack, edges, pieces, type Edge } from './outfit-gear'
 import { Motion, reach, saberHand, idle, type Act, type Chain, type Kit2, type Pose } from './motion'
+import { freeDoll, physics, points, sample, takeDoll, type Ragdoll } from './ragdoll'
 import { B, bind, Kit, names, type P3 } from './rig'
 
 export { idle, type Act, type Pose }
@@ -40,13 +41,14 @@ function weapon(k: Kit, l: Look, tool: Tool | null) {
   }
 }
 // `bust` keeps the head sharp and the rest cheap, for portraits.
-export function sculpt(l: Look, tool: Tool | null, lite = false, bust = false) {
+// `bare` shows the face and hangs a solid helmet on its own bone.
+export function sculpt(l: Look, tool: Tool | null, lite = false, bust = false, bare = false) {
   const k = new Kit(lite || bust)
   drawBody(k, l)
   drawCape(k, l)
   drawPack(k, l)
   k.lite = lite
-  drawHead(k, l)
+  drawHead(k, l, bare)
   weapon(k, l, tool)
   return { g: k.build(), pivot: k.pivot }
 }
@@ -155,11 +157,24 @@ class Beams {
 }
 
 const inverse = (at: P3) => new T.Matrix4().makeTranslation(-at[0], -at[1], -at[2])
+const world = new T.Matrix4(),
+  one = new T.Vector3(1, 1, 1),
+  nil = new T.Vector3(1e-4, 1e-4, 1e-4)
+// Bones are kept out of the scene graph. Their matrices live in the space of the mesh, so moving a character around costs
+// one matrix, and bones are sent to the graphics card only after a new pose.
+class Skeleton extends T.Skeleton {
+  dirty = true
+  update() {
+    if (!this.dirty && this.boneTexture) return
+    this.dirty = false
+    super.update()
+  }
+}
 class Puppet {
   root = new T.Group()
   protected inner = new T.Group()
   protected bones = names.map(() => new T.Bone())
-  protected skeleton: T.Skeleton
+  protected skeleton: Skeleton
   protected mesh: T.SkinnedMesh
   protected beams = new Beams()
   protected shape: Shape
@@ -173,22 +188,23 @@ class Puppet {
     look: Look,
     tool: Tool | null,
     private make: (l: Look, tool: Tool | null) => { g: T.BufferGeometry; pivot: P3 },
-    private tag: string,
+    protected tag: string,
   ) {
     this.look = look
     this.tool = tool
     this.material = matter({ wear: look.wear, rim: 0.12 })
     this.key = this.name(look, tool)
     this.shape = take(this.key, () => make(look, tool))
-    this.skeleton = new T.Skeleton(
+    this.skeleton = new Skeleton(
       this.bones,
       names.map((n) => inverse(n === 'lids' ? this.shape.pivot : bind[n])),
     )
     this.mesh = new T.SkinnedMesh(this.shape.g, this.material)
+    this.mesh.bindMode = T.DetachedBindMode
     this.mesh.bind(this.skeleton, new T.Matrix4())
     this.mesh.castShadow = this.mesh.receiveShadow = true
-    this.mesh.boundingSphere = new T.Sphere(new T.Vector3(0, 1, 0), 1.9)
-    this.inner.add(...this.bones, this.mesh)
+    this.mesh.boundingSphere = new T.Sphere(new T.Vector3(0, 0.9, 0), 2.1)
+    this.inner.add(this.mesh)
     this.root.add(this.inner, this.beams.mesh)
     this.beams.mesh.matrixWorldAutoUpdate = false
     this.paint()
@@ -215,39 +231,53 @@ class Puppet {
       old.users--
       this.mesh.geometry = this.shape.g
       this.skeleton.boneInverses[B.lids].copy(inverse(this.shape.pivot))
+      this.skeleton.dirty = true
     }
     this.paint()
   }
+  // Copies a solved pose into the bones.
+  protected put(c: Chain) {
+    for (let i = 0; i < names.length; i++) {
+      const b = this.bones[i]
+      b.matrixWorld.compose(c.pos[i], c.quat[i], b.scale)
+    }
+    this.skeleton.dirty = true
+  }
+  protected world(bone: number) {
+    return world.multiplyMatrices(this.mesh.matrixWorld, this.bones[bone].matrixWorld)
+  }
   protected refreshBlades(power: number, t: number, lit: boolean, off = power) {
-    const list = this.tool === 'saber' ? edges[this.look.hilt] : []
-    let n = 0
+    const list = this.tool === 'saber' ? edges[this.look.hilt] : none
     this.blades.length = 0
     this.beams.time.value = t
-    const put = (bone: T.Bone, on: number) => {
-      for (const e of list) {
-        const s = this.store[n]
-        s.base.fromArray(e.at).applyMatrix4(bone.matrixWorld)
-        s.tip
-          .set(
-            e.at[0] + e.dir[0] * e.len * on,
-            e.at[1] + e.dir[1] * e.len * on,
-            e.at[2] + e.dir[2] * e.len * on,
-          )
-          .applyMatrix4(bone.matrixWorld)
-        this.beams.a[n].copy(s.base)
-        this.beams.b[n].copy(s.tip)
-        this.beams.set(n, e.r * (0.72 + Math.sin(t * 61 + n) * 0.02), 0.085, 0, on > 0.02 ? 1 : 0)
-        if (lit && on > 0.3) this.blades.push(s)
-        n++
-      }
-    }
-    put(this.bones[B.weapR], power)
-    if (this.look.hilt === 'twin') put(this.bones[B.weapL], off)
+    let n = this.blade(list, B.weapR, power, t, lit, 0)
+    if (this.look.hilt === 'twin') n = this.blade(list, B.weapL, off, t, lit, n)
     for (let i = n; i < 4; i++) this.beams.set(i, 0, 0, 0, 0)
     return power > 0.02 && list.length > 0
   }
+  private blade(list: Edge[], bone: number, on: number, t: number, lit: boolean, n: number) {
+    if (!list.length) return n
+    const m = this.world(bone)
+    for (const e of list) {
+      const s = this.store[n]
+      s.base.fromArray(e.at).applyMatrix4(m)
+      s.tip
+        .set(
+          e.at[0] + e.dir[0] * e.len * on,
+          e.at[1] + e.dir[1] * e.len * on,
+          e.at[2] + e.dir[2] * e.len * on,
+        )
+        .applyMatrix4(m)
+      this.beams.a[n].copy(s.base)
+      this.beams.b[n].copy(s.tip)
+      this.beams.set(n, e.r * (0.72 + Math.sin(t * 61 + n) * 0.02), 0.085, 0, on > 0.02 ? 1 : 0)
+      if (lit && on > 0.3) this.blades.push(s)
+      n++
+    }
+    return n
+  }
   hand(side: -1 | 1, out = new T.Vector3()) {
-    return out.set(-side * 0.02, -0.1, 0).applyMatrix4(this.bones[side < 0 ? B.handL : B.handR].matrixWorld)
+    return out.set(-side * 0.02, -0.1, 0).applyMatrix4(this.world(side < 0 ? B.handL : B.handR))
   }
   dispose() {
     this.shape.users--
@@ -257,23 +287,131 @@ class Puppet {
     this.root.removeFromParent()
   }
 }
+const none: Edge[] = []
 
+// ---- Loose weapons ---- They slip out of the hand, tumble and come to rest on their side.
+const wv = new T.Vector3(),
+  wq = new T.Quaternion(),
+  wr = new T.Quaternion(),
+  flat = new T.Quaternion(),
+  sideways = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), Math.PI / 2),
+  Y = new T.Vector3(0, 1, 0)
+class Loose {
+  mesh: T.Mesh
+  private shape: Shape
+  private v = new T.Vector3()
+  private spin = new T.Vector3()
+  private age = 0
+  still = false
+  constructor(look: Look, tool: Tool, material: T.Material, at: T.Matrix4, v: T.Vector3) {
+    this.shape = takeWeapon(look, tool)
+    this.mesh = new T.Mesh(this.shape.g, material)
+    this.mesh.castShadow = this.mesh.receiveShadow = true
+    at.decompose(this.mesh.position, this.mesh.quaternion, this.mesh.scale)
+    this.v.copy(v).add(wv.set((Math.random() - 0.5) * 0.8, 0.7, (Math.random() - 0.5) * 0.8))
+    this.spin.set((Math.random() - 0.5) * 7, (Math.random() - 0.5) * 7, (Math.random() - 0.5) * 9)
+  }
+  update(dt: number) {
+    if (this.still) return
+    const { position: p, quaternion: q } = this.mesh,
+      floor = physics.floor(p.x, p.z, p.y + 0.3) + 0.035 * this.mesh.scale.y,
+      step = Math.min(dt, 0.05)
+    this.age += step
+    this.v.y -= 12.5 * step
+    p.addScaledVector(this.v, step)
+    const w = this.spin.length()
+    if (w > 0.01) q.premultiply(wq.setFromAxisAngle(wv.copy(this.spin).divideScalar(w), w * step)).normalize()
+    if (p.y > floor) return
+    p.y = floor
+    if (this.v.y < -1.6) this.v.y *= -0.22
+    else this.v.y = 0
+    this.v.x *= Math.exp(-step * 9)
+    this.v.z *= Math.exp(-step * 9)
+    this.spin.multiplyScalar(Math.exp(-step * 14))
+    // Roll onto the nearer side.
+    wv.set(0, 0, -1).applyQuaternion(q)
+    const yaw = Math.atan2(-wv.x, -wv.z)
+    flat.setFromAxisAngle(Y, yaw).multiply(wr.copy(sideways))
+    wr.copy(flat).multiply(wq.setFromAxisAngle(wv.set(0, 0, 1), Math.PI))
+    q.slerp(Math.abs(q.dot(flat)) > Math.abs(q.dot(wr)) ? flat : wr, 1 - Math.exp(-step * 13))
+    if (this.age > 2.5) this.still = true
+  }
+  dispose() {
+    this.shape.users--
+    this.mesh.removeFromParent()
+  }
+}
+// Weapon alone, with its grip at the origin.
+export function takeWeapon(l: Look, tool: Tool): Shape {
+  return take('arm/' + tool + (tool === 'saber' ? l.hilt : ''), () => {
+    const k = new Kit()
+    k.to('weapR')
+    if (tool === 'saber') drawHilt(k, l.hilt)
+    else drawGun(k, tool)
+    const g = k.build(),
+      at = bind.weapR
+    g.translate(-at[0], -at[1], -at[2])
+    g.computeBoundingSphere()
+    return { g, pivot: k.pivot }
+  })
+}
+
+type Detail = { lite?: boolean; bust?: boolean; bare?: boolean }
+const tagOf = (o: Detail) => (o.lite ? 'lite/' : o.bust ? 'bust/' : '') + (o.bare ? 'bare/' : '')
+const was = new Float64Array(points * 3),
+  now = new Float64Array(points * 3),
+  drift = new T.Vector3()
 export class Avatar extends Puppet {
   height = 1.8
+  // Set by the crowd: loose parts of droids (1 head, 2 left arm, 4 right arm) and whether the body may use a ragdoll.
+  loose = 0
+  cheap = false
+  // How hard the body hit the floor in this frame, for sound and dust.
+  knock = 0
   private motion = new Motion()
   private kit: Kit2 = { tool: null, hilt: 'classic', pivot: [0, 0, 0], back: 0.15, thigh: false }
   private yaw = 0
   private spin = 0
   private act: Act = 'none'
-  constructor(look: Look, tool: Tool | null, o: { lite?: boolean; bust?: boolean } = {}) {
-    super(look, tool, (l, w) => sculpt(l, w, o.lite, o.bust), o.lite ? 'lite/' : o.bust ? 'bust/' : '')
+  private o: Detail
+  private doll?: Ragdoll
+  private limp = false // fallen: by ragdoll, or by a clip when `doll` was never there
+  private settled = false
+  private gun?: Loose
+  private armed = true // the weapon is still on the body
+  private go = { x: 0, z: 0, yaw: 0 }
+  private px = NaN
+  private pz = 0
+  private py = 0
+  private v = new T.Vector3()
+  private sore = 0
+  constructor(look: Look, tool: Tool | null, o: Detail = {}) {
+    super(look, tool, (l, w) => sculpt(l, w, o.lite, o.bust, o.bare), tagOf(o))
+    this.o = o
     this.fit()
     this.pose(idle, 0.016, 0)
+    this.motion.snap()
+  }
+  get lite() {
+    return !!this.o.lite
   }
   // Recolors in place. Geometry changes only when a part does.
   set(look: Look, tool: Tool | null) {
+    if (tool !== this.tool) this.motion.blend(0.2)
     this.change(look, tool)
     this.fit()
+  }
+  // Swaps the model for a cheaper or a finer one. The motion goes on.
+  setLite(lite: boolean) {
+    if (lite === this.lite) return
+    this.o.lite = lite
+    this.detail()
+  }
+  private detail() {
+    const o = this.o
+    this.tag = tagOf(o)
+    this.change(this.look, this.tool)
+    this.kit.pivot = this.shape.pivot
   }
   private fit() {
     const l = this.look,
@@ -287,7 +425,7 @@ export class Avatar extends Puppet {
       0.125 +
       bulk[l.torso] +
       (l.cape === 'none' || l.cape === 'kama' ? 0 : 0.035) +
-      (l.pack === 'none' ? 0 : l.pack === 'rucksack' ? 0.17 : 0.13)
+      (l.pack === 'none' ? 0 : l.pack === 'rucksack' ? 0.17 : 0.1)
     const b = l.build - 0.4,
       trunk = 1 + b * 0.26,
       limb = 1 + b * 0.34
@@ -298,52 +436,216 @@ export class Avatar extends Puppet {
       this.bones[B[n]].scale.set(1 + b * 0.24, 1, 1 + b * 0.24)
     for (const n of ['cape1', 'cape2', 'cape3'] as const) this.bones[B[n]].scale.set(trunk, 1, 1)
   }
+  private arm(on: boolean) {
+    if (on === this.armed) return
+    this.armed = on
+    for (const b of [B.weapL, B.weapR]) this.bones[b].scale.copy(on ? one : nil)
+  }
+  // ---- Falling ----
+  private fall(p: Pose, dt: number, t: number) {
+    const { root, motion: m } = this,
+      k = this.inner.scale.x,
+      at = root.position,
+      yaw = root.rotation.y
+    this.limp = true
+    this.settled = false
+    const first = !Number.isFinite(this.px),
+      c = Math.cos(yaw),
+      s = Math.sin(yaw),
+      quick = m.pace > 1.5 && m.mode === 'go',
+      // Runners fall the way they run, everybody else away from the shooter in front.
+      lx = quick ? p.dx : (Math.random() - 0.5) * 0.9,
+      lz = quick ? p.dz : 1
+    if (first || this.cheap) {
+      const hit = first ? undefined : physics.near(at.x, at.y, at.z)
+      // Shot in the back: onto the face.
+      const front = hit && !hit.r ? -hit.dx * s - hit.dz * c > 0.2 : quick && p.dz < 0
+      return m.drop(front ? 'front' : Math.random() < 0.3 ? 'side' : 'back')
+    }
+    const drawn = m.draw > 0.5
+    // The server stops a body at once, the fall keeps its speed.
+    drift.copy(this.v).multiplyScalar(0.62)
+    sample(m, at.x - drift.x * dt, this.py, at.z - drift.z * dt, this.yaw, k, was)
+    m.update({ ...p, dead: false, down: m.mode === 'down', speed: 0 }, dt, t, this.kit, k, 0)
+    sample(m, at.x, at.y, at.z, yaw, k, now)
+    const doll = takeDoll()
+    if (drawn && this.tool) {
+      this.put(m)
+      root.updateWorldMatrix(true, true)
+      this.gun = new Loose(this.look, this.tool, this.material, this.world(B.weapR), drift)
+      root.parent?.add(this.gun.mesh)
+      this.arm(false)
+    }
+    if (!doll) return m.drop(quick && p.dz < 0 ? 'front' : 'back')
+    const l = this.look
+    doll.start(now, was, dt, {
+      k,
+      wide: m.wide,
+      pack: l.pack === 'none' ? 0 : l.pack === 'rucksack' ? 0.15 : 0.11,
+      loose: this.loose,
+    })
+    const fx = lx * c + lz * s,
+      fz = -lx * s + lz * c
+    if (quick) doll.trip(fx, fz)
+    else doll.buckle(-s, -c, 1)
+    doll.strike(at.x, at.y, at.z, fx, fz)
+    m.limp()
+    this.doll = doll
+  }
+  private rise() {
+    this.limp = this.settled = false
+    this.loose = 0
+    this.arm(true)
+    if (this.doll) freeDoll(this.doll)
+    this.doll = undefined
+    this.gun?.dispose()
+    this.gun = undefined
+  }
+  // True while nothing on the body moves any more.
+  get asleep() {
+    return this.settled && (!this.gun || this.gun.still)
+  }
   pose(p: Pose, dt: number, t: number) {
     const step = clamp(dt, 0.0005, 0.1),
       m = this.motion,
-      turn = Math.atan2(Math.sin(this.root.rotation.y - this.yaw), Math.cos(this.root.rotation.y - this.yaw))
-    this.yaw = this.root.rotation.y
-    this.spin += (clamp(turn / step, -9, 9) - this.spin) * (1 - Math.exp(-step * 10))
-    m.update(p, step, t, this.kit, this.inner.scale.x, this.spin)
-    for (let i = 0; i < names.length; i++) {
-      this.bones[i].position.copy(m.pos[i])
-      this.bones[i].quaternion.copy(m.quat[i])
+      { position: at } = this.root,
+      yaw = this.root.rotation.y,
+      dead = !!p.dead && p.down
+    this.knock = 0
+    if (!dead && this.limp) this.rise()
+    if (dead && !this.limp) this.fall(p, step, t)
+    this.gun?.update(step)
+    if (this.settled) return this.remember(at, yaw)
+    if (this.doll) {
+      const d = this.doll
+      d.home(at.x, at.z)
+      d.step(step)
+      this.knock = d.knocks
+      d.write(m, at.x, at.y, at.z, yaw)
+      m.bodyPos.set(0, 0, 0)
+      m.bodyQuat.identity()
+      m.slack(step)
+      m.finish(p, step, t, this.kit, 0, false)
+      if (!d.awake) {
+        freeDoll(d)
+        this.doll = undefined
+        this.settled = true
+      }
+    } else {
+      const turn = Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw)),
+        known = Number.isFinite(this.px),
+        k = this.inner.scale.x
+      this.spin += (clamp(turn / step, -9, 9) - this.spin) * (1 - Math.exp(-step * 10))
+      // How far the root moved, in its own frame.
+      const dx = known ? (at.x - this.px) / k : 0,
+        dz = known ? (at.z - this.pz) / k : 0,
+        c = Math.cos(this.yaw),
+        s = Math.sin(this.yaw)
+      this.go.x = dx * c - dz * s
+      this.go.z = dx * s + dz * c
+      this.go.yaw = known ? turn : 0
+      if (Math.hypot(this.go.x, this.go.z) > 1.5) m.snap()
+      if (m.fine && !p.air && p.sit === 'none' && physics.terrain) this.ground(p, k)
+      else m.rise[0] = m.rise[1] = 0
+      if (p.hurt > this.sore + 0.3) {
+        const hit = physics.near(at.x, at.y, at.z, 0, 0.35)
+        if (hit)
+          m.hit(
+            hit.dx * Math.cos(yaw) - hit.dz * Math.sin(yaw),
+            hit.dx * Math.sin(yaw) + hit.dz * Math.cos(yaw),
+          )
+      }
+      this.sore = p.hurt
+      m.update(p, step, t, this.kit, k, this.spin, this.go)
+      if (this.limp && m.done) this.settled = true
     }
+    if (!this.limp && Number.isFinite(this.px)) {
+      drift.set((at.x - this.px) / step, 0, (at.z - this.pz) / step).clampLength(0, 7.5)
+      this.v.lerp(drift, 1 - Math.exp(-step * 20))
+    }
+    this.remember(at, yaw)
+    // The face appears while both hands hold the helmet.
+    const bare = m.cap > 0
+    if (bare !== !!this.o.bare && this.look.species !== 'droid') {
+      this.o.bare = bare
+      this.detail()
+    }
+    this.put(m)
     this.inner.position.copy(m.bodyPos)
     this.inner.quaternion.copy(m.bodyQuat)
     this.act = p.act
+    const heat = this.material.userData.u.heat
+    heat.value += ((p.heat ?? 0) - heat.value) * (1 - Math.exp(-step * 9))
     this.root.updateWorldMatrix(true, true)
     let on = this.refreshBlades(m.ignite, t, m.lit, m.ignite * m.offhand)
     // Jet flames under the pack, or under the boots without one.
     for (let i = 0; i < 2; i++) {
+      this.beams.set(4 + i, 0.042, 0.05, 1, p.jet ? 1 : 0)
+      if (!p.jet) continue
       const s = i ? 1 : -1,
         pack = this.look.pack === 'jetpack',
-        bone = this.bones[pack ? B.chest : i ? B.footR : B.footL].matrixWorld,
+        bone = this.world(pack ? B.chest : i ? B.footR : B.footL),
         z =
           0.122 +
           bulk[this.look.torso] +
           (this.look.cape === 'none' || this.look.cape === 'kama' ? 0 : 0.03) +
           0.045,
         len = 0.34 + Math.sin(t * 47 + i * 2) * 0.05 + Math.sin(t * 31 + i) * 0.04
-      if (p.jet) {
-        this.beams.a[4 + i].set(pack ? s * 0.088 : 0, pack ? -0.1 : -0.09, pack ? z : 0).applyMatrix4(bone)
-        this.beams.b[4 + i]
-          .set(pack ? s * 0.088 : 0, (pack ? -0.1 : -0.09) - len, pack ? z + 0.03 : 0)
-          .applyMatrix4(bone)
-        on = true
-      }
-      this.beams.set(4 + i, 0.042, 0.05, 1, p.jet ? 1 : 0)
+      this.beams.a[4 + i].set(pack ? s * 0.088 : 0, pack ? -0.1 : -0.09, pack ? z : 0).applyMatrix4(bone)
+      this.beams.b[4 + i]
+        .set(pack ? s * 0.088 : 0, (pack ? -0.1 : -0.09) - len, pack ? z + 0.03 : 0)
+        .applyMatrix4(bone)
+      on = true
     }
     this.beams.mesh.visible = on
   }
+  private remember(at: T.Vector3, yaw: number) {
+    this.px = at.x
+    this.py = at.y
+    this.pz = at.z
+    this.yaw = yaw
+  }
+  // Steps and slopes under each foot.
+  private ground(p: Pose, k: number) {
+    const { position: at, rotation } = this.root,
+      c = Math.cos(rotation.y),
+      s = Math.sin(rotation.y),
+      m = this.motion
+    for (let i = 0; i < 2; i++) {
+      const f = m.pos[i ? B.footR : B.footL],
+        x = (f.x * c + f.z * s) * k + at.x,
+        z = (-f.x * s + f.z * c) * k + at.z
+      m.rise[i] = (physics.floor(x, z, at.y + 0.4) - at.y) / k
+    }
+    void p
+  }
+  // Takes the lost weapon along when a body sinks into the ground.
+  sink(d: number) {
+    if (this.gun) this.gun.mesh.position.y -= d
+  }
+  // Crowds further away skip feet and fingers.
+  set fine(on: boolean) {
+    this.motion.fine = on
+  }
+  // Distance to a wall behind the back, 0 for none.
+  set wall(d: number) {
+    this.motion.back = d
+  }
+  head(out = new T.Vector3()) {
+    return out.set(0, 0.12, 0).applyMatrix4(this.world(B.head))
+  }
   muzzle(out = new T.Vector3()) {
     if (this.act === 'rocket' || this.act === 'flame' || this.act === 'whip')
-      return out.set(0, -0.16, 0).applyMatrix4(this.bones[B.handL].matrixWorld)
+      return out.set(0, -0.16, 0).applyMatrix4(this.world(B.handL))
     if (!this.tool || this.tool === 'saber') return this.hand(1, out)
     const left = this.tool === 'pistols' && this.motion.left
-    return out
-      .fromArray(pieces[this.tool].muzzle)
-      .applyMatrix4(this.bones[left ? B.weapL : B.weapR].matrixWorld)
+    return out.fromArray(pieces[this.tool].muzzle).applyMatrix4(this.world(left ? B.weapL : B.weapR))
+  }
+  dispose() {
+    if (this.doll) freeDoll(this.doll)
+    this.doll = undefined
+    this.gun?.dispose()
+    super.dispose()
   }
 }
 
@@ -392,7 +694,11 @@ const cuts: Record<'swing1' | 'swing2' | 'swing3', Cut[]> = {
     [0.54, [0.17, -0.24, -0.42], [-0.3, 0.84, -0.44]],
   ],
 }
-const shoulders: P3 = [0.2, -0.34, 0.06]
+const shoulders: P3 = [0.2, -0.34, 0.06],
+  slapAt = 0.3,
+  slapEvery = 0.85
+// Seconds since the last slap on the vents.
+const slap = (t: number) => (t < slapAt ? 0 : (t - slapAt) % slapEvery)
 const away = new T.Vector3()
 // Nobody sees the shoulders in first person, so they follow when a hand has to reach further than an arm.
 function follow(c: Chain, arm: number, to: T.Vector3) {
@@ -400,7 +706,42 @@ function follow(c: Chain, arm: number, to: T.Vector3) {
   const d = away.length()
   if (d > 0.5) c.pos[arm].copy(to).addScaledVector(away, 0.5 / d)
 }
+// Glass in the sight. The reticle is drawn by angle, so it sits on the target whatever the eye or the gun does.
+function sightGlass() {
+  const m = new T.ShaderMaterial({
+    uniforms: { tint: { value: new T.Color() }, on: { value: 0 }, round: { value: 1 } },
+    vertexShader: `varying vec3 vP, vA, vU; varying vec2 vQ; void main(){ vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vQ = position.xy;
+      mat3 m = mat3(modelViewMatrix); vA = normalize(m * vec3(0., 0., -1.)); vU = normalize(m * vec3(0., 1., 0.)); gl_Position = projectionMatrix * p; }`,
+    fragmentShader: `uniform vec3 tint; uniform float on, round; varying vec3 vP, vA, vU; varying vec2 vQ;
+      void main(){
+        float edge = round > .5 ? length(vQ) : max(abs(vQ.x), abs(vQ.y));
+        if (edge > 1.) discard;
+        vec3 d = normalize(vP), A = normalize(vA), U = normalize(vU), R = cross(A, U);
+        vec2 q = vec2(dot(d, R), dot(d, U)) / max(.01, dot(d, A));
+        float l = length(q), w = fwidth(l) + 1e-5;
+        float mark = smoothstep(w * 1.6, w * .6, abs(l - .0125));
+        vec2 a = abs(q);
+        mark *= step(.0045, min(a.x, a.y)); // four arcs
+        float tick = max(smoothstep(w * 1.4, w * .5, a.x) * step(.0165, a.y) * step(a.y, .0225) * step(q.y, 0.), smoothstep(w * 1.4, w * .5, a.y) * step(.0165, a.x) * step(a.x, .0225));
+        mark = max(mark, tick) * on;
+        float rim = smoothstep(.8, 1., edge);
+        gl_FragColor = vec4(tint * (mark * 1.9 + .01 + rim * .03), .03 + rim * .1);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    blending: T.CustomBlending,
+    blendSrc: T.OneFactor,
+    blendDst: T.OneMinusSrcAlphaFactor,
+  })
+  const o = new T.Mesh(new T.PlaneGeometry(2, 2), m)
+  o.renderOrder = 19
+  return o
+}
 export class Hands extends Puppet {
+  private glass = sightGlass()
+  private glassAt = new T.Matrix4()
   private c = {
     pos: names.map((n) => new T.Vector3().fromArray(bind[n])),
     quat: names.map(() => new T.Quaternion()),
@@ -418,10 +759,29 @@ export class Hands extends Puppet {
     super(look, tool, armsOnly, 'hands/')
     this.mesh.frustumCulled = false
     this.mesh.castShadow = false
+    this.glass.matrixAutoUpdate = false
+    this.inner.add(this.glass)
+    this.fit()
     this.pose(idle, 0.016, 0)
   }
   set(look: Look, tool: Tool | null) {
     this.change(look, tool)
+    this.fit()
+  }
+  private fit() {
+    const m = this.tool && this.tool !== 'saber' ? pieces[this.tool] : undefined,
+      g = m?.glass,
+      u = this.glass.material.uniforms
+    this.glass.visible = !!g
+    if (!g) return
+    this.glassAt.makeScale(g[0], g[1], 1).setPosition(0, m.sight[1], g[2])
+    u.round.value = g[0] === g[1] ? 1 : 0
+    u.tint.value.setHex(this.look.colors.accent).lerp(new T.Color(0xffffff), 0.25)
+  }
+  dispose() {
+    this.glass.geometry.dispose()
+    this.glass.material.dispose()
+    super.dispose()
   }
   pose(p: Pose, dt: number, t: number) {
     const step = clamp(dt, 0.0005, 0.1),
@@ -474,38 +834,41 @@ export class Hands extends Puppet {
       wantG[1].set(-wantG[0].x - 0.05, wantG[0].y - 0.03, wantG[0].z + 0.03)
       wantD[1].set(-wantD[0].x, wantD[0].y, wantD[0].z)
     } else {
-      const sight =
-        { pistols: 0.13, sniper: 0.178, rifle: 0.158, repeater: 0.19, scatter: 0.12 }[tool as 'rifle'] ?? 0.1 // just under the crosshair
-      if (tool === 'pistols')
-        wantG[0].set(lerp(0.17, 0.09, a), lerp(-0.2, -sight - 0.005, a), lerp(-0.43, -0.47, a))
-      else
-        wantG[0].set(
-          lerp(0.155, 0, a),
-          lerp(tool === 'repeater' ? -0.24 : -0.19, -sight, a),
-          lerp(-0.33, -0.31, a),
-        )
+      // The sight line of the gun lies on the line of sight of the eye.
+      const m = pieces[(tool ?? 'rifle') as 'rifle']
+      wantG[0].set(
+        lerp(pair ? 0.17 : 0.155, -m.sight[0], a),
+        lerp(tool === 'repeater' ? -0.25 : pair ? -0.2 : -0.2, -m.sight[1], a),
+        lerp(pair ? -0.43 : -0.33, -m.eye - m.sight[2], a),
+      )
       wantD[0].set(lerp(-0.045, 0, a), lerp(0.02, 0, a), -1)
       wantG[0].lerp(tmp.set(0.16, -0.25, -0.3), run)
       wantD[0].lerp(tmp.set(-0.72, 0.2, -0.65), run * (pair ? 0.5 : 1))
-      wantG[1].set(-wantG[0].x, wantG[0].y, wantG[0].z)
-      wantD[1].set(-wantD[0].x, wantD[0].y, wantD[0].z)
+      wantG[1].set(lerp(-wantG[0].x, -0.15, a), wantG[0].y - a * 0.075, wantG[0].z + a * 0.04)
+      wantD[1].set(lerp(-wantD[0].x, 0.12, a), wantD[0].y + a * 0.06, wantD[0].z)
       if (p.act === 'reload') {
-        const u = ss(p.actT, 0, 0.2) * (1 - ss(p.actT, 1.1, 1.4))
-        wantG[0].lerp(tmp.set(0.13, -0.21, -0.34), u)
-        wantD[0].lerp(tmp.set(-0.42, 0.5, -0.75), u)
-        wantG[1].lerp(tmp.set(-0.13, -0.34, -0.3), u)
+        // Tilt the vents up and toward the free hand.
+        const u = ss(p.actT, 0, 0.22)
+        wantG[0].lerp(tmp.set(pair ? 0.14 : 0.1, -0.19 + Math.sin(p.actT * 23) * 0.0015, -0.35), u)
+        wantD[0].lerp(tmp.set(-0.3, 0.3, -0.9), u)
+        wantG[1].lerp(tmp.set(-0.14, -0.22, -0.34), u)
+        wantD[1].lerp(tmp.set(0.3, 0.34, -0.88), u)
+        // Each slap rattles the gun.
+        const jolt = Math.exp(-slap(p.actT) * 16) * (p.actT > slapAt ? 1 : 0)
+        wantG[0].y -= jolt * 0.012
+        wantG[0].x += jolt * 0.01
       }
       const r = pair && this.left ? 0 : this.kick,
         l = pair && this.left ? this.kick : 0
-      wantG[0].z += r * 0.07
-      wantD[0].y += r * lerp(0.13, 0.045, a)
-      wantG[1].z += l * 0.07
-      wantD[1].y += l * 0.13
+      wantG[0].z += r * 0.035 * (1 - a * 0.5)
+      wantD[0].y += r * lerp(0.06, 0.008, a)
+      wantG[1].z += l * 0.035
+      wantD[1].y += l * 0.06
       if (r || l) rate = 50
     }
     for (let i = 0; i < 2; i++) {
-      wantG[i].x += bx * (1 - a * 0.8)
-      wantG[i].y += by * (1 - a * 0.8) + hide
+      wantG[i].x += bx * (1 - a * 0.95)
+      wantG[i].y += by * (1 - a * 0.95) + hide
       this.g[i].lerp(wantG[i], near(rate))
       this.d[i].lerp(wantD[i].normalize(), near(rate)).normalize()
     }
@@ -561,23 +924,30 @@ export class Hands extends Puppet {
       )
         this.support(p)
       else {
-        // Empty hands swing into view while running.
+        // Empty hands swing into view while moving, one after the other.
+        const pump = Math.sin(this.phase * 6.283 * 0.5 + (i ? 3.14 : 0)),
+          lift = tool ? run : Math.max(run, walk * 0.45)
         g.set(
-          s * 0.24,
-          lerp(-0.72, -0.34, run) + Math.sin(this.phase * 6.283 * 0.5 + (i ? 3.14 : 0)) * 0.05 * walk,
-          -0.3,
+          s * lerp(0.24, tool ? 0.24 : 0.2, run),
+          lerp(-0.72, tool ? -0.34 : -0.25, lift) + pump * (tool ? 0.05 : 0.07) * walk,
+          tool ? -0.3 : lerp(-0.3, -0.44, lift) - pump * 0.09 * walk,
         )
         reach(c, s, g, null, hint, 0.9)
       }
     }
     if (!uses(tool, pair)) c.pos[B.weapL].set(0, -9, 0)
-    for (let i = 0; i < names.length; i++) {
-      this.bones[i].position.copy(c.pos[i])
-      this.bones[i].quaternion.copy(c.quat[i])
-    }
+    this.put(c)
     this.act = p.act
+    this.glass.matrix.multiplyMatrices(this.bones[B.weapR].matrixWorld, this.glassAt)
+    this.glass.material.uniforms.on.value = ss(a, 0.5, 0.95)
+    const heat = this.material.userData.u.heat
+    heat.value += ((p.heat ?? 0) - heat.value) * near(9)
     this.root.updateWorldMatrix(true, true)
     this.beams.mesh.visible = this.refreshBlades(this.ignite, t, lit)
+  }
+  // Place of the gun in the right hand, in the space of the camera rig.
+  weapon() {
+    return this.bones[B.weapR].matrixWorld
   }
   private cut(keys: Cut[], t: number, i: number) {
     let n = 1
@@ -604,12 +974,15 @@ export class Hands extends Puppet {
     if (!fore) return
     tmp.fromArray(fore)
     if (p.act === 'reload') {
+      // Slap the vents open, then hold them while the heat leaves.
       const u = p.actT,
-        mag = ss(u, 0, 0.22) * (1 - ss(u, 1.1, 1.35)),
-        away = ss(u, 0.28, 0.45) * (1 - ss(u, 0.62, 0.85))
-      tmp.lerp(up.set(0, -0.09, -0.12), mag)
-      tmp.y -= away * 0.32
-      tmp.x -= away * 0.1
+        off = ss(u, 0.05, 0.2) * (1 - ss(u, slapAt - 0.06, slapAt)),
+        again = Math.sin(Math.min(1, slap(u) / 0.3) * Math.PI) * (u > slapAt + slapEvery ? 1 : 0),
+        out = Math.max(off, again * 0.45)
+      tmp.lerp(up.set(-0.036, 0.055, -0.2), ss(u, 0, 0.16))
+      tmp.x -= out * 0.13
+      tmp.y += out * 0.05
+      tmp.z += out * 0.05
     }
     tmp.applyQuaternion(c.quat[B.weapR]).add(c.pos[B.weapR])
     back.set(0, 0, 1).applyQuaternion(c.quat[B.weapR])
@@ -685,12 +1058,10 @@ export class Hands extends Puppet {
   }
   muzzle(out = new T.Vector3()) {
     if (this.act === 'rocket' || this.act === 'flame' || this.act === 'whip')
-      return out.set(0, -0.16, 0).applyMatrix4(this.bones[B.handL].matrixWorld)
+      return out.set(0, -0.16, 0).applyMatrix4(this.world(B.handL))
     if (!this.tool || this.tool === 'saber') return this.hand(1, out)
     const left = this.tool === 'pistols' && this.left
-    return out
-      .fromArray(pieces[this.tool].muzzle)
-      .applyMatrix4(this.bones[left ? B.weapL : B.weapR].matrixWorld)
+    return out.fromArray(pieces[this.tool].muzzle).applyMatrix4(this.world(left ? B.weapL : B.weapR))
   }
 }
 const uses = (tool: Tool | null, pair: boolean) => !!tool && pair

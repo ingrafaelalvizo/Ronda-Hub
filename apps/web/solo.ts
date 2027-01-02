@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HubState, ClientMessage, Room } from '../../packages/contracts'
 import type { GameOptions, Player } from '../../packages/game-sdk'
+import { isCareerSave } from '../../packages/contracts/progress'
 import type { SoloGame, SoloRequest, SoloReply } from './solo-protocol'
+import { openSlot, readWorld, worldKey, type Slot } from './saves'
 
 type Session = { base: HubState; room: Room; snapshot?: unknown }
 const now = () => Date.now()
@@ -31,7 +33,7 @@ export function useSolo(
     const { id, name, avatar, handle } = base.me
     const player: Player = { id, name, avatar, handle }
     const matchId = 'solo-' + Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
-    const key = 'ronda-solo/' + id + '/' + game
+    const key = worldKey(id, game, false)
     const room: Room = {
       id: matchId,
       matchId,
@@ -47,12 +49,6 @@ export function useSolo(
       expires: 0,
       startedAt: Date.now(),
     }
-    let save: unknown
-    try {
-      save = JSON.parse(localStorage.getItem(key) ?? 'null') ?? undefined
-    } catch {
-      notify('Could not load the solo save on this device.')
-    }
     let worker: Worker
     try {
       worker = new Worker(new URL('./solo.worker.ts', import.meta.url), { type: 'module' })
@@ -62,8 +58,10 @@ export function useSolo(
     }
     active.current = worker
     setSession({ base, room })
+    let slot: Slot | undefined
     function close(failed: boolean) {
       worker.terminate()
+      slot?.close()
       if (active.current !== worker) return
       active.current = null
       setSession(undefined)
@@ -80,7 +78,15 @@ export function useSolo(
         case 'event':
           events.forEach((f) => f(m.data))
           break
+        case 'progress':
+          slot?.save(m.data)
+          break
         case 'save':
+          // A career follows the player. A world with everybody in it stays in this browser.
+          if (isCareerSave(game)) {
+            slot?.save(m.data)
+            break
+          }
           try {
             localStorage.setItem(key, JSON.stringify(m.data))
           } catch {
@@ -89,6 +95,7 @@ export function useSolo(
           break
         case 'finish':
           worker.terminate()
+          slot?.close()
           active.current = null
           setSession({ base, room: { ...room, phase: 'finished', results: m.scores } })
           break
@@ -96,7 +103,20 @@ export function useSolo(
           close(m.type === 'error')
       }
     }
-    post({ type: 'start', game, options, player, matchId, save })
+    void openSlot(id, game, !!base.me.cloud, notify).then((opened) => {
+      if (active.current !== worker) return opened.close()
+      slot = opened
+      const career = isCareerSave(game)
+      post({
+        type: 'start',
+        game,
+        options,
+        player,
+        matchId,
+        save: career ? slot.data : readWorld(key),
+        progress: career ? undefined : slot.data,
+      })
+    })
   }
   // Keep the hub connection for the return home. A disconnect must never pause local controls.
   return {

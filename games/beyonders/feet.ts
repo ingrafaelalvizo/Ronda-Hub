@@ -36,6 +36,8 @@ export class Feet {
   dir = 0 // move direction relative to yaw
   height = 1.8
   first = false
+  sneak = false // crouch that stays on
+  hush = 0 // seconds without sprinting, set by shooting
   ride?: Ride
   landed = 0 // impact speed of the last frame, for sound and dust
   leapt = false
@@ -78,16 +80,19 @@ export class Feet {
     energy: number,
     frozen: boolean,
     slow: number,
+    crawl = false,
   ) {
     const spec = roles[role],
       force = role === 'seer' || role === 'dread',
-      up = keys.has('Space') && !frozen,
-      run = keys.has('ShiftLeft') && mz > 0.1 && !this.aim && !this.crouch
-    this.crouch = (keys.has('KeyC') || keys.has('ControlLeft')) && !frozen && this.ground
+      up = keys.has('Space') && !frozen && !crawl,
+      run = keys.has('ShiftLeft') && mz > 0.1 && this.aim < 0.25 && !this.crouch && this.hush <= 0
+    this.hush -= dt
+    this.crouch = (this.sneak || keys.has('KeyC') || keys.has('ControlLeft')) && !frozen && this.ground
     const wet = this.g && this.g.water !== null && !this.g.lava && this.y < this.g.water - 0.5
     let top =
       (run ? spec.run : spec.walk) * slow * (this.crouch ? 0.5 : 1) * (1 - this.aim * 0.4) * (wet ? 0.55 : 1)
     if (frozen) top = 0
+    if (crawl) top = 0.75
     const l = Math.hypot(mx, mz),
       n = l > 1 ? 1 / l : 1,
       s = Math.sin(this.yaw),

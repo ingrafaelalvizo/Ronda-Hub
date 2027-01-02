@@ -17,10 +17,7 @@ export async function hostEngine(start: HostStart, send: (reply: HostReply) => v
   let disposed = false
   let results: Score[] | undefined
   let save = start.save
-  const persist = (data: unknown) => {
-    save = structuredClone(data)
-    send({ type: 'save', data: save })
-  }
+  const progress = new Map(Object.entries(start.saves ?? {}))
   function changed() {
     for (const id of members.keys()) dirty.add(id)
   }
@@ -38,10 +35,15 @@ export async function hostEngine(start: HostStart, send: (reply: HostReply) => v
     players: () => [...members.values()],
     now: Date.now,
     load: () => structuredClone(save),
-    save: persist,
-    loadCreature: (id) => (id === owner.id ? structuredClone(save) : undefined),
+    save(data) {
+      save = structuredClone(data)
+      send({ type: 'save', data: save })
+    },
+    loadCreature: (id) => structuredClone(progress.get(id)),
     saveCreature(id, data) {
-      if (id === owner.id) persist(data)
+      if (!participants.has(id)) return
+      progress.set(id, structuredClone(data))
+      send({ type: 'progress', id, data: progress.get(id) })
     },
     ownsAudio: () => false,
     hasAudio: () => false,
@@ -88,8 +90,10 @@ export async function hostEngine(start: HostStart, send: (reply: HostReply) => v
   joinNew(new Set())
   let debt = 0
   return {
-    players(players: Player[]) {
+    players(players: Player[], saves: Record<string, unknown> = {}) {
       if (disposed || results) return
+      // Only what a player brings on arrival. Afterwards the simulation knows better.
+      for (const [id, data] of Object.entries(saves)) if (!participants.has(id)) progress.set(id, data)
       const previous = new Set(members.keys())
       roster(players)
       for (const id of previous) {

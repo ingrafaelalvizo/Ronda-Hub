@@ -1469,7 +1469,14 @@ function leg(k: Kit, l: Look, side: 'L' | 'R') {
           { y: -0.33 + i * 0.13, w: 0.074 + i * 0.01, d: 0.08 + i * 0.012, n: 2.5 },
           { y: -0.17 + i * 0.13, w: 0.088 + i * 0.01, d: 0.096 + i * 0.012, n: 2.5 },
         ],
-        { color: ink.primary(0.9 + i * 0.08), ...hard, seg: 14, open: [-1.75, 1.75], thick: 0.014 },
+        {
+          color: ink.primary(0.9 + i * 0.08),
+          ...hard,
+          seg: 14,
+          open: [-1.75, 1.75],
+          thick: 0.014,
+          tight: true,
+        },
       )
     k.to(low).loft(
       [
@@ -1483,6 +1490,7 @@ function leg(k: Kit, l: Look, side: 'L' | 'R') {
         seg: 18,
         open: [-1.9, 1.9],
         thick: 0.014,
+        tight: true,
         bump: (a) => lump(a, 0, 0.14) * 0.01,
       },
     )

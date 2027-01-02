@@ -4,17 +4,12 @@ import { quickMessages } from '../../packages/contracts'
 import { replaceableFrame } from '../../packages/contracts/hosting'
 import { useSolo } from './solo'
 import { PeerRoom, type PeerStatus } from './peer-room'
+import { freshToken, remember, remembered, session } from './account'
+import { syncLocal, syncRecords } from './saves'
+import { enterAccount } from './signin'
 
-export async function session(path: string, body?: object) {
-  const r = await fetch('/api/' + path, {
-    method: body ? 'POST' : 'GET',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: JSON.stringify(body),
-  })
-  const reply: SessionResponse = await r.json()
-  if (!r.ok || reply.error) throw Error(reply.error || 'Could not start a session.')
-  return reply.me
-}
+// How many refused connections in a row before asking Firebase for a new session.
+const refusals = 2
 
 export function useHub() {
   const [state, setState] = useState<HubState>(),
@@ -66,8 +61,10 @@ export function useHub() {
   )
   const send = useCallback(
     (data: ClientMessage) => {
-      if (peer.current && (data.type === 'leave' || (data.type === 'end' && peer.current.detached))) {
-        exitPeer('')
+      const room = peer.current
+      if (room && (data.type === 'leave' || (data.type === 'end' && room.detached))) {
+        // Progress earned in this room reaches every player before the lobby lets go of it.
+        void room.settle().then(() => peer.current === room && exitPeer(''))
         return
       }
       wire(data)
@@ -95,12 +92,33 @@ export function useHub() {
     let closed = false,
       delay = 350,
       next: number,
-      timer: number
+      timer: number,
+      renewal: number,
+      refused = 0
+    async function token() {
+      const idToken = await freshToken().catch(() => undefined)
+      const ws = socket.current
+      if (idToken && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'token', idToken }))
+    }
+    // An account comes back before a guest is created in its place.
+    async function enter() {
+      const { me } = await session('me')
+      const known = remembered()
+      if (known && (!me || !me.registered || (me.cloud && refused >= refusals))) {
+        refused = 0
+        try {
+          if (await enterAccount(me && !me.registered ? me.id : undefined)) return
+          notify('Please sign in again to use your account.')
+        } catch {
+          notify('Your account could not be reached. You are playing as a guest for now.')
+        }
+      }
+      if (!me && !closed) await session('guest', known ?? { name: 'Neko', avatar: 0 })
+    }
     const samples: { rtt: number; skew: number }[] = []
     async function start() {
       try {
-        const me = await session('me')
-        if (!me && !closed) await session('guest', { name: 'Neko', avatar: 0 })
+        await enter()
         if (closed) return
         const ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws')
         socket.current = ws
@@ -110,6 +128,7 @@ export function useHub() {
           if (ws.readyState === WebSocket.OPEN)
             send({ type: 'ping', time: performance.timeOrigin + performance.now() })
         }
+        refused++
         ws.onopen = () => {
           delay = 350
           measure()
@@ -120,8 +139,17 @@ export function useHub() {
           if (closed) return
           last = Date.now()
           const m: ServerMessage = JSON.parse(e.data)
+          if (m.type === 'token') void token()
           if (m.type === 'state') {
+            refused = 0
             const restoring = !latest.current
+            const { me } = m.state
+            if (me.cloud && latest.current?.me.id !== me.id) {
+              window.clearInterval(renewal)
+              renewal = window.setInterval(() => void token(), 45 * 60_000)
+            }
+            if (me.cloud && (latest.current?.me.name !== me.name || latest.current.me.avatar !== me.avatar))
+              remember(me)
             latest.current = m.state
             setStatus('')
             const room = m.state.room
@@ -151,6 +179,7 @@ export function useHub() {
                     event: (data) => listeners.current.forEach((f) => f(data)),
                   },
                   restoring,
+                  !!m.state.me.cloud,
                 )
               } else peer.current.sync(room)
             }
@@ -205,11 +234,20 @@ export function useHub() {
       closed = true
       window.clearTimeout(next)
       window.clearInterval(timer)
+      window.clearInterval(renewal)
       socket.current?.close()
     }
   }, [attempt, notify, send, wire, exitPeer])
   const active = useRef(matchId)
   active.current = matchId
+  const account = state?.me.cloud ? state.me.id : undefined
+  useEffect(() => {
+    if (account) void syncLocal(account, notify)
+  }, [account, notify])
+  // Badges earned in the round that just ended.
+  useEffect(() => {
+    if (account && !matchId) void syncRecords(account)
+  }, [account, matchId])
   useEffect(() => {
     const visibility = () => send({ type: 'away', value: document.hidden })
     document.addEventListener('visibilitychange', visibility)

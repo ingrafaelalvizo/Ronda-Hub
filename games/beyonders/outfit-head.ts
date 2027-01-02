@@ -1627,7 +1627,14 @@ function hood(k: Kit) {
     },
   )
 }
-export function drawHead(k: Kit, l: Look) {
+// `off`: the face without its helmet. A solid helmet becomes a part of its own, for the hands or the belt.
+const carried = (l: Look) => l.species !== 'droid' && (isClosed(l) || l.helmet === 'pilot')
+export function drawHead(k: Kit, l: Look, off = false) {
+  if (off && l.species !== 'droid') {
+    drawHead(k, { ...l, helmet: 'none' })
+    if (carried(l)) helmet(k.to('helm'), l)
+    return
+  }
   k.to('head')
   const cover = isClosed(l),
     f = faceOf(l)
@@ -1665,7 +1672,8 @@ export function drawHead(k: Kit, l: Look) {
         k.ball(ink.skin(0.85), q * 0.064, 0.158, -0.03, 0.066, 0.064, 0.064, { rough: 0.3 })
         eye(k, q * 0.07, 0.16, -0.038, 0.029, { size: 1.05, white: 0x2a2418 })
       }
-    else {
+    else if (!k.lite || l.helmet !== 'visor') {
+      // From afar the band of a visor hides the eyes.
       eyes(k, l, f)
       if (l.species !== 'horned' && l.species !== 'tendril')
         brows(k, l, f, l.species === 'elder' ? ink.hair() : undefined)

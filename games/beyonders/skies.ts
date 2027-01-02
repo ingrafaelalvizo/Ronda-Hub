@@ -147,7 +147,7 @@ export function paintPlanet(r: T.WebGLRenderer, biome: Biome, size: number, sun:
       float lit0 = clamp(dot(normalize(vec3(p, .35)), sun) * .7 + .45, 0., 1.);
       // Air glows outside the disc, strongest on the sunny side.
       float glow = exp(-max(0., d - 1.) * 30.) * step(1. - edge, d) * lit0;
-      col = air * glow * 1.15; a = glow * .6;
+      col = air * glow * .7; a = glow * .6;
       if (d < 1.) {
         vec3 n = vec3(p, sqrt(1. - d * d)), q = n; float t = seed;
         q.xz = mat2(cos(t), -sin(t), sin(t), cos(t)) * q.xz; q.xy = mat2(.92, -.39, .39, .92) * q.xy;
@@ -165,27 +165,31 @@ export function paintPlanet(r: T.WebGLRenderer, biome: Biome, size: number, sun:
         vec3 albedo = mix(water, ground, land);
         float l = dot(n, sun), day = smoothstep(-.08, .32, l);
         float shade = max(0., l) * (1. + clamp(slope * .035, -.45, .45) * land);
-        col = albedo * (shade * 1.55 + .006);
+        col = mix(vec3(dot(albedo, vec3(.3, .6, .1))), albedo, .72) * (shade * 1.05 + .005);
         // Sun glint on water.
-        vec3 hv = normalize(sun + vec3(0., 0., 1.)); col += vec3(1., .9, .75) * pow(max(0., dot(n, hv)), 90.) * (1. - land) * .8 * step(.01, sea);
+        vec3 hv = normalize(sun + vec3(0., 0., 1.)); col += vec3(1., .9, .75) * pow(max(0., dot(n, hv)), 60.) * (1. - land) * .22 * step(.01, sea);
         // Cloud bands and storms with their own shadow.
         vec3 cp = q * 2.6 + vec3(0., seed * 3., 0.); cp += vec3(fbm(cp * 1.2), 0., fbm(cp * 1.2 + 5.)) * 1.3;
         float cl = smoothstep(1.02 - cover * .62, 1.3 - cover * .55, fbm(vec3(cp.x, cp.y * 2.3, cp.z)) + .34 * fbm(cp * 5.));
         float cs = smoothstep(1.02 - cover * .62, 1.3 - cover * .55, fbm(vec3(cp.x, cp.y * 2.3, cp.z) + sun * .05) + .34 * fbm(cp * 5.));
         col *= 1. - cs * .4;
-        vec3 mist = kind == 3 ? vec3(.16, .1, .09) : kind == 1 ? vec3(.95, .76, .55) : vec3(.95, .97, 1.);
+        vec3 mist = kind == 3 ? vec3(.16, .1, .09) : kind == 1 ? vec3(.62, .47, .34) : kind == 2 ? vec3(.36, .42, .48) : vec3(.6, .63, .68);
         col = mix(col, mist * (max(0., l) * 1.45 + .01), cl * (kind == 3 ? .7 : .88));
         if (kind == 3) {
           float crack = smoothstep(.73, .86, ridge(q * 5. + warp * .9 + seed)) * smoothstep(.42, .6, fbm(q * 3. + 9.));
-          col += night * crack * (1. - cl * .8) * 1.15;
+          float vein = smoothstep(.8, .93, ridge(q * 11. + warp * 1.6 + seed));
+          col += night * crack * (1. - cl * .8) * (.12 + 1.5 * pow(rough, 3.) + vein * 1.2) + vec3(1., .5, .15) * crack * vein * .8;
         } else {
           // Towns burn on the dark side.
           float town = smoothstep(.62, .78, fbm(q * 9. + 21.)) * step(.74, h3(floor(q * 210.))) * land;
-          col += night * town * (1. - day) * (1. - cl) * 1.1;
+          col += night * town * (1. - day) * (1. - cl) * .8;
+          // Burning fronts, with smoke drifting off them
+          float front = smoothstep(.56, .68, fbm(q * 5.5 + 33.)) * smoothstep(.5, .6, fbm(q * 1.7 + 50.)) * (kind == 2 ? .5 : land);
+          col *= 1. - front * .5; col += vec3(1., .3, .06) * front * smoothstep(.6, .9, ridge(q * 17. + 3.)) * (.25 + .9 * (1. - day)) * (1. - cl * .7);
         }
         float rim = pow(1. - n.z, 3.2);
-        col = mix(col, air * (max(0., l + .12) * 1.25), clamp(rim * 1.05, 0., .92));
-        a = 1.; float soft = smoothstep(1., 1. - edge * 2., d); col = mix(air * glow * 1.15 + col * .2, col, soft);
+        col = mix(col, air * (max(0., l + .12) * .85), clamp(rim * 1.05, 0., .92));
+        a = 1.; float soft = smoothstep(1., 1. - edge * 2., d); col = mix(air * glow * .7 + col * .2, col, soft);
       }
       gl_FragColor = vec4(col, a);
     }`,
@@ -206,12 +210,12 @@ export function paintPlanet(r: T.WebGLRenderer, biome: Biome, size: number, sun:
 }
 export const nebulae: Record<PlanetId, { a: number; b: number; dust: number; power: number; seed: number }> =
   {
-    solace: { a: 0x1f4fa8, b: 0x58c8d8, dust: 0.4, power: 0.5, seed: 2.2 },
-    kharat: { a: 0x8a3c18, b: 0xe0a050, dust: 0.6, power: 0.55, seed: 13.1 },
-    veyra: { a: 0x145a4a, b: 0x7ad08a, dust: 0.5, power: 0.5, seed: 24.7 },
-    nerith: { a: 0x28407a, b: 0x8a9ad8, dust: 0.45, power: 0.5, seed: 37.4 },
-    morrow: { a: 0x7a1414, b: 0xe0562a, dust: 0.75, power: 0.75, seed: 48.8 },
-    hyoth: { a: 0x3a2a88, b: 0xa070e0, dust: 0.5, power: 0.6, seed: 61.5 },
+    solace: { a: 0x1c3a66, b: 0xc09470, dust: 0.9, power: 0.5, seed: 2.2 },
+    kharat: { a: 0x54301c, b: 0xd09a5c, dust: 0.94, power: 0.5, seed: 13.1 },
+    veyra: { a: 0x123f38, b: 0x8fae80, dust: 0.92, power: 0.44, seed: 24.7 },
+    nerith: { a: 0x1f3050, b: 0x8c9fbc, dust: 0.9, power: 0.46, seed: 37.4 },
+    morrow: { a: 0x521a16, b: 0xd06a3e, dust: 0.96, power: 0.5, seed: 48.8 },
+    hyoth: { a: 0x261f52, b: 0x6f86c0, dust: 0.97, power: 0.4, seed: 61.5 },
   }
 export function paintNebula(r: T.WebGLRenderer, id: PlanetId, width: number) {
   const n = nebulae[id]
@@ -226,9 +230,13 @@ export function paintNebula(r: T.WebGLRenderer, id: PlanetId, width: number) {
       float band = exp(-pow(dot(d, axis) * 2.3, 2.));
       vec3 p = d * 2.2 + seed, w = vec3(fbm(p), fbm(p + 4.), fbm(p + 8.));
       float gas = pow(fbm(p + w * 1.6), 2.2), veil = pow(fbm(p * 2.1 - w * 1.2 + 3.), 3.);
-      float dark = smoothstep(.42, .78, fbm(p * 1.7 + w * 2.4 + 9.));
+      // Wide banks of dust with torn lanes through the brightest gas.
+      float bank = fbm(p * .9 + w * .8 + 20.), lane = ridge(p * 1.25 + w * 1.9 + 5.);
+      float dark = clamp(smoothstep(.4, .62, bank) * .85 + smoothstep(.66, .86, lane) * (.35 + band), 0., 1.);
       vec3 c = a * gas * (1.1 + band * 1.6) + b * veil * (.7 + band * 2.2);
-      c *= mix(1., .12, dark * dust); c *= power;
+      c *= mix(1., .05, dark * dust); c *= power;
+      // Glowing edges where light leaks around a bank
+      c += b * power * .5 * smoothstep(.1, .45, dark) * smoothstep(.8, .45, dark) * pow(gas + veil, 1.4) * (.3 + band);
       c += vec3(.55, .6, .72) * band * pow(fbm(d * 9. + 2.), 2.) * .1 * (1. - dark * dust);
       // Faint stars that never twinkle. The bright ones are separate points.
       float cell = h3(floor(d * 420.)); c += vec3(.8, .88, 1.) * step(.9965, cell) * (cell - .9965) * 90. * (1. - dark * dust * .8);

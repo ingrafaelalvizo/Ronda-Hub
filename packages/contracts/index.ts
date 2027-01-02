@@ -1,4 +1,5 @@
 import type { Player, GameOptions, Score } from '../game-sdk/index'
+import type { SyncStatus } from './progress'
 
 export type Privacy = 'public' | 'friends' | 'private'
 export type Phase = 'lobby' | 'playing' | 'finished'
@@ -76,7 +77,8 @@ export interface Invitation {
 }
 export interface HubState {
   me: User
-  googleSignIn?: boolean
+  googleSignIn?: boolean // accounts by email or Google are available here
+  sync?: SyncStatus // only for those accounts
   temporary?: boolean
   friends: Friend[]
   incoming: Player[]
@@ -146,6 +148,7 @@ export type ClientMessage =
   | { type: 'game'; matchId: string; data: unknown }
   | { type: 'peer'; roomId: string; to: string; data: string }
   | { type: 'peerFinish'; matchId: string; scores: Score[] }
+  | { type: 'token'; idToken: string } // answers a token request, or renews it before it expires
 export type ServerMessage =
   | { type: 'state'; state: HubState }
   | { type: 'peer'; roomId: string; from: string; data: string }
@@ -154,8 +157,11 @@ export type ServerMessage =
   | { type: 'game'; matchId: string; data: unknown }
   | { type: 'error' | 'notice'; message: string }
   | { type: 'quick'; from: Player; index: number }
+  | { type: 'token' } // the server needs a fresh Firebase ID token from this player
 
 // Same-origin HTTP with cookie. GET /api/me, JSON POST /api/guest {name,avatar},
 // /api/login {handle,password}, /api/register {password}, /api/logout {}.
 // A newer socket supersedes the older one (close 4001). Expired session closes 4003.
-export type SessionResponse = { me: User | null; error?: string }
+// /api/firebase {idToken} opens an account session. offer: this guest has progress of their own on the server.
+// fresh: the account had none. /api/carry {guest} answers the offer. /api/progress holds the saves.
+export type SessionResponse = { me: User | null; error?: string; offer?: boolean; fresh?: boolean }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { roles, type Role } from './data'
 import { presetsFor } from './look'
 import { Sim } from './sim'
+import { takeOff } from './takeoff'
 
 function open(rivalry = 'on') {
   const sim = new Sim(
@@ -21,6 +22,7 @@ function open(rivalry = 'on') {
       powers: roles[role].powers.slice(0, 2),
       ...extra,
     })
+    takeOff(sim, id)
   }
   const run = (secs: number, until?: () => boolean) => {
     for (let i = 0; i < secs * 60 && !until?.(); i++) sim.tick(1 / 60)
@@ -89,13 +91,13 @@ describe('fights between players', () => {
     g.enlist('a', 'trooper')
     g.enlist('b', other)
     g.run(1)
-    const f = g.sim.field('planet:solace'),
-      pad = { x: 0, z: 0 }
+    const pad = { x: 0, z: 0 }
     for (const id of ['a', 'b']) {
       g.sim.beamTo(g.at(id), 'planet:solace', pad.x + (id === 'b' ? 3 : 0), pad.z)
       g.run(7, () => !g.at(id).beam)
     }
-    const a = g.at('a').actor,
+    const f = g.sim.field('planet:solace'),
+      a = g.at('a').actor,
       b = g.at('b').actor,
       hp = b.hp
     expect(f.actors.get('b')).toBe(b)

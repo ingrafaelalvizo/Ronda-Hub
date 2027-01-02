@@ -18,5 +18,5 @@ const db = new PGlite({
 })
 const store = new Store(mkdtempSync(join(tmpdir(), 'ronda-')), db)
 await store.init()
-const { server } = service(store, await firebaseProfiles(), { hosted: true })
+const { server } = service(store, await firebaseProfiles({ hosted: true }), { hosted: true })
 export default server

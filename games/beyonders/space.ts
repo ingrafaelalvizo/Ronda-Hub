@@ -13,6 +13,7 @@ import {
   type ShipGun,
   type Side,
   type V3,
+  type StationId,
 } from './data'
 import {
   ahead,
@@ -72,6 +73,7 @@ export type Ship = {
   killer?: string
   inspected: boolean
   parked: boolean
+  berth?: { st: StationId; pad: number } // where it stands in a hangar
   docked: boolean
   seen: boolean[] // opened crates
   looted: boolean[]

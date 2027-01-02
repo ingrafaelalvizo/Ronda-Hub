@@ -426,7 +426,11 @@ export function makeJob(c: Ctx, kind?: JobKind): Job | undefined {
 // The first job waits close to home and teaches the basics of each faction.
 export function firstJob(c: Ctx): Job {
   const j = makeJob(c, c.faction === 'republic' ? 'inspect' : c.faction === 'separatist' ? 'invade' : 'hunt')!
-  if (c.faction === 'republic') j.steps[0].need = 1
+  if (c.faction === 'republic') {
+    j.brief = `Smugglers use the lanes near ${planets[c.here].name}. Hail a freighter, board it and check its papers.`
+    j.steps[0].text = 'Inspect a ship. Target one and press H'
+    j.steps[0].need = 1
+  }
   return j
 }
 export const stationName = (s: keyof typeof stations) => stations[s].name

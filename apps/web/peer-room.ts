@@ -1,8 +1,16 @@
 import type { ClientMessage, HubState, Room } from '../../packages/contracts'
 import { supportsSolo } from '../../packages/contracts/hosting'
+import {
+  cleanSave,
+  isCareerSave,
+  isPlayerSave,
+  trustHost,
+  type Json,
+} from '../../packages/contracts/progress'
 import type { Player, Score } from '../../packages/game-sdk'
 import type { HostReply, HostRequest } from './host-protocol'
 import { PeerLink } from './peer-link'
+import { openSlot, readWorld, worldKey, type Slot } from './saves'
 
 export type PeerStatus = {
   direct: string[]
@@ -22,6 +30,10 @@ type Channel = {
   since: number
   messages: number
   nextRefresh?: number
+  // Host side: a guest enters the simulation once their own progress arrived, or after a short wait.
+  ready: boolean
+  progress?: Json
+  nextProgress?: number
 }
 type Callbacks = {
   send: (message: ClientMessage) => void
@@ -48,6 +60,10 @@ export class PeerRoom {
   private ended?: Score[]
   private disconnected = false
   private closing = false
+  private slot: Promise<Slot>
+  private baseline?: Json // a guest's progress before this host touched it
+  private lastMatch = ''
+  private parted?: () => void
   private hostDetached = false
   private room: Room
   private hostId: string
@@ -59,11 +75,18 @@ export class PeerRoom {
     readonly me: string,
     private callbacks: Callbacks,
     restoring = false,
+    cloud = false,
   ) {
     this.hostId = room.peerHost!
     this.host = this.hostId === me
     this.room = room
     this.timer = window.setInterval(() => this.heartbeat(), 2000)
+    this.slot = openSlot(me, room.game, cloud, callbacks.notify)
+    if (!this.host && isPlayerSave(room.game))
+      void this.slot.then((slot) => {
+        this.baseline = slot.data
+        this.bring()
+      })
     if (restoring && this.host && room.matchId) {
       // Reloading the host tab destroys its worker. Never silently restart a round in progress.
       this.callbacks.send({ type: 'end' })
@@ -101,7 +124,7 @@ export class PeerRoom {
 
   private roster(): Player[] {
     return this.room.members
-      .filter((p) => !p.waiting && (p.id === this.me || this.links.has(p.id)))
+      .filter((p) => !p.waiting && (p.id === this.me || this.links.get(p.id)?.ready))
       .map(({ id, name, avatar, handle }) => ({ id, name, avatar, handle }))
   }
   sync(room: Room, initial = false) {
@@ -130,6 +153,7 @@ export class PeerRoom {
           lastSeen: Date.now(),
           since: 0,
           messages: 0,
+          ready: !this.host || !isPlayerSave(room.game),
         })
       if (
         !this.host &&
@@ -140,41 +164,64 @@ export class PeerRoom {
       }
     }
 
+    if (old.matchId) this.lastMatch = old.matchId
     if (initial || old.matchId !== room.matchId) {
-      this.stopWorker()
+      void this.stopWorker()
+      if (!room.matchId) void this.slot.then((slot) => slot.flush())
       this.ended = undefined
       this.seq = 0
       for (const ch of this.links.values()) ch.lastFrame = ch.lastView = ch.lastInput = 0
       if (room.matchId && !waiting) {
         if (this.host) this.startWorker(room)
-        else this.transmit(this.hostId, { kind: 'refresh', matchId: room.matchId })
+        else {
+          this.bring()
+          this.transmit(this.hostId, { kind: 'refresh', matchId: room.matchId })
+        }
       }
     } else if (room.matchId) {
       if (this.host && this.ended && restored) this.finish(this.ended)
       else if (this.host && JSON.stringify(old.members) !== JSON.stringify(room.members))
         this.post({ type: 'players', players: this.roster() })
-      else if (!this.host && restored) this.transmit(this.hostId, { kind: 'refresh', matchId: room.matchId })
+      else if (!this.host && restored) this.bring()
+      if (!this.host && restored) this.transmit(this.hostId, { kind: 'refresh', matchId: room.matchId })
     }
+    if (this.host && room.matchId)
+      for (const ch of this.links.values()) if (!ch.ready) window.setTimeout(() => this.admit(ch), 2500)
     this.publish()
   }
 
   private post(request: HostRequest) {
     this.worker?.postMessage(request)
   }
+  // A guest hands the host their own progress. Nobody else in the room sees it.
+  private bring() {
+    if (isPlayerSave(this.room.game))
+      void this.slot.then((slot) => this.transmit(this.hostId, { kind: 'progress', body: slot.data ?? null }))
+  }
+  private saves() {
+    return Object.fromEntries([...this.links].flatMap(([id, ch]) => (ch.progress ? [[id, ch.progress]] : [])))
+  }
+  private admit(ch: Channel) {
+    if (ch.ready) return
+    ch.ready = true
+    this.post({ type: 'players', players: this.roster(), saves: this.saves() })
+  }
+  private async keep(id: string, data: unknown, matchId: string) {
+    if (id === this.me) return (await this.slot).save(data)
+    const ch = this.links.get(id)
+    const progress = cleanSave(this.room.game, data)
+    if (!ch || !progress) return
+    ch.progress = progress
+    this.transmit(id, { kind: 'save', matchId, body: progress })
+  }
   private startWorker(room: Room) {
     if (!supportsSolo(room.game) || !room.matchId) return
-    const players = this.roster(),
-      player = players.find((p) => p.id === this.me)!
-    this.saveKey = 'ronda-host/' + this.me + '/' + room.game
-    let save: unknown
-    try {
-      save = JSON.parse(localStorage.getItem(this.saveKey) ?? 'null') ?? undefined
-    } catch {
-      this.callbacks.notify('Could not load this browser’s hosted game save.')
-    }
+    const { matchId, game, options } = room,
+      career = isCareerSave(game)
+    this.saveKey = worldKey(this.me, game, true)
 
     const fail = () => {
-      this.stopWorker()
+      void this.stopWorker()
       this.callbacks.notify('The host simulation stopped. Try a rematch or a server room.')
       this.finish([])
     }
@@ -224,7 +271,14 @@ export class PeerRoom {
             if (view) this.post({ type: 'received', id: m.id })
             break
           }
+          case 'progress':
+            void this.keep(m.id, m.data, matchId)
+            break
           case 'save':
+            if (career) {
+              void this.keep(this.me, m.data, matchId)
+              break
+            }
             try {
               localStorage.setItem(this.saveKey, JSON.stringify(m.data))
             } catch {
@@ -232,21 +286,28 @@ export class PeerRoom {
             }
             break
           case 'finish':
-            this.stopWorker()
+            void this.stopWorker()
             this.finish(m.scores)
             break
           case 'error':
             fail()
         }
       }
-      this.post({
-        type: 'start',
-        game: room.game,
-        options: room.options,
-        player,
-        players,
-        matchId: room.matchId,
-        save,
+      void this.slot.then((slot) => {
+        if (this.worker !== worker) return
+        const players = this.roster(),
+          player = players.find((p) => p.id === this.me)!
+        const own = !career && slot.data ? { [this.me]: slot.data } : {}
+        this.post({
+          type: 'start',
+          game,
+          options,
+          player,
+          players,
+          matchId,
+          save: career ? slot.data : readWorld(this.saveKey),
+          saves: { ...this.saves(), ...own },
+        })
       })
     } catch {
       fail()
@@ -254,23 +315,50 @@ export class PeerRoom {
   }
   private stopWorker() {
     const worker = this.worker
-    if (!worker) return
+    if (!worker) return Promise.resolve()
     this.worker = undefined
     // Let games flush their last checkpoint on leave. The worker closes itself afterwards.
-    const key = this.saveKey
-    const timeout = window.setTimeout(() => worker.terminate(), 1500)
-    worker.onerror = () => worker.terminate()
+    const key = this.saveKey,
+      matchId = this.matchId || this.lastMatch,
+      career = isCareerSave(this.room.game)
+    let done = () => {}
+    const stopped = new Promise<void>((resolve) => (done = resolve))
+    const timeout = window.setTimeout(() => {
+      worker.terminate()
+      done()
+    }, 1500)
+    worker.onerror = () => {
+      worker.terminate()
+      done()
+    }
     worker.onmessage = ({ data }: MessageEvent<HostReply>) => {
-      if (data.type === 'save') {
+      if (data.type === 'progress') void this.keep(data.id, data.data, matchId)
+      if (data.type === 'save' && career) void this.keep(this.me, data.data, matchId)
+      else if (data.type === 'save') {
         try {
           localStorage.setItem(key, JSON.stringify(data.data))
         } catch {
           this.callbacks.notify('Could not save the last checkpoint.')
         }
       }
-      if (data.type === 'closed') window.clearTimeout(timeout)
+      if (data.type === 'closed' || data.type === 'finish' || data.type === 'error') {
+        window.clearTimeout(timeout)
+        done()
+      }
     }
     worker.postMessage({ type: 'leave' } satisfies HostRequest)
+    return stopped
+  }
+  // Called before telling the lobby that this player leaves, while the others can still be reached.
+  async settle() {
+    if (!this.matchId || !isPlayerSave(this.room.game) || this.disconnected) return
+    const limit = new Promise<void>((resolve) => window.setTimeout(resolve, 700))
+    if (this.host) await Promise.race([this.stopWorker(), limit])
+    else {
+      const saved = new Promise<void>((resolve) => (this.parted = resolve))
+      this.transmit(this.hostId, { kind: 'part', matchId: this.matchId })
+      await Promise.race([saved, limit])
+    }
   }
   private finish(scores: Score[]) {
     this.ended = scores
@@ -393,7 +481,24 @@ export class PeerRoom {
       this.publish()
       return
     }
+    if (m.kind === 'progress' && this.host && isPlayerSave(this.room.game)) {
+      if (ch.nextProgress && ch.nextProgress > now) return
+      ch.nextProgress = now + 400
+      // The simulation already has this player. What they bring only counts on arrival.
+      if (!ch.ready || !this.matchId) ch.progress = cleanSave(this.room.game, m.body) ?? ch.progress
+      this.admit(ch)
+      return
+    }
+    if (m.kind === 'save' && !this.host && m.matchId && [this.matchId, this.lastMatch].includes(m.matchId)) {
+      void this.accept(m.body)
+      return
+    }
     if (!this.matchId || m.matchId !== this.matchId) return
+    if (m.kind === 'part' && this.host && isPlayerSave(this.room.game)) {
+      ch.ready = false
+      this.post({ type: 'players', players: this.roster() })
+      return
+    }
     if (rtc && m.kind === 'detached' && !this.host) {
       this.hostDetached = true
       this.publish()
@@ -434,6 +539,16 @@ export class PeerRoom {
       if (m.kind === 'frame') this.callbacks.event(m.body)
       else this.callbacks.view(this.matchId, m.body)
     }
+  }
+  private async accept(body: unknown) {
+    const { game } = this.room
+    let data = isPlayerSave(game) ? cleanSave(game, body) : undefined
+    if (data && game === 'ocean') {
+      const { creatureSchema } = await import('../../games/ocean/save')
+      data = creatureSchema.safeParse(data).data
+    }
+    if (data && trustHost(game, this.baseline, data)) (await this.slot).save(data)
+    this.parted?.()
   }
   private ping() {
     this.transmit(this.hostId, { kind: 'ping', at: Date.now() })
@@ -485,7 +600,7 @@ export class PeerRoom {
   close() {
     this.closing = true
     clearInterval(this.timer)
-    this.stopWorker()
+    void this.stopWorker().then(async () => (await this.slot).close())
     for (const ch of this.links.values()) {
       if (ch.direct) ch.link?.send(JSON.stringify({ kind: 'bye', matchId: this.matchId }))
       ch.link?.close()

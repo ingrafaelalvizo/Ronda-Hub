@@ -1,36 +1,66 @@
-# Cloud profiles for Ronda
+# Player accounts
 
-Cloud access is **off by default**. Running the site, building it and running the tests require no Firebase credentials. There is no automatic migration of existing accounts or saves.
+Players can use Ronda as a guest, or create an account with an email and password or with Google. An account keeps the nickname, favorites, results and game progress on every computer.
 
-## What players can save
+Accounts are **off by default**. Guests and local player-ID accounts work without Firebase, and so do builds and tests.
 
-When enabled, open **My profile → Continue with Google** from a guest profile in the hub. The first login to a new profile uses the guest's current nickname and avatar. **Save profile** queues a nickname and avatar update. A Google profile has its own player ID. Guest friends and projects stay with the guest account. Save a guest account locally first if you need to return to it.
+## Turn accounts on
 
-OceanSurvival keeps **one creature per Google account**. Leave the room while alive to keep it. Longer games also checkpoint every five minutes and at the end of the match. In a new game, choose **Resume** on the selection screen to use your animal, growth, color, markings, migration and Prime progress. Hatching a new animal will replace the slot at the next living checkpoint. A death or a diver session leaves the last checkpoint intact. Each player can resume only before their first spawn in a match.
+Do these steps once, in this order.
 
-The server starts a resumed creature in its home region with fresh health and stamina. It does not store coordinates, combat, scores, the world, other players, images, audio or files in Firebase. Skins are built-in color and pattern IDs. Normal gameplay, guests and local password accounts continue to use the existing Ronda server and embedded database.
+1. **Publish the access rules.** Open the [Firestore rules](https://console.firebase.google.com/project/ronda-hub/firestore/rules) of `ronda-hub`, replace the text with [infra/firestore.rules](../infra/firestore.rules) and choose **Publish**. If other apps share this database, add only the `rondaPlayers` block to your existing rules. Until the rules are published, sign-in works, but progress stays on the server and players see a short notice.
+2. **Add your site address.** Under [Authentication → Settings → Authorized domains](https://console.firebase.google.com/project/ronda-hub/authentication/settings), add the domain of your public site. `localhost` is already there. Add `127.0.0.1` as well if you want the Google button to work at that address. Email and password work at any address.
+3. **Turn them on for this computer.** Put these lines in `.env.local` in the project folder, and restart Ronda. Git ignores this file.
 
-## Enable later
+   ```
+   RONDA_FIREBASE_ENABLED=1
+   RONDA_FIREBASE_API_KEY=your-web-api-key
+   ```
 
-1. In the [ronda-hub Firebase console](https://console.firebase.google.com/project/ronda-hub/overview), enable [Google sign-in](https://firebase.google.com/docs/auth/web/google-signin) and authorize the host name of the site. For local testing, add the exact host you use, such as `127.0.0.1`.
-2. Create the default Cloud Firestore database in production mode if needed. Keep direct client reads and writes to `rondaProfiles` denied. See [Firebase access rules](https://firebase.google.com/docs/firestore/security/get-started). The [example rules](../infra/firestore.rules) are for a dedicated database. In a shared database, preserve existing rules and check that no broader allow rule grants access to this collection. Only the server uses Firestore, through Admin SDK credentials and IAM.
-3. Configure [Application Default Credentials](https://firebase.google.com/docs/admin/setup) on the Node host with permission to read and write Firestore documents. Prefer a managed service identity. If using a credentials file, keep it outside the project and set `GOOGLE_APPLICATION_CREDENTIALS` to its private path. Never place Admin credentials in browser code or Git.
-4. Set `RONDA_FIREBASE_API_KEY` on the server to the web key for the registered Ronda app. A local checkout can instead use this one line in an ignored root file named `.env.firebase.local`. The key is supplied to the browser for Google sign-in. It cannot authorize a save by itself.
-5. For a private playtest, set `RONDA_TEST_EMAILS` to a comma-separated list of approved Google email addresses. An empty list accepts all verified Google accounts. The server checks this list after Firebase Auth sign-in. It restricts Ronda profile access, not Firebase Auth account creation.
-6. Only when ready for live Auth and profile data, set the **server process** environment variable `RONDA_FIREBASE_ENABLED=1` and restart Ronda. Use HTTPS and set `APP_ORIGIN` to the exact public origin without a trailing slash for remote play. Keep one server instance and a persistent local data directory.
+4. **Turn them on for Vercel.** Add the same two variables to the project, plus `RONDA_GUEST_SECRET` if it is not there yet, and deploy again. A private service account key is not needed.
 
-### Vercel
+The web API key identifies the project and is sent to browsers. It does not give access to anybody's data.
 
-The import file for guest play leaves Firebase disabled. The Vercel function checks the HTTPS request host automatically. For future cloud access, set `RONDA_FIREBASE_ADMIN_JSON` as a **sensitive, server-only** variable containing the service account JSON for `ronda-hub`, or configure Application Default Credentials. A file path on your computer is inaccessible to Vercel. Keep Admin credentials out of Git, browser variables and the guest import file. Enable the flag only for the intended environment after configuring Auth and Firestore. Cloud sessions, pending writes and read caches are per instance. Functions can shut down before a delayed save completes. For reliable cloud saves, use the persistent server described above.
+To turn accounts off, set `RONDA_FIREBASE_ENABLED=0` and restart. Stored progress is kept.
 
-Google sign-in can create a Firebase Auth account. The browser exchanges a fresh ID token for an HttpOnly Ronda session and clears in-memory Firebase authentication. Cloud sessions expire after 12 hours or a server restart. To disable cloud access again, unset the flag and restart. Shutdown flushes pending saves. Existing Firebase data is retained.
+### Options
 
-## Storage and usage
+- `RONDA_TEST_EMAILS`: a list of emails separated by commas. Only these people can use an account, and they must confirm their email first. Leave it empty to let everybody in.
+- `APP_ORIGIN`: the exact public address when you run your own server behind HTTPS. Accounts refuse plain HTTP from other computers.
+- `RONDA_FIREBASE_ADMIN_JSON` or `GOOGLE_APPLICATION_CREDENTIALS`: optional Admin credentials. With them the server saves on its own instead of using each player's sign-in, refuses disabled accounts at once, and can import version 1 profiles from `rondaProfiles`. Keep them on the server and out of Git.
 
-The server [verifies each sign-in](https://firebase.google.com/docs/auth/admin/verify-id-tokens) and reads one document per player on their first sign-in to the running server. Reconnecting, switching games and reading the creature picker use memory. Signing in alone does not create a Firestore document. There are no Firebase listeners, analytics, storage uploads or per-frame writes.
+Real environment variables win over `.env.local` and `.env.firebase.local`. Tests never read those files.
 
-Each player uses a single versioned document under `rondaProfiles` keyed by a hash of the authenticated UID. Saving replaces this document. The server skips identical snapshots and combines edits over a five-minute interval. A graceful shutdown can flush a final pending change early. A crash can lose pending changes. Failed writes retry up to twice before waiting for another edit or shutdown.
+## What is stored
 
-For four people playing two hours each on one server, a changed checkpoint every five minutes would mean about **96 writes** plus any first or final changes and **four reads** on first sign-in. Compare this with the [published Firestore free quota](https://firebase.google.com/docs/firestore/quotas) of 20,000 writes and 50,000 reads per day on one free database. Other use in the same project also counts. Check usage in the console before increasing the test group.
+Each player has one document, `rondaPlayers/{their Firebase user id}`:
 
-Run `pnpm exec vitest run apps/server/cloud.test.ts games/ocean/ocean.test.ts` for isolated checks using a fake profile backend. No production data is needed.
+| Field                       | Content                                                                                                                                                              |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `avatar`            | Nickname and picture                                                                                                                                                 |
+| `favorites`, `recent`       | Game names                                                                                                                                                           |
+| `stats`                     | Rounds, best and last result, and badges per game                                                                                                                    |
+| `saves`                     | OceanSurvival animal, Beyonders character, records in Code Blue Hospital, Car Mechanic, Flight Crew, Skybreak and Paradox Lab, GalaxyKeepers medals, and goal titles |
+| `version`, `rev`, `updated` | Used to avoid overwriting newer data                                                                                                                                 |
+
+Studio projects, audio, level designs, shared worlds, rooms, chat, positions and friends are not uploaded. Friends and projects stay on the server where they were made. Firebase Auth keeps the email and password. Ronda's server never receives the password and does not store the email.
+
+## How saving works
+
+- A change is sent about three seconds later. While somebody keeps playing, there is at most one write every 25 seconds. Equal data is not sent.
+- Leaving a room, disconnecting, signing out and a normal shutdown send the rest immediately.
+- When two devices changed the same game, the save with more progress stays, and the player is told.
+- Without a connection, progress stays in the server's database (or in the browser for solo games) and is sent later.
+- Signing up as a guest keeps the same player. If the account and the guest both have progress, Ronda asks what to do.
+- The profile shows **Saved**, **Saving**, **Not in the cloud yet** or **Only on this device**.
+
+One hour of steady play is at most about 145 writes per player, and usually far fewer. Compare this with the [free Firestore quota](https://firebase.google.com/docs/firestore/quotas).
+
+## Limits to know about
+
+- Solo and browser-hosted games run on a player's computer, so that player could change their own progress. The server checks its size and shape. A browser host could also report extra progress for a guest, but it cannot replace a save with a clearly smaller one.
+- Vercel can stop a function before a delayed write. Leaving a room saves at once, so at most the last seconds of play are at risk. A server that keeps running does not have this limit.
+
+## Check it
+
+`pnpm exec vitest run apps` and `pnpm exec playwright test account` use a fake Firebase on this computer. They never contact the real project.

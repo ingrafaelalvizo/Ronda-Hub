@@ -17,22 +17,27 @@ import {
   type DeckId,
   type Deck,
   type PlanetId,
+  type Side,
   type StationId,
   type Tool,
   type V3,
 } from './data'
 import { Cosmos, sunOf } from './cosmos'
 import { Crowd, type Body } from './crowd'
-import { decks, zoneAt } from './decks'
+import { areaAt, decks, zoneAt } from './decks'
 import { DeckView } from './deckview'
 import { Feet } from './feet'
+import { boltColor } from './field'
 import { Fleet, shotSpeed, type Craft } from './fleet'
 import { specOf, type Quat } from './flight'
 import { ground } from './ground'
+import { GunFeel } from './gunfeel'
 import { Helm } from './helm'
 import { offers } from './offers'
+import { Moods, areaOf } from './moods'
 import { Overlay, type Blip, type Mark } from './overlay'
 import { PlanetView } from './planetview'
+import { actionOf, keyOf, prefs } from './prefs'
 import { sector, stationOf } from './sector'
 import { ShipModel } from './ship'
 import type { Link } from './link'
@@ -56,10 +61,14 @@ export const build =
   (w: World): Frame => {
     const outer = new T.Group(),
       cosmos = new Cosmos(w),
+      moods = new Moods(w),
       fleet = new Fleet(w),
       crowd = new Crowd(w),
       helm = new Helm(),
-      overlay = new Overlay(w.canvas.parentElement!)
+      overlay = new Overlay(w.canvas.parentElement!),
+      feel = new GunFeel()
+    w.camera.add(feel.rig)
+    link.first = prefs().startFirst
     outer.add(cosmos.root, fleet.root)
     w.scene.add(outer)
     w.controller.signal.addEventListener('abort', () => overlay.dispose())
@@ -98,6 +107,13 @@ export const build =
       tunnelAt = 0,
       lastSeat: string | undefined,
       fov = 62,
+      ventAt = -9,
+      firedAt = -9,
+      gunsAt = 0,
+      frames = 0,
+      hush = 1,
+      deckSide: Side = 'free',
+      aiming = false,
       pips: { pip?: T.Vector3; on?: string } = {},
       gunYaw = 0,
       gunPitch = 0,
@@ -128,8 +144,14 @@ export const build =
     )
     crowd.mine = body
     const send = (d: Record<string, unknown>) => w.send(d)
-    const tool = (): Tool => link.profile?.gear.tool ?? 'rifle'
+    // Hands can also hold a borrowed weapon, or nothing at all.
+    const tool = (): Tool | null => (view?.me.ready ? view.me.tool : (link.profile?.gear.tool ?? 'rifle'))
+    const gun = () => {
+      const k = tool()
+      return k && k !== 'saber' ? guns[k] : undefined
+    }
     const typing = () => !!link.panel || w.props.paused
+    const shake = (n: number) => w.shake(n * prefs().shake)
 
     // ---- Events ----
     const stop = w.props.subscribe((e: Event) => {
@@ -169,12 +191,18 @@ export const build =
           link.hurts.push({ a: Math.atan2(e.x - body.pos.x, e.z - body.pos.z) + Math.PI - yaw, t: now })
           if (link.hurts.length > 6) link.hurts.shift()
           body.hurt = 1
-          w.shake(Math.min(0.5, 0.12 + e.n * 0.008))
+          shake(Math.min(0.5, 0.12 + e.n * 0.008))
           return w.sfx('thud', undefined, { gain: 0.5 })
         }
+        case 'cooled':
+          if (e.ok) {
+            link.hot = 0
+            ventAt = -9
+          }
+          return w.sfx(e.ok ? 'success' : 'error', undefined, { gain: 0.45, rate: e.ok ? 1.5 : 0.8 })
         case 'shove':
           feet?.shove(e.x, e.y, e.z)
-          return w.shake(0.4)
+          return shake(0.4)
       }
     })
     w.controller.signal.addEventListener('abort', stop)
@@ -186,13 +214,18 @@ export const build =
         if (link.preview && e.buttons) orbit -= e.movementX * 0.008
         return
       }
-      const k = link.sense * (w.camera.fov / 62)
+      const set = prefs(),
+        dy = set.invertY ? -e.movementY : e.movementY,
+        k = set.sense * (w.camera.fov / set.fov) * (feet && feet.aim > 0.5 ? set.aimSense : 1)
       if (!view?.me.ready) return
-      if (view.me.seat === 'pilot') helm.mouse(e.movementX, e.movementY, link.sense)
+      if (view.me.seat === 'pilot') helm.mouse(e.movementX, dy, set.sense)
       else if (view.me.seat?.startsWith('gun:')) {
         gunYaw -= e.movementX * 0.0022 * k
-        gunPitch = clamp(gunPitch - e.movementY * 0.0022 * k, -1.3, 1.3)
-      } else feet?.look(e.movementX, e.movementY, k)
+        gunPitch = clamp(gunPitch - dy * 0.0022 * k, -1.3, 1.3)
+      } else if (feet) {
+        feet.look(e.movementX, dy, k)
+        feel.look(e.movementX * k, dy * k)
+      }
     }
     w.onLook = undefined
     const startHold = (key: string, need: number) => {
@@ -212,14 +245,17 @@ export const build =
       if (!view?.me.ready || typing()) return
       const me = view.me,
         pilot = me.seat === 'pilot'
-      if (k === 'KeyE' && link.prompt && link.prompt.press !== 'H')
+      if (me.dead !== undefined) return
+      const act = actionOf(k)
+      if (act === 'aid' && link.prompt && link.prompt.press !== 'H')
         return startHold(link.prompt.key, link.prompt.need)
-      if (k === 'KeyM') return link.open('map')
-      if (k === 'KeyJ') return (send({ type: 'board' }), link.open('jobs'))
-      if (k === 'KeyP') return link.open('crew')
-      if (k === 'KeyU') return link.open('wardrobe')
-      if (k === 'F1' || k === 'Slash') return link.open('help')
-      if (k === 'KeyV') {
+      if (act === 'map') return link.open('map')
+      if (act === 'jobs') return (send({ type: 'board' }), link.open('jobs'))
+      if (act === 'crew') return link.open('crew')
+      if (act === 'kit') return link.open('kit')
+      if (act === 'look' && !me.down) return link.open('wardrobe')
+      if (act === 'help' || k === 'Slash') return link.open('help')
+      if (act === 'view') {
         if (me.seat && me.place.startsWith('ship:')) link.cockpit = !link.cockpit
         else link.first = !link.first
         return link.tell()
@@ -258,12 +294,39 @@ export const build =
         if (k === 'KeyF') send({ type: 'stand' })
         return
       }
-      if (k === 'KeyH' && me.place.startsWith('planet:')) return startHold('beamup', 2.2)
-      if (k === 'KeyR') {
-        send({ type: 'reload' })
-        return w.sfx('reload', undefined, { gain: 0.5 })
+      if (me.down > 0) return
+      if (me.rest) {
+        // Any wish to move gets you up again.
+        if (act === 'sit' || ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(k)) send({ type: 'stand' })
+        return
       }
-      if (k === 'KeyX') {
+      if (act === 'beam' && me.place.startsWith('planet:')) return startHold('beamup', 2.2)
+      if (k === 'KeyC' && prefs().crouchToggle && feet) feet.sneak = !feet.sneak
+      if (act === 'sit') {
+        if (!feet?.ground) return
+        const n = bench()
+        bodyYaw = feet.yaw
+        move(true)
+        return send({ type: 'rest', at: n < 0 ? 'floor' : 'bench', n })
+      }
+      if (act === 'helmet') {
+        w.sfx('servo', undefined, { gain: 0.5, rate: 1.9 })
+        return send({ type: 'helmet', on: me.bare })
+      }
+      if (act === 'drop') {
+        if (!me.tool) return
+        move(true)
+        w.sfx('thud', undefined, { gain: 0.3, rate: 1.6 })
+        return send({ type: 'putdown' })
+      }
+      if (act === 'vent') {
+        if (!gun() || (!me.vent && link.hot < 0.08)) return
+        if (!me.vent) ventAt = now
+        send({ type: 'vent' })
+        return me.vent ? undefined : w.sfx('reload', undefined, { gain: 0.5 })
+      }
+      if (act === 'draw') {
+        if (!me.tool) return
         link.drawn = !link.drawn
         calmAt = link.drawn ? 1e9 : 0
         send({ type: 'draw', on: link.drawn })
@@ -272,11 +335,13 @@ export const build =
           rate: 1.6,
         })
       }
-      if (k === 'KeyQ' || k === 'KeyG') {
-        const i = k === 'KeyQ' ? 0 : 1,
+      if (k === 'Mouse2' && prefs().aimToggle && gun()) aiming = !aiming
+      if (act === 'power1' || act === 'power2') {
+        const i = act === 'power1' ? 0 : 1,
           p = link.profile?.gear.powers[i]
         if (!p) return
         usingAt = now
+        lastPower = i
         calmAt = now + 3
         move(true)
         if (!powers[p].hold && (me.cool[i] > 0 || me.energy < powers[p].cost))
@@ -292,9 +357,10 @@ export const build =
       if (emote) send({ type: 'emote', e: emote })
     }
     w.onUp = (k) => {
-      if (k === 'KeyE' || k === 'KeyH') endHold()
-      if (k === 'KeyQ') send({ type: 'power', i: 0, on: false })
-      if (k === 'KeyG') send({ type: 'power', i: 1, on: false })
+      const act = actionOf(k)
+      if (act === 'aid' || act === 'beam') endHold()
+      if (act === 'power1') send({ type: 'power', i: 0, on: false })
+      if (act === 'power2') send({ type: 'power', i: 1, on: false })
       if (k === 'Mouse2' && blocking) {
         blocking = false
         send({ type: 'block', on: false })
@@ -303,6 +369,20 @@ export const build =
     w.onWheel = (d) => {
       if (link.preview) link.spin = clamp(link.spin * (d > 0 ? 1.1 : 0.9), 0.4, 1.6)
       else link.scope = clamp(link.scope + (d > 0 ? 0.1 : -0.1), -0.5, 0.8)
+    }
+    // The nearest free cushion, or -1 for the floor.
+    function bench() {
+      const seats = deck && !view!.me.place.startsWith('planet:') ? deck.plan.seats : undefined
+      let best = -1,
+        near = 2.1
+      seats?.forEach((s, i) => {
+        const d = Math.hypot(s.x - feet!.x, s.z - feet!.z)
+        if (d >= near) return
+        for (const p of crowd.bodies.values()) if (Math.hypot(p.pos.x - s.x, p.pos.z - s.z) < 0.5) return
+        near = d
+        best = i
+      })
+      return best
     }
     function lock() {
       const me = view!.me,
@@ -367,6 +447,7 @@ export const build =
     }
     // ---- Places ----
     function leavePlanet() {
+      link.pin = undefined
       world?.view.dispose()
       world = undefined
     }
@@ -413,6 +494,7 @@ export const build =
       }
       crowd.terrain = feet?.terrain
       link.drawn = false
+      aiming = false
       calmAt = 0
       lastSeat = undefined
       link.tell()
@@ -444,20 +526,21 @@ export const build =
     function dress() {
       const p = link.profile
       if (!p || !view) return
-      const key = JSON.stringify([p.look, p.gear.tool])
+      const held = tool(),
+        key = JSON.stringify([p.look, held])
       if (key === worn) return
       worn = key
       body.id = crowd.me = view.me.id
-      if (avatar) avatar.set(p.look, p.gear.tool)
+      if (avatar) avatar.set(p.look, held)
       else {
-        avatar = new Avatar(p.look, p.gear.tool)
+        avatar = new Avatar(p.look, held)
         crowd.root.add(avatar.root)
         body.avatar = avatar
       }
-      if (hands) hands.set(p.look, p.gear.tool)
+      if (hands) hands.set(p.look, held)
       else {
-        hands = new Hands(p.look, p.gear.tool)
-        w.camera.add(hands.root)
+        hands = new Hands(p.look, held)
+        feel.rig.add(hands.root)
       }
     }
     function pose(me: View['me'], t: number): Pose {
@@ -484,11 +567,20 @@ export const build =
         aim: f.aim > 0.3,
         kick,
         sit: f.ride ? (f.ride.kind === 'bike' ? 'bike' : 'chair') : 'none',
-        down: me.down > 0,
+        down: me.down > 0 || me.dead !== undefined,
+        dead: me.dead !== undefined,
+        aid: me.aid?.[1] ?? 0,
+        rest: me.rest ?? 'none',
+        seatY: me.rest === 'bench' ? cushion() : undefined,
+        bare: me.bare,
+        empty: me.empty,
+        heat: link.hot,
         held: (['none', 'choke', 'freeze', 'whip', 'cuffed'] as const)[me.held] ?? 'none',
         jet: f.jet,
       })
     }
+    const cushion = () =>
+      deck?.plan.seats?.find((s) => Math.hypot(s.x - feet!.x, s.z - feet!.z) < 0.4)?.y ?? 0.46
     const acting: Record<string, Pose['act']> = {
       push: 'push',
       freeze: 'freeze',
@@ -505,16 +597,15 @@ export const build =
     function mineAct(me: View['me'], t: number): Pose['act'] {
       if (me.beam) return 'beam'
       if (holding && me.hold) return holding === 'beamup' ? 'hail' : 'interact'
-      if (me.reload > 0) return 'reload'
+      if (me.vent || now - ventAt < 0.25) return 'reload'
       const g = link.profile?.gear.powers
       if (!g || !usingAt) return 'none'
-      for (const [i, k] of (['KeyQ', 'KeyG'] as const).entries()) {
+      for (const [i, k] of [keyOf('power1'), keyOf('power2')].entries()) {
         const held = powers[g[i]].hold && w.keys.has(k) && me.energy > 2
         if (held) return acting[g[i]] ?? 'none'
       }
       if (t - usingAt < 0.6) {
-        const i = w.keys.has('KeyG') ? 1 : w.keys.has('KeyQ') ? 0 : lastPower
-        return acting[g[i]] ?? 'none'
+        return acting[g[lastPower]] ?? 'none'
       }
       return 'none'
     }
@@ -573,8 +664,8 @@ export const build =
         on: Body | undefined
       const own = Math.hypot(o.x - feet!.x, o.y - feet!.y - 1.5, o.z - feet!.z)
       for (const p of crowd.bodies.values()) {
-        if (p.v.f & F.down) continue
-        const tall = (p.avatar?.height ?? p.beast) ? 2.2 : 1.8
+        if (p.v.f & F.dead) continue
+        const tall = p.v.f & F.down ? 0.8 : (p.avatar?.height ?? p.beast) ? 2.2 : 1.8
         b.copy(p.pos).sub(o)
         const k = b.x * d.x + b.z * d.z,
           flat = d.x * d.x + d.z * d.z,
@@ -604,9 +695,9 @@ export const build =
           .normalize()
         return send({ type: 'fire', d: [r3(a.x), r3(a.y), r3(a.z)], x: f.ride.x, y: f.ride.y, z: f.ride.z })
       }
-      if (me.down > 0 || me.held || me.beam) return
+      if (me.down > 0 || me.dead !== undefined || me.held || me.beam) return
       if (t === 'saber') {
-        if (!press || now - swingAt < 0.38 || blocking) return
+        if (me.rest || !press || now - swingAt < 0.38 || blocking) return
         swings = now - swingAt < 0.9 ? (swings % 3) + 1 : 1
         swingAt = now
         calmAt = now + 7
@@ -620,17 +711,15 @@ export const build =
         if (f.ground) f.shove(-Math.sin(f.yaw) * 4.5, 0, -Math.cos(f.yaw) * 4.5)
         return
       }
-      if (!press) return
-      const g = guns[t]
-      if (now < shotAt || me.reload > 0) return
-      if (me.mag <= 0) {
-        shotAt = now + 0.35
-        w.sfx('empty')
-        return send({ type: 'reload' })
-      }
-      shotAt = now + 1 / (g.rate * (me.shield ? 1.35 : 1))
+      const g = gun()
+      if (!press || !g || me.rest || now < shotAt || me.vent || now - ventAt < 0.25) return
+      const fast = me.shield ? 1.35 : 1
+      // Keeping the rhythm between frames makes automatic fire sound and feel even.
+      shotAt = Math.max(shotAt + 1 / (g.rate * fast), now + 0.5 / (g.rate * fast))
+      firedAt = now
       calmAt = now + 7
       link.drawn = true
+      f.hush = 0.32
       bodyYaw = f.yaw
       const from = new T.Vector3(f.x, f.y + 1.4, f.z)
       if (f.first) hands?.muzzle(from)
@@ -639,14 +728,57 @@ export const build =
         from.set(f.x, f.y + 1.4, f.z)
       const { at } = sight(g.range)
       a.copy(at).sub(from).normalize()
+      const dir = a.clone()
       move(true)
-      send({ type: 'fire', d: [r3(a.x), r3(a.y), r3(a.z)], x: r2(from.x), y: r2(from.y), z: r2(from.z) })
+      send({
+        type: 'fire',
+        d: [r3(dir.x), r3(dir.y), r3(dir.z)],
+        x: r2(from.x),
+        y: r2(from.y),
+        z: r2(from.z),
+      })
+      // Show the shot now. The server decides what it hits.
+      const wide = g.spread * (f.aim > 0.5 ? 0.35 : 1)
+      for (let i = 0; i < g.pellets; i++) {
+        b.copy(dir)
+        b.x += (Math.random() - 0.5) * wide * 2
+        b.y += (Math.random() - 0.5) * wide * 2
+        b.z += (Math.random() - 0.5) * wide * 2
+        b.normalize()
+        const far = f.terrain.ray(from.x, from.y, from.z, b.x, b.y, b.z, g.range)
+        crowd.fx(['b', from.x, from.y, from.z, b.x, b.y, b.z, g.speed, far, glow(), me.id], true)
+      }
       kick = 1
-      f.pitch += g.heavy * 0.012
-      f.yaw += (Math.random() - 0.5) * g.heavy * 0.008
-      w.shake(g.heavy * 0.12)
+      feel.fire(g.heavy, f.aim, w.props.reducedMotion ? 0 : prefs().shake)
+      link.hot += g.heat * (1 - 0.1 * (link.profile?.stats.stash ?? 0))
+      shake(g.heavy * 0.07)
+      if (link.hot >= 0.995) {
+        link.hot = 1
+        ventAt = now
+        w.sfx('empty', undefined, { gain: 0.8, rate: 0.7 })
+        w.sfx('reload', undefined, { gain: 0.6, rate: 0.7 })
+      }
       void dt
     }
+    const glow = () => boltColor[link.profile!.faction]
+    // The gauge runs ahead of the server and drifts back to its number.
+    function heat(dt: number, me: View['me']) {
+      const g = gun()
+      if (!g) return void (link.hot = 0)
+      if (me.vent) link.hot = Math.min(link.hot, Math.max(0, me.hot))
+      else if (now - firedAt > 0.45) link.hot = Math.max(0, link.hot - g.cool * dt)
+      const off = me.hot - link.hot
+      if (Math.abs(off) > 0.12 && now - firedAt > 0.3) link.hot += off * Math.min(1, dt * 8)
+      // Hot metal steams.
+      if ((me.vent || link.hot > 0.75) && Math.random() < dt * (me.vent ? 26 : 9)) {
+        const at = f0
+        if (feet!.first) hands?.muzzle(at)
+        else avatar?.muzzle(at)
+        if (Number.isFinite(at.x))
+          w.fx.burst('smoke', at.x, at.y, at.z, { n: 1, size: 0.09, life: 0.7, speed: 0.4, dir: [0, 1, 0] })
+      }
+    }
+    const f0 = new T.Vector3()
     // ---- Frames ----
     function onFoot(dt: number, t: number, v: View) {
       const me = v.me,
@@ -654,7 +786,8 @@ export const build =
         p = link.profile
       if (!p) return
       dress()
-      const frozen = me.held > 0 || me.down > 0 || !!me.beam || (blocking && false)
+      const gone = me.dead !== undefined,
+        frozen = me.held > 0 || gone || !!me.beam || !!me.rest
       link.driver = false
       if (f.ride) {
         const c = crowd.wheels.get(f.ride.id),
@@ -664,7 +797,7 @@ export const build =
           const quick = w.keys.has('ShiftLeft') && !typing()
           if (f.drive(dt, typing() ? 0 : w.steer, typing() ? 0 : w.throttle, quick)) {
             crashed = true
-            w.shake(0.6)
+            shake(0.6)
             w.sfx('crash')
           }
           if (c)
@@ -689,8 +822,9 @@ export const build =
         })
       } else {
         w.audio.loop('car', 'electric', { gain: 0 })
-        const aim = w.keys.has('Mouse2') && tool() !== 'saber' && !typing() && !frozen
-        f.aim += ((aim ? 1 : 0) - f.aim) * Math.min(1, dt * 12)
+        const aim =
+          (prefs().aimToggle ? aiming : w.keys.has('Mouse2')) && !!gun() && !typing() && !frozen && !me.down
+        f.aim += ((aim ? 1 : 0) - f.aim) * (1 - Math.exp(-dt * 19))
         if (aim) ((calmAt = Math.max(calmAt, now + 1)), (link.drawn = true))
         const still = typing() || frozen
         f.step(
@@ -702,8 +836,9 @@ export const build =
           me.energy,
           still,
           blocking ? 0.55 : 1,
+          me.down > 0,
         )
-        if (me.held > 0 || me.down > 0) {
+        if (me.held > 0 || gone || me.rest) {
           // The server moves people who cannot move themselves.
           f.x += (me.x - f.x) * Math.min(1, dt * 10)
           f.y += (me.y - f.y) * Math.min(1, dt * 10)
@@ -712,6 +847,9 @@ export const build =
         steps(t, f)
       }
       if (!typing()) attack(dt, me)
+      heat(dt, me)
+      link.aim = f.aim
+      link.yaw = f.yaw
       if (me.down > 0 && !wasDown) w.sfx('fail', undefined, { gain: 0.6 })
       wasDown = me.down > 0
       if (link.drawn && now > calmAt && !blocking) {
@@ -723,11 +861,34 @@ export const build =
         want = f.ride ? f.ride.yaw : fight ? f.yaw : f.speed > 0.4 ? f.yaw + f.dir : bodyYaw
       bodyYaw += gap(want, bodyYaw) * (1 - Math.exp(-dt * (fight ? 20 : 11)))
       f.height = avatar?.height ?? 1.8
-      f.first = link.first || (tool() === 'sniper' && f.aim > 0.5)
-      f.camera(dt, w.camera, tool() === 'saber' ? 'saber' : 'gun', 1 + link.scope, w.props.reducedMotion)
-      const zoom = tool() === 'saber' ? 1 : guns[tool() as 'rifle'].zoom,
+      f.first = (link.first || (tool() === 'sniper' && f.aim > 0.5)) && !me.down && !gone && !me.rest
+      f.camera(
+        dt,
+        w.camera,
+        tool() === 'saber' ? 'saber' : 'gun',
+        1 + link.scope + (gone ? 0.5 : 0),
+        w.props.reducedMotion,
+      )
+      feel.update(dt, {
+        aim: f.aim,
+        speed: f.speed,
+        strafe: Math.sin(-f.dir),
+        ground: f.ground,
+        landed: f.landed,
+        crouch: f.crouch,
+        still: w.props.reducedMotion,
+      })
+      w.camera.rotation.x = clamp(w.camera.rotation.x + feel.pitch, -1.5, 1.5)
+      w.camera.rotation.y += feel.yaw
+      const zoom = gun()?.zoom ?? 1,
         run = f.speed > 7 ? 5 : 0
-      fov = lerp(fov, (f.ride ? 64 + Math.abs(f.ride.v) * 0.2 : 62 + run) / (1 + (zoom - 1) * f.aim), dt * 9)
+      // A wide setting only widens the hip view. Sights keep their magnification.
+      const base = prefs().fov - (f.first ? 0 : 6)
+      fov = lerp(
+        fov,
+        (f.ride ? base + Math.abs(f.ride.v) * 0.2 : base + run) / (1 + (zoom - 1) * f.aim),
+        dt * 14,
+      )
       if (avatar) {
         const see = !f.first || !!f.ride
         kick = Math.max(0, kick - dt * 8)
@@ -754,7 +915,7 @@ export const build =
           ? clamp(me.beam[1] < 0.55 ? me.beam[1] * 2 : (1 - me.beam[1]) * 2.2, 0, 1)
           : 0
         if (hands) {
-          hands.root.visible = f.first && !f.ride && me.down <= 0 && f.aim < (tool() === 'sniper' ? 0.5 : 2)
+          hands.root.visible = f.first && !f.ride && f.aim < (tool() === 'sniper' ? 0.5 : 2)
           if (hands.root.visible) hands.pose({ ...look, drawn: true }, dt, t)
         }
       }
@@ -787,7 +948,7 @@ export const build =
       }
       if (f.landed > 3) {
         w.sfx('land', undefined, { gain: clamp(f.landed / 20, 0.2, 1) })
-        w.shake(clamp(f.landed / 60, 0, 0.35))
+        shake(clamp(f.landed / 60, 0, 0.35))
         if (!hard) w.fx.burst('dust', f.x, f.y + 0.1, f.z, { n: Math.round(f.landed), speed: f.landed * 0.2 })
       }
       if (!f.ground || f.speed < 0.8) return
@@ -813,10 +974,13 @@ export const build =
         stage = me.jump?.[1]
       link.driver = true
       if (stage !== 1) {
-        const keys = typing() ? none : w.keys,
-          bang = helm.step(dt, keys, me.sector, mine.v.l, 1 - mine.v.h, fleet.crafts, mine.id, dead)
+        const berth = !!(mine.v.f & S.docked),
+          keys = typing() || berth ? none : w.keys
+        if (berth)
+          helm.take(mine.v.x, mine.v.y, mine.v.z, mine.v.q, [0, 0, 0], 0, v.cool?.fuel ?? helm.spec.fuel)
+        const bang = helm.step(dt, keys, me.sector, mine.v.l, 1 - mine.v.h, fleet.crafts, mine.id, dead)
         if (bang > 30) {
-          w.shake(0.7)
+          shake(0.7)
           w.sfx('crash')
           w.fx.burst('sparks', helm.f.x, helm.f.y, helm.f.z, { n: 30, size: 0.4, speed: 40, gravity: 0 })
         }
@@ -1132,6 +1296,19 @@ export const build =
               color: '#7fffd8',
               size: 1,
             })
+        if (world && link.pin) {
+          const { x, z } = link.pin,
+            d = Math.hypot(x - feet.x, z - feet.z)
+          if (d < 12) link.pin = undefined
+          else
+            out.push({
+              p: new T.Vector3(x, ground(world.id).height(x, z) + 4, z),
+              kind: 'nav',
+              color: '#ffe08a',
+              text: 'Your mark',
+              sub: km(d),
+            })
+        }
         if (world) {
           const g = ground(world.id)
           for (const t of g.towns) {
@@ -1208,15 +1385,16 @@ export const build =
           helm.boost,
         )
         overlay.radar(blips, '3.2 km')
-      } else if (feet && !me.beam && me.down <= 0) {
+      } else if (feet && !me.beam && me.down <= 0 && me.dead === undefined && !me.rest) {
         if (!feet.ride || vehicles[feet.ride.kind].guns)
           overlay.cross(
-            tool() === 'saber' ? 'saber' : link.drawn ? 'gun' : 'dot',
-            clamp(feet.speed / 9 + kick * 0.6 - feet.aim * 0.5, 0, 1),
+            tool() === 'saber' ? 'saber' : gun() && (link.drawn || link.first) ? prefs().sight : 'none',
+            clamp(feet.speed / 9 + kick * 0.5 - feet.aim * 0.6, 0, 1),
             clamp(1 - (t - link.hitAt) * 5, 0, 1),
             clamp(1 - (t - link.killAt) * 2.6, 0, 1),
             !!hot,
           )
+        if (gun()) overlay.heat(link.hot, me.vent, t)
         if (world) overlay.radar(blips, '420 m')
       }
       overlay.hurts(
@@ -1234,7 +1412,11 @@ export const build =
     }
     return (dt, t) => {
       now = t
+      // The first picture waits for its shaders, which compile in the background.
+      if (++frames === 1) w.hold = true
+      if (frames === 2) void w.pipe.prepare(w.scene, w.camera, w.scene).then(() => (w.hold = false))
       shade(true)
+      w.audio.mix(prefs().master * prefs().effects, prefs().master * prefs().music)
       const v = w.props.state as View
       w.pointer = !link.panel && !!v?.me?.ready
       if (!v?.me?.ready || !link.profile) {
@@ -1275,7 +1457,7 @@ export const build =
         if (k > 0.4 && me.beam[0].startsWith('planet:') && world?.id !== me.beam[0].slice(7))
           openPlanet(me.beam[0].slice(7) as PlanetId)
       } else link.beam = Math.max(0, link.beam - dt * 2.4)
-      if (world && place.startsWith('planet:') && !world.view.ready) link.beam = Math.max(link.beam, 0.999)
+      if (world && place.startsWith('planet:') && world.view.ready < 1) link.beam = Math.max(link.beam, 0.999)
       const space = !place.startsWith('planet:'),
         mine = place.startsWith('ship:') ? fleet.crafts.get(me.ship ?? '') : undefined,
         seat = me.seat,
@@ -1313,6 +1495,7 @@ export const build =
           w.focus = a.set(feet!.x, feet!.y, feet!.z).clone()
           w.shadowRadius = 62
           crowd.update(dt, t, camera.position, feet!.ride?.id)
+          crowd.items(v.items, dt)
           world.view.update(dt, t, camera.position)
           for (const o of v.towns) if (o.id.startsWith(world.id)) world.view.banner(o.id, o.side)
           const foes = v.a.some((o) => o.f & F.hostile && Math.hypot(o.x - me.x, o.z - me.z) < 60)
@@ -1330,31 +1513,14 @@ export const build =
                 }[world.id],
             battle > 1 ? 0.7 : 0.6,
           )
-          for (const [id, kind, gain] of [
-            [
-              'air',
-              'wind',
-              { solace: 0.05, kharat: 0.12, veyra: 0.05, nerith: 0.12, morrow: 0.09, hyoth: 0.16 }[world.id],
-            ],
-            ['wet', 'rain', world.id === 'nerith' ? 0.14 : 0],
-            ['lava', 'fire', world.id === 'morrow' ? 0.1 : 0],
-          ] as const)
-            w.audio.loop(id, kind, { gain })
           w.audio.loop('hull', 'jet', { gain: 0 })
           w.audio.loop('burn', 'rocket', { gain: 0 })
-          w.audio.loop('room', 'hum', { gain: 0 })
         }
         w.look.rush = lerp(w.look.rush, feet?.ride && Math.abs(feet.ride.v) > 40 ? 0.15 : 0, dt * 4)
       } else if (!place.startsWith('station:') && !mine) {
         // The ship has not arrived on this screen yet.
         link.beam = Math.max(link.beam, 0.6)
       } else {
-        for (const [id, kind] of [
-          ['air', 'wind'],
-          ['wet', 'rain'],
-          ['lava', 'fire'],
-        ] as const)
-          w.audio.loop(id, kind, { gain: 0 })
         cosmos.enter(me.sector)
         const key = 'space' + me.sector
         // The next planet may already hold the lights while the beam covers the screen.
@@ -1376,7 +1542,7 @@ export const build =
             tunnelAt = t
             w.sfx('blast', undefined, { rate: 0.5, gain: 0.8 })
             w.sfx('whoosh', undefined, { rate: 0.5, gain: 1.2 })
-            w.shake(0.8)
+            shake(0.8)
             link.beam = 0.9
             helm.course = undefined
             link.course = undefined
@@ -1388,7 +1554,7 @@ export const build =
           if (tunnelAt) {
             tunnelAt = 0
             link.beam = 0.9
-            w.shake(0.6)
+            shake(0.6)
             w.sfx('whoosh', undefined, { rate: 0.7, gain: 1.2 })
           }
           cosmos.tunnel = 0
@@ -1429,10 +1595,17 @@ export const build =
               ? fleet.fitOf(mine.v).paint
               : fleet.fitOf({ i: '', k: 'hauler', s: 'free', n: 0, u: '' } as Craft['v']).paint,
             id = station ?? h!.deck!,
-            d = room(id, id + JSON.stringify(station ? '' : paint) + (mine?.v.s ?? ''), paint, {
-              side: mine?.v.s ?? stations[station!].side,
-            })
+            d = room(
+              id,
+              (deckSide = mine?.v.s ?? stations[station!].side) &&
+                id + JSON.stringify(station ? '' : paint) + (mine?.v.s ?? ''),
+              paint,
+              {
+                side: mine?.v.s ?? stations[station!].side,
+              },
+            )
           d.view.root.visible = true
+          if (station) d.view.setBays(v.bays, (id) => fleet.fit(id), me.own)
           if (walking) onFoot(dt, t, v)
           else {
             const s = d.plan.spots.find((o) => o.kind === 'pilot')!
@@ -1445,6 +1618,8 @@ export const build =
             hurt: mine ? 1 - mine.v.h : 0,
             eye: camera.position,
           })
+          // Nothing outside is drawn while no window is in sight.
+          outer.visible = d.view.outside
           camera.near = 0.06
           w.focus = camera.position.clone().setY(0)
           w.shadowRadius = 24
@@ -1479,11 +1654,9 @@ export const build =
         }
         if (walking) {
           steps0 = t
-          w.audio.loop('room', 'hum', { gain: 0.05, freq: 62 })
           w.audio.loop('hull', 'jet', { gain: mine ? 0.04 + mine.thr * 0.05 : 0, freq: 60 })
           w.audio.loop('burn', 'rocket', { gain: 0 })
-        } else w.audio.loop('room', 'hum', { gain: 0 })
-        camera.far = 16000
+        } else camera.far = 16000
         // Eye in sector coordinates for everything that lives out there.
         const eye = a.copy(camera.position).applyMatrix4(m4.copy(outer.matrixWorld).invert()).clone()
         fleet.eye.copy(eye)
@@ -1492,6 +1665,7 @@ export const build =
         w.pipe.sun.copy(w.sunDir)
         crowd.root.visible = walking || cabin
         crowd.update(dt, t, camera.position)
+        if (walking) crowd.items(v.items, dt)
         if (avatar && !walking) avatar.root.visible = false
         if (hands && !walking) hands.root.visible = false
         if (seat === 'pilot' && mine) {
@@ -1524,10 +1698,36 @@ export const build =
       }
       camera.fov = fov
       camera.updateProjectionMatrix()
+      // The place decides colour, air and the sound underneath.
+      const spot = world
+        ? areaOf(world.id, feet?.x ?? 0, feet?.z ?? 0)
+        : deck && feet && !seat
+          ? areaAt(deck.plan, feet.x, feet.z) + ':' + deckSide
+          : 'space:' + me.sector
+      moods.set(spot, !!me.beam)
+      moods.update(dt)
+      link.area = spot
+      hush += ((link.panel ? 0.45 : 1) - hush) * Math.min(1, dt * 5)
+      w.audio.loop('bed-wind', 'wind', { gain: (world ? 0.14 : 0.04) * moods.wind * hush })
+      w.audio.loop('bed-hum', 'hum', { gain: 0.07 * moods.hum * hush, freq: 52 })
+      w.audio.loop('bed-fire', 'fire', { gain: 0.12 * moods.fire * hush })
+      w.audio.loop('bed-rain', 'rain', { gain: 0.14 * moods.rain * hush })
+      w.audio.loop('bed-work', 'jet', { gain: 0.05 * moods.machines * hush, freq: 44 })
+      // Far guns: a war is always going on somewhere.
+      if (moods.battle > 0.05 && t > gunsAt) {
+        gunsAt = t + 0.35 + Math.random() * (3.5 - 2.6 * moods.battle)
+        w.sfx(Math.random() < 0.3 ? 'blast' : 'laser', undefined, {
+          gain: 0.07 * moods.battle * (0.5 + Math.random()) * hush,
+          rate: 0.35 + Math.random() * 0.25,
+        })
+      }
       // Low health pulses red at the edge of the screen.
-      const low = me.down > 0 ? 0.7 : clamp(0.4 - me.hp / me.max, 0, 0.4) * (1 + 0.4 * Math.sin(t * 6))
+      const low =
+        me.down > 0 || me.dead !== undefined
+          ? 0.3
+          : clamp(0.4 - me.hp / me.max, 0, 0.4) * (1 + 0.4 * Math.sin(t * 6))
       w.look.hurt = lerp(w.look.hurt, low + body.hurt * 0.35, dt * 10)
-      w.look.saturation = lerp(w.look.saturation, me.down > 0 ? 0.25 : 1.1, dt * 3)
+      w.look.saturation = lerp(w.look.saturation, me.dead !== undefined ? 0 : me.down > 0 ? 0.3 : 1.1, dt * 3)
       link.prompt = offers(v, feet, spots(v), crowd, fleet, link)
       hot = feet && !seat && link.drawn ? sight(90).on : undefined
       if (hot && !(hot.v.f & F.hostile)) hot = undefined

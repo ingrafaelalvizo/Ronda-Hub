@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Player, Score } from '../../packages/game-sdk'
 import type { Stats, User } from '../../packages/contracts'
+import { careerPart, careerSaves, playerSaves } from '../../packages/contracts/progress'
 
 const schema = `
 CREATE TABLE IF NOT EXISTS users(
@@ -12,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users(
   social jsonb NOT NULL DEFAULT '{}'
 );
 ALTER TABLE users ADD COLUMN IF NOT EXISTS firebase_key text UNIQUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS cloud_copy jsonb;
 CREATE TABLE IF NOT EXISTS sessions(
  hash text PRIMARY KEY, player uuid REFERENCES users ON DELETE CASCADE, expires bigint NOT NULL
 );
@@ -87,6 +89,10 @@ type Stored = Player & {
   social: Partial<Profile>
 }
 export const sessionSeconds = 90 * 24 * 3600
+// A cloud session ends this long after its last fresh Firebase token. The browser renews it every 45 minutes.
+export const cloudSeconds = 4 * 3600
+// Per-player saves live next to the projects, under a name that no game can have.
+const own = (game: string) => game + '#me'
 export class Store {
   users = new Map<string, Profile>()
   projects = new Map<string, unknown>()
@@ -153,15 +159,73 @@ export class Store {
     this.sessionCache.delete(key)
     await this.db.query('DELETE FROM sessions WHERE hash=$1', [key])
   }
-  async firebaseUser(key: string, name: string, avatar: number) {
-    const result = await this.db.query<{ id: string }>('SELECT id FROM users WHERE firebase_key=$1', [key])
-    const p = this.users.get(result.rows[0]?.id)
-    if (!p) return this.guest(name, avatar, key)
-    if (p.name !== name || p.avatar !== avatar) {
-      Object.assign(p, { name, avatar })
-      this.update(p)
-    }
+  // Another worker issued this cookie. The caller has verified who it belongs to.
+  adopt(cookie: string, p: Profile) {
+    this.sessionCache.set(digest(cookie), { player: p.id, expires: Date.now() + cloudSeconds * 1000 })
+  }
+  extend(cookie: string) {
+    const s = this.sessionCache.get(digest(cookie))
+    if (s && this.users.get(s.player)?.cloud) s.expires = Date.now() + cloudSeconds * 1000
+  }
+  async cloudUser(key: string) {
+    const row = (
+      await this.db.query<{ id: string; cloud_copy: unknown }>(
+        'SELECT id,cloud_copy FROM users WHERE firebase_key=$1',
+        [key],
+      )
+    ).rows[0]
+    const profile = row && this.users.get(row.id)
+    return profile && { profile, copy: row.cloud_copy }
+  }
+  // The guest row becomes the account. Old guest cookies must never open it.
+  async adoptGuest(p: Profile, key: string) {
+    const changed = await this.db.transaction(async (tx) => {
+      const { rows } = await tx.query(
+        'UPDATE users SET firebase_key=$2 WHERE id=$1 AND password IS NULL AND firebase_key IS NULL RETURNING id',
+        [p.id, key],
+      )
+      if (rows.length) await tx.query('DELETE FROM sessions WHERE player=$1', [p.id])
+      return rows.length > 0
+    })
+    if (!changed) return
+    p.registered = true
+    p.cloud = true
+    this.revoke(p.id)
     return p
+  }
+  hasSession(id: string) {
+    return [...this.sessionCache.values()].some((s) => s.player === id && s.expires > Date.now())
+  }
+  private revoke(id: string) {
+    for (const [key, v] of this.sessionCache) if (v.player === id) this.sessionCache.delete(key)
+  }
+  keepCloud(id: string, copy: () => string) {
+    this.burst('cloud/' + id, 1000, () => {
+      const json = copy()
+      this.persist([id], () => this.db.query('UPDATE users SET cloud_copy=$2 WHERE id=$1', [id, json]))
+    })
+  }
+  progress(id: string, game: string) {
+    return this.projects.get(id + '/' + own(game))
+  }
+  saveProgress(id: string, game: string, doc: unknown) {
+    this.save(id, own(game), doc)
+  }
+  // What a guest hosted on this server so far, in the form an account can hold.
+  careers(id: string) {
+    const found: Record<string, unknown> = {}
+    for (const game of careerSaves) {
+      const part = careerPart(game, this.projects.get(id + '/' + game))
+      if (part) found[game] = part
+    }
+    for (const game of playerSaves) {
+      const world = this.projects.get(id + '/' + game) as { players?: Record<string, unknown> } | undefined
+      const mine =
+        this.progress(id, game) ??
+        (world?.players && Object.hasOwn(world.players, id) ? world.players[id] : undefined)
+      if (mine) found[game] = mine
+    }
+    return found
   }
   async guest(name: string, avatar: number, firebaseKey?: string) {
     const id = randomUUID(),
@@ -194,7 +258,7 @@ export class Store {
   async issue(p: Profile, old: string, upgrade?: string) {
     const cookie = token(),
       hash = digest(cookie),
-      expires = Date.now() + 1000 * (p.cloud ? 12 * 3600 : sessionSeconds)
+      expires = Date.now() + 1000 * (p.cloud ? cloudSeconds : sessionSeconds)
     await this.db.transaction(async (tx) => {
       if (upgrade) {
         const updated = await tx.query(
@@ -211,7 +275,7 @@ export class Store {
     })
     if (upgrade) {
       p.registered = true
-      for (const [key, v] of this.sessionCache) if (v.player === p.id) this.sessionCache.delete(key)
+      this.revoke(p.id)
     }
     this.sessionCache.delete(digest(old))
     this.sessionCache.set(hash, { player: p.id, expires })
@@ -315,13 +379,18 @@ export class Store {
     const key = owner + '/' + game
     this.projects.set(key, JSON.parse(json))
     // Preserve the latest snapshot in a short burst, e.g. a mixer slider gesture.
+    this.burst(key, 120, () => {
+      const revision = JSON.stringify(this.projects.get(key))
+      this.persist([owner], () => this.appendRevision(owner, game, revision))
+    })
+  }
+  private burst(key: string, ms: number, run: () => void) {
     if (this.scheduled.has(key)) return
     const write = () => {
       this.scheduled.delete(key)
-      const revision = JSON.stringify(this.projects.get(key))
-      this.persist([owner], () => this.appendRevision(owner, game, revision))
+      run()
     }
-    this.scheduled.set(key, { timer: setTimeout(write, 120), write })
+    this.scheduled.set(key, { timer: setTimeout(write, ms), write })
   }
   private appendRevision(owner: string, game: string, json: string) {
     return this.db.transaction(async (tx) => {

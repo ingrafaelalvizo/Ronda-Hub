@@ -4,7 +4,20 @@ import type { Profile, View } from './wire'
 
 export type Prompt = { key: string; text: string; need: number; on?: number; press?: 'E' | 'H' }
 export type Panel =
-  '' | 'map' | 'jobs' | 'yard' | 'shop' | 'wardrobe' | 'crew' | 'check' | 'lore' | 'arcade' | 'help' | 'menu'
+  | ''
+  | 'map'
+  | 'jobs'
+  | 'yard'
+  | 'shop'
+  | 'wardrobe'
+  | 'crew'
+  | 'check'
+  | 'lore'
+  | 'arcade'
+  | 'help'
+  | 'menu'
+  | 'kit'
+  | 'settings'
 export class Link {
   panel: Panel = ''
   preview?: Fit // the shipyard shows this ship
@@ -21,12 +34,17 @@ export class Link {
   driver = false
   drawn = false
   spread = 0
+  hot = 0 // predicted gun heat, smoother than the server's
+  yaw?: number // where the camera looks, for the compass
+  aim = 0 // 0 hip, 1 down the sights
+  dropped = false
+  area = '' // mood of the place, for the sound and the colour grading
   hitAt = -9
   killAt = -9
   hurts: { a: number; t: number }[] = []
   scope = 0
   profile: Profile | null = null
-  sense = 1
+  pin?: { x: number; z: number } // a place marked on the planet map
   course?: { at: V3; near: number; name: string; planet: PlanetId }
   ready = false // first frame drawn
   private subs = new Set<() => void>()

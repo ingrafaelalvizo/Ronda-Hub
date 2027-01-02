@@ -61,6 +61,8 @@ import type { GameProps, Manifest } from '../../packages/game-sdk'
 import { useHub } from './network'
 import { Avatar, Icon, Modal } from './ui'
 import { HostConnection, Panels, Vote, type Panel, type UI } from './panels'
+import { pendingCarry } from './account'
+import { signInLink } from './signin'
 import { GoalBar, Guide, roomLabels } from './goals/guide'
 import '@fontsource-variable/outfit'
 import '@fontsource-variable/space-grotesk'
@@ -70,6 +72,7 @@ import '@fontsource/barlow-condensed/latin-700.css'
 import './style.css'
 import './catalog.css'
 import './goals/guide.css'
+import './signin.css'
 
 const modules = import.meta.glob<{ default: ComponentType<GameProps> }>([
   '../../games/*/client.tsx',
@@ -140,7 +143,10 @@ const genres = [
   { name: 'Horror', ids: ['galaxykeepers', 'aleta'] },
   { name: 'Art', ids: ['studio16', 'tinta', 'cabina'] },
   { name: 'Gambling', ids: ['poker', 'roulette', 'plinko', 'blackjack'] },
-  { name: 'Roleplay', ids: ['mechanic', 'hospital', 'vuelo', 'hackathon', 'ocean', 'galaxykeepers', 'beyonders'] },
+  {
+    name: 'Roleplay',
+    ids: ['mechanic', 'hospital', 'vuelo', 'hackathon', 'ocean', 'galaxykeepers', 'beyonders'],
+  },
   { name: 'War', ids: ['beyonders', 'distrito', 'fifth-line', 'cielo', 'pacto'] },
   { name: 'Engineering', ids: ['mechanic', 'pulso', 'paradox'] },
   { name: 'Sports', ids: ['costa', 'mareas'] },
@@ -463,6 +469,16 @@ function Home({ ui }: { ui: UI }) {
               <Settings />
             </Icon>
             <Notifications ui={ui} />
+            {ui.state.googleSignIn && !me.registered && (
+              <div className="accountButtons">
+                <button className="soft" onClick={() => open('account', 'signin')}>
+                  Sign in
+                </button>
+                <button className="primary" onClick={() => open('account', 'create')}>
+                  Create account
+                </button>
+              </div>
+            )}
             <button className="row identity" onClick={() => open('profile')}>
               <Avatar user={me} online />
               <span>{me.name}</span>
@@ -966,12 +982,16 @@ function invitation() {
 function App() {
   const hub = useHub()
   const [panel, show] = useState<Panel | undefined>(() =>
-    invitation() ? { name: 'join', value: invitation() } : undefined,
+    invitation()
+      ? { name: 'join', value: invitation() }
+      : location.hash === signInLink
+        ? { name: 'account', value: 'signin' }
+        : undefined,
   )
   const open: UI['open'] = (name, value) => show({ name, value })
   const close = () => {
     show(undefined)
-    if (invitation()) history.replaceState(null, '', location.pathname)
+    if (invitation() || location.hash === signInLink) history.replaceState(null, '', location.pathname)
   }
   const [{ volume, reduced }, settings] = useState(prefs)
   const setVolume = (v: number) => {
@@ -983,6 +1003,10 @@ function App() {
     settings({ volume, reduced: v })
   }
   const room = hub.state?.room
+  const account = hub.state?.me.cloud
+  useEffect(() => {
+    if (account && !room && pendingCarry()) open('carry')
+  }, [account])
   const [pending, reportPending] = useState('')
   useEffect(() => reportPending(''), [room?.matchId])
   useEffect(() => {

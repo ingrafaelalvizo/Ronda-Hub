@@ -43,7 +43,7 @@ export const acts = [
 ] as const
 export type ActName = (typeof acts)[number]
 export const helds = ['none', 'choke', 'freeze', 'whip', 'cuffed'] as const
-export const seats = ['none', 'chair', 'bike', 'turret'] as const
+export const seats = ['none', 'chair', 'bike', 'turret', 'bench', 'floor'] as const
 // Actor flags
 export const F = {
   air: 1,
@@ -59,6 +59,9 @@ export const F = {
   boost: 1024,
   stun: 2048,
   captive: 4096,
+  bare: 8192, // helmet off
+  empty: 16384, // the weapon lies somewhere on the ground
+  dead: 32768, // past helping. Without it, 'down' means crawling and waiting for a friend
 } as const
 // Ship flags
 export const S = {
@@ -99,6 +102,30 @@ export type ActorView = {
   u?: string // name for players and job targets
   car?: string
   say?: string
+  aid?: number // 0..1 while somebody helps them up
+}
+// A weapon that somebody put down.
+export type ItemView = { i: string; k: Tool; x: number; y: number; z: number; a: number; by: string }
+// A ship standing in the hangar of this station.
+export type BayView = {
+  pad: number
+  i: string // ship id, its paint arrives as a 'fit' event
+  k: HullId
+  o: string // owner id
+  u: string // ship name
+  who: string // owner name
+  h: number // hull 0..1
+  l: number // lost parts
+  open: boolean // you may board it
+}
+export type CrewView = {
+  id: string
+  name: string
+  captain: string
+  ship?: string // the captain's ship
+  members: string[] // player ids, captain first
+  open: boolean // anyone on the same side may join
+  asks: string[] // ids waiting for the captain, only the captain sees them
 }
 export type ShipView = {
   i: string
@@ -215,10 +242,18 @@ export type Me = {
   hp: number
   max: number
   energy: number
-  mag: number
-  reload: number
+  hot: number // gun heat 0..1
+  vent?: [number, number, number] // progress 0..1, then the window for a perfect cool-down
   cool: [number, number]
-  down: number // seconds left
+  down: number // seconds left to be helped up
+  dead?: number // seconds since death, waiting for the respawn choice
+  by?: string // who or what knocked you out
+  aid?: [string, number] // who helps you, and progress
+  rest?: 'bench' | 'floor'
+  bare: boolean // helmet off
+  empty: boolean // weapon on the ground
+  tool: Tool | null // what the hands hold, which can be a borrowed weapon
+  crewId?: string
   seat?: string // 'pilot', 'gun:0', or a vehicle id
   hold?: [string, number]
   ship?: string
@@ -241,6 +276,9 @@ export type View = {
   a: ActorView[]
   s: ShipView[]
   c: CarView[]
+  items: ItemView[]
+  bays: BayView[]
+  crews: CrewView[]
   towns: TownView[]
   jobs: JobView[]
   crew: {
@@ -297,6 +335,7 @@ export type Event =
   | { type: 'note'; text: string; tone: 'good' | 'bad' | 'info' | 'war'; big?: string }
   | { type: 'open'; panel: string }
   | { type: 'hit'; kill: boolean; head?: boolean }
+  | { type: 'cooled'; ok: boolean }
   | { type: 'hurt'; x: number; y: number; z: number; n: number }
   | { type: 'shove'; x: number; y: number; z: number }
   | { type: 'lore'; title: string; text: string; pay: number }

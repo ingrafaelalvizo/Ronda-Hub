@@ -313,7 +313,7 @@ function Picker({
     </div>
   )
 }
-const best = { damage: 82, rate: 12, range: 320, mag: 90 }
+const best = { damage: 82, rate: 12, range: 320, shots: 1 / 0.011 }
 function Meter({ name, value, text }: { name: string; value: number; text: string }) {
   return (
     <div className="bw-meter">
@@ -750,7 +750,11 @@ export function Wardrobe(p: Props) {
                     />
                     <Meter name="Fire rate" value={g.rate / best.rate} text={g.rate + ' /s'} />
                     <Meter name="Range" value={g.range / best.range} text={g.range + ' m'} />
-                    <Meter name="Magazine" value={g.mag / best.mag} text={String(g.mag)} />
+                    <Meter
+                      name="Shots to overheat"
+                      value={Math.sqrt(1 / g.heat / best.shots)}
+                      text={String(Math.round(1 / g.heat))}
+                    />
                   </dl>
                 </Choice>
               )

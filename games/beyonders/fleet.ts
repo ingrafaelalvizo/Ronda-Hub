@@ -93,6 +93,9 @@ export class Fleet {
   fitOf(v: ShipView): Fit {
     return this.fits.get(v.i) ?? npcFit(v.k, v.s, v.n, v.u)
   }
+  fit(id: string) {
+    return this.fits.get(id)
+  }
   setFit(id: string, fit: Fit) {
     this.fits.set(id, fit)
     const c = this.crafts.get(id)

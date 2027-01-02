@@ -1,8 +1,53 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Server-managed profiles. Admin SDK access is governed separately by IAM.
-    match /rondaProfiles/{id} {
+    // One small document per player. Only its owner can open it, and only in the shape Ronda writes.
+    match /rondaPlayers/{uid} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function text(value, size) {
+        return value is string && value.size() <= size;
+      }
+      function slot(saves, game, size) {
+        return !(game in saves) || text(saves[game], size);
+      }
+      function validSaves(saves) {
+        return saves is map
+          && saves.keys().hasOnly(['ocean', 'beyonders', 'hospital', 'mechanic', 'vuelo', 'cielo',
+            'paradox', 'galaxykeepers', 'goals'])
+          && slot(saves, 'ocean', 1100)
+          && slot(saves, 'beyonders', 24100)
+          && slot(saves, 'hospital', 3100)
+          && slot(saves, 'mechanic', 3100)
+          && slot(saves, 'vuelo', 3100)
+          && slot(saves, 'cielo', 3100)
+          && slot(saves, 'paradox', 6100)
+          && slot(saves, 'galaxykeepers', 2100)
+          && slot(saves, 'goals', 6100);
+      }
+      function valid(data) {
+        return data.keys().hasOnly(['version', 'rev', 'updated', 'name', 'avatar', 'favorites',
+            'recent', 'stats', 'saves'])
+          && data.keys().hasAll(['version', 'rev', 'updated', 'name', 'avatar', 'favorites',
+            'recent', 'stats', 'saves'])
+          && data.version == 2
+          && data.rev is int && data.rev > 0
+          && data.updated is int && data.updated > 0
+          && text(data.name, 24) && data.name.size() > 0
+          && data.avatar is int && data.avatar >= 0 && data.avatar <= 7
+          && text(data.favorites, 3000)
+          && text(data.recent, 1000)
+          && text(data.stats, 16000)
+          && validSaves(data.saves);
+      }
+      allow get, delete: if owner();
+      allow create: if owner() && valid(request.resource.data);
+      allow update: if owner() && valid(request.resource.data)
+        && request.resource.data.rev > resource.data.rev;
+    }
+    // Everything else is closed, including the older server-only rondaProfiles collection.
+    match /{document=**} {
       allow read, write: if false;
     }
   }

@@ -89,6 +89,7 @@ export class World {
   private sample?: GameProps['state']
   private received = 0
   pointer = false
+  hold = false // the scene runs but is not drawn yet, for example while shaders compile
   controller = new AbortController()
   get props() {
     return this.get()
@@ -221,6 +222,15 @@ export class World {
       this.my = 1 - ((e.clientY - rect.top) / rect.height) * 2
       this.onPointer?.(this.mx, this.my, phase, e.button)
     }
+    const press = (button: number, down: boolean) => {
+      const k = 'Mouse' + button
+      if (down && this.keys.has(k)) return
+      if (down) this.keys.add(k)
+      else this.keys.delete(k)
+      this.input()
+      if (down) this.onKey?.(k)
+      else if (!this.props.paused) this.onUp?.(k)
+    }
     el.addEventListener(
       'pointerdown',
       (e) => {
@@ -237,10 +247,7 @@ export class World {
           return
         }
         if (!this.pointer) el.setPointerCapture(e.pointerId)
-        const k = 'Mouse' + e.button
-        this.keys.add(k)
-        this.input()
-        this.onKey?.(k)
+        press(e.button, true)
         pointer(e, 'down')
       },
       opt,
@@ -249,6 +256,9 @@ export class World {
       'pointermove',
       (e) => {
         if (!this.props.paused) {
+          // While one button is held, browsers report the others as moves. Without this, nobody could aim and fire.
+          if (e.button >= 0 && e.pointerType === 'mouse')
+            press(e.button, !!(e.buttons & [1, 4, 2, 8, 16][e.button]))
           this.onMove?.(e)
           pointer(e, 'move')
         }
@@ -258,10 +268,7 @@ export class World {
     el.addEventListener(
       'pointerup',
       (e) => {
-        const k = 'Mouse' + e.button
-        this.keys.delete(k)
-        this.input()
-        if (!this.props.paused) this.onUp?.(k)
+        press(e.button, false)
         pointer(e, 'up')
       },
       opt,
@@ -714,7 +721,7 @@ export function Stage({ p, build }: { p: GameProps; build: Builder }) {
         frame(clamp((t - last) / 1000, 0.0001, 0.08), t / 1000)
         last = t
         for (const [k, n] of a.nodes) if (!a.visible.has(k)) n.visible = false
-        a.present(clamp((t - before) / 1000, 0.0001, 0.08), t / 1000)
+        if (!a.hold) a.present(clamp((t - before) / 1000, 0.0001, 0.08), t / 1000)
         before = t
       }
       // One bad frame is reported and skipped. A lasting fault closes the scene.

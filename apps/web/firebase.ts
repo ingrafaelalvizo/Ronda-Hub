@@ -1,42 +1,83 @@
 import { initializeApp } from 'firebase/app'
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
   browserPopupRedirectResolver,
-  inMemoryPersistence,
+  connectAuthEmulator,
+  createUserWithEmailAndPassword,
+  indexedDBLocalPersistence,
   initializeAuth,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  type Auth,
 } from 'firebase/auth'
-import { session } from './network'
 
+// Loaded only when somebody signs in or already has an account, so guests never download it. Passwords go
+// from this page straight to Firebase. Our own server only ever sees the short-lived ID token.
 async function prepare() {
   const response = await fetch('/api/firebase/config')
-  if (!response.ok) throw Error('Cloud sign-in is unavailable.')
-  const { apiKey } = await response.json()
+  if (!response.ok) throw Error('Accounts are not available right now.')
+  const { apiKey, test, localhost } = await response.json()
   const app = initializeApp({
     apiKey,
     authDomain: 'ronda-hub.firebaseapp.com',
     projectId: 'ronda-hub',
     appId: '1:541713662066:web:a4312eccf966d0197542eb',
   })
-  return initializeAuth(app, {
-    persistence: inMemoryPersistence,
+  const auth = initializeAuth(app, {
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence],
     popupRedirectResolver: browserPopupRedirectResolver,
   })
+  if (test && location.hostname === '127.0.0.1' && new URL(test).hostname === '127.0.0.1')
+    connectAuthEmulator(auth, test, { disableWarnings: true })
+  await auth.authStateReady()
+  return { auth, localhost: localhost === true }
 }
 let pending: ReturnType<typeof prepare> | undefined
-export async function googleLogin() {
-  const auth = await (pending ??= prepare().catch((err) => {
+const ready = () =>
+  (pending ??= prepare().catch((err) => {
     pending = undefined
     throw err
   }))
+const verify = (auth: Auth) =>
+  sendEmailVerification(auth.currentUser!).then(
+    () => true,
+    () => false,
+  )
+
+export async function createAccount(email: string, password: string) {
+  const { auth } = await ready()
+  await createUserWithEmailAndPassword(auth, email, password)
+  void verify(auth)
+}
+export async function signIn(email: string, password: string) {
+  await signInWithEmailAndPassword((await ready()).auth, email, password)
+}
+export async function google() {
   const provider = new GoogleAuthProvider()
   provider.setCustomParameters({ prompt: 'select_account' })
-  try {
-    const { user } = await signInWithPopup(auth, provider)
-    await session('firebase', { idToken: await user.getIdToken() })
-  } finally {
-    // The game uses its own HttpOnly session. Don't persist Firebase tokens in the browser.
-    await signOut(auth)
-  }
+  await signInWithPopup((await ready()).auth, provider)
+}
+export async function resetPassword(email: string) {
+  await sendPasswordResetEmail((await ready()).auth, email)
+}
+export async function verifyEmail() {
+  const { auth } = await ready()
+  return !!auth.currentUser && verify(auth)
+}
+// undefined: nobody is signed in to Firebase in this browser.
+export async function idToken(fresh: boolean) {
+  return (await ready()).auth.currentUser?.getIdToken(fresh)
+}
+export async function leave() {
+  await signOut((await ready()).auth)
+}
+// http://127.0.0.1 is not on Google's list, but the same server usually answers on localhost as well.
+export async function localhostAddress() {
+  return location.hostname === '127.0.0.1' && (await ready()).localhost
+    ? 'http://localhost' + (location.port && ':' + location.port)
+    : undefined
 }

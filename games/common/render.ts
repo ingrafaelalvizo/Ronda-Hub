@@ -177,6 +177,15 @@ void main(){
   c += n * (grain + .004);
   color = vec4(c * (1. - fade), 1);
 }`
+// A game can merge its own colour grading into the last pass: `code` changes `c`, which is sRGB there.
+// Without one the last pass keeps the shader and the uniforms above.
+export type Grade = { head: string; code: string; uniforms: Record<string, unknown> }
+export const finalSource = (g?: Grade) =>
+  g
+    ? finalShader
+        .replace('void main(){', () => g.head + '\nvoid main(){')
+        .replace('  c = mix(c, flash, hurt', (m) => g.code + '\n' + m)
+    : finalShader
 
 export class Pipeline {
   look: Look = {
@@ -188,6 +197,7 @@ export class Pipeline {
   tier: Tier = 'high'
   sun = new T.Vector3(0, 1, 0) // world direction, used for shafts
   onTier?: (t: Tier) => void
+  grade?: Grade
   private quality: Quality = 'auto'
   private scale = 1
   private main?: T.WebGLRenderTarget
@@ -279,6 +289,18 @@ export class Pipeline {
       for (const root of roots) if (root) this.renderer.compile(root, camera, scene)
     } finally {
       this.renderer.setRenderTarget(old)
+    }
+  }
+  // The same without blocking the page. Resolves once everything can be drawn, or after `limit` ms.
+  // Unlike compileAsync, this survives materials that are removed while it waits.
+  async prepare(root: T.Object3D, camera: T.Camera, scene: T.Scene, limit = 12_000) {
+    this.compile([root], camera, scene)
+    const end = performance.now() + limit,
+      programs = (this.renderer.info.programs ?? []) as unknown as { isReady?: () => boolean }[],
+      left = new Set(programs)
+    while (left.size && performance.now() < end) {
+      await new Promise((next) => setTimeout(next, 25))
+      for (const p of left) if (!programs.includes(p) || p.isReady?.() !== false) left.delete(p)
     }
   }
   private pass(
@@ -408,7 +430,9 @@ export class Pipeline {
         )
       }
     }
-    this.pass('final', finalShader, null, {
+    const { grade } = this,
+      last = grade ? 'graded' : 'final'
+    this.pass(last, this.programs.has(last) ? '' : finalSource(grade), null, {
       source: main.texture,
       bloom: this.mips[0]?.texture ?? this.black,
       ao: shade,
@@ -431,6 +455,7 @@ export class Pipeline {
       fade: look.fade,
       time: time % 17,
       sharpen: this.scale < 1 || this.spec.dpr < 1 ? 0.45 : 0.16,
+      ...grade?.uniforms,
     })
     r.autoClear = auto
     r.shadowMap.autoUpdate = shadows

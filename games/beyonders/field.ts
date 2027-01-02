@@ -108,8 +108,14 @@ export type Actor = {
   crouch: boolean
   air: boolean
   jet: boolean
-  down: number // seconds until gone, 0 while standing
+  down: number // seconds left to be helped, or until the body is gone
   dead: boolean
+  downAt: number
+  downBy?: string
+  aid: number // 0..1, a friend helping this actor up
+  aidAt: number
+  aidBy?: string
+  helps?: string // the friend this soldier runs to
   stun: number // time until which the actor cannot act
   held: 'none' | 'choke' | 'freeze' | 'whip' | 'cuffed'
   heldUntil: number
@@ -143,6 +149,14 @@ export type Actor = {
   essential?: boolean
   seen: number
 }
+// A weapon that somebody put down.
+export type Item = { id: string; tool: Tool; x: number; y: number; z: number; yaw: number; by: string }
+export const downTime = 30
+const soldier = (a: Actor) =>
+  !a.player &&
+  !a.essential &&
+  ['trooper', 'cyborg', 'thug', 'hunter'].includes(a.kind) &&
+  (!a.tag || a.tag === 'guard')
 export type Car = {
   id: string
   kind: Vehicle
@@ -211,6 +225,7 @@ export type Hooks = {
   random: () => number
   hurt: (who: Actor, n: number, from: Actor | undefined, at: { x: number; y: number; z: number }) => void // a player got hit
   fell: (who: Actor, by: Actor | undefined, field: Field) => void
+  floored: (who: Actor, by: Actor | undefined, field: Field) => void
   hostile: (a: Actor, b: Actor) => boolean
   crime: (by: Actor, on: Actor) => void // a player hurt somebody
   shove: (who: Actor, x: number, y: number, z: number) => void
@@ -222,6 +237,7 @@ export const freshId = (p: string) => p + (++serial).toString(36)
 export class Field {
   actors = new Map<string, Actor>()
   cars = new Map<string, Car>()
+  items = new Map<string, Item>()
   bolts: Bolt[] = []
   domes: Dome[] = []
   nades: Nade[] = []
@@ -264,6 +280,9 @@ export class Field {
         jet: false,
         down: 0,
         dead: false,
+        downAt: -9,
+        aid: 0,
+        aidAt: -9,
         stun: 0,
         held: 'none',
         heldUntil: 0,
@@ -453,7 +472,15 @@ export class Field {
     }
   }
   harm(a: Actor, n: number, by?: Actor, at: { x: number; y: number; z: number } = a) {
-    if (a.dead || a.down > 0 || a.essential || n <= 0) return
+    if (a.dead || a.essential || n <= 0) return
+    if (a.down > 0) {
+      // Whoever is down can be finished off, after a moment to notice what happened.
+      if (this.time - a.downAt < 0.6) return
+      a.hp -= n
+      if (by?.player && by !== a) this.hooks.hit(by, a.hp <= 0)
+      if (a.hp <= 0) this.die(a, by)
+      return
+    }
     if (by && by !== a) {
       if (by.player) this.hooks.crime(by, a)
       if (!a.player && a.side !== by.side) {
@@ -474,17 +501,91 @@ export class Field {
       if (by?.player && by !== a) this.hooks.hit(by, false)
       return
     }
-    a.hp = 0
-    if (a.player) a.down = 30
-    else {
-      a.dead = true
-      a.down = 7
-    }
     a.held = 'none'
     a.captive = undefined
     a.speed = 0
+    a.helps = undefined
     if (by?.player && by !== a) this.hooks.hit(by, true)
+    // Soldiers often survive a hit that is not too heavy. Mission targets and animals do not.
+    const clings = a.player || (soldier(a) && n < 70 && this.hooks.random() < 0.45)
+    if (!clings) return this.die(a, by)
+    a.down = a.player ? downTime : 16
+    a.hp = Math.min(a.max, a.player ? 60 : 26)
+    a.downAt = this.time
+    a.downBy = by?.id
+    a.aid = 0
+    a.foe = undefined
+    this.hooks.floored(a, by, this)
+  }
+  die(a: Actor, by = a.downBy ? this.actors.get(a.downBy) : undefined) {
+    a.dead = true
+    a.hp = 0
+    a.aid = 0
+    a.speed = 0
+    a.down = a.player ? 0 : 7
     this.hooks.fell(a, by, this)
+  }
+  lift(a: Actor, hp: number) {
+    a.down = 0
+    a.aid = 0
+    a.aidBy = undefined
+    a.downBy = undefined
+    a.hp = Math.max(1, a.max * hp)
+  }
+  // Somebody kneels beside a friend who is down. Returns true once the friend stands.
+  help(a: Actor, by: string, k: number) {
+    a.aid = k
+    a.aidAt = this.time
+    a.aidBy = by
+    if (k < 1) return false
+    this.lift(a, 0.5)
+    return true
+  }
+  private bleed(a: Actor, dt: number) {
+    if (this.time - a.aidAt < 0.25) return
+    a.aid = 0
+    a.aidBy = undefined
+    a.down -= dt
+    if (a.down <= 0) this.die(a)
+  }
+  // Soldiers go and help mates who are down.
+  private medic(a: Actor, dt: number, base: number) {
+    if (!soldier(a) || !base) return false
+    let o = a.helps ? this.actors.get(a.helps) : undefined
+    if (o && (o.dead || o.down <= 0 || (o.aidBy && o.aidBy !== a.id && this.time - o.aidAt < 0.25)))
+      o = undefined
+    if (!o) {
+      a.helps = undefined
+      if (a.think < dt * 2)
+        o = this.near(
+          a.x,
+          a.z,
+          18,
+          (b) =>
+            b !== a &&
+            b.down > 0 &&
+            !b.dead &&
+            b.side === a.side &&
+            Math.abs(b.y - a.y) < 4 &&
+            !this.hooks.hostile(a, b) &&
+            !(b.aidBy && this.time - b.aidAt < 0.25),
+        )[0]
+      if (!o) return false
+      a.helps = o.id
+    }
+    const d = Math.hypot(o.x - a.x, o.z - a.z)
+    if (d > 1.5) {
+      this.walk(a, o, base * 1.2, dt)
+      return true
+    }
+    a.speed = 0
+    a.yaw += gap(Math.atan2(-(o.x - a.x), -(o.z - a.z)), a.yaw) * Math.min(1, dt * 9)
+    if (a.act !== 'interact') this.play(a, 'interact', 3.4)
+    if (this.help(o, a.id, Math.min(1, o.aid + dt / 3.2))) {
+      a.helps = undefined
+      a.act = 'none'
+    }
+    return true
   }
   // ---- Abilities shared by players and bosses ----
   swing(a: Actor, n: number) {
@@ -752,13 +853,18 @@ export class Field {
       if (a.held !== 'none' && a.held !== 'cuffed' && a.heldUntil < this.time) a.held = 'none'
       if (a.held !== 'choke') a.lift = Math.max(0, a.lift - dt * 5)
       if (a.player) {
-        if (a.down > 0) a.down = Math.max(0.01, a.down - dt)
+        if (a.down > 0) this.bleed(a, dt)
         continue
       }
       if (a.dead) {
         a.down -= dt
         this.drift(a, dt)
         if (a.down <= 0) this.actors.delete(a.id)
+        continue
+      }
+      if (a.down > 0) {
+        this.drift(a, dt)
+        this.bleed(a, dt)
         continue
       }
       if (a.tag?.startsWith('decoy') && a.heldUntil < this.time) {
@@ -837,7 +943,9 @@ export class Field {
     let best: Actor | undefined,
       when = go
     for (const a of this.actors.values()) {
-      if (a.id === b.by || a.dead || a.down > 0) continue
+      if (a.id === b.by || a.dead) continue
+      // Soldiers leave players who are down alone. Another player may not.
+      if (a.down > 0 && a.player && !shooter?.player) continue
       const ox = a.x - b.x,
         oz = a.z - b.z
       if (Math.abs(ox) > go + 4 || Math.abs(oz) > go + 4) continue
@@ -847,7 +955,12 @@ export class Field {
         dx = ox - b.dx * s,
         dz = oz - b.dz * s,
         y = b.y + b.dy * s - a.y - a.lift
-      if (dx * dx + dz * dz > reach * reach || y < -0.1 || y > (a.crouch ? 1.25 : a.tall + 0.1)) continue
+      if (
+        dx * dx + dz * dz > reach * reach ||
+        y < -0.1 ||
+        y > (a.down > 0 ? 0.8 : a.crouch ? 1.25 : a.tall + 0.1)
+      )
+        continue
       if (
         shooter &&
         !this.hooks.hostile(shooter, a) &&
@@ -961,6 +1074,7 @@ export class Field {
     }
     const foe = a.foe ? this.actors.get(a.foe) : undefined,
       base = stats[a.kind]?.speed ?? 4.5
+    if (this.medic(a, dt, base)) return
     if (!foe || foe.dead || foe.down > 0) {
       a.foe = undefined
       a.aim = false

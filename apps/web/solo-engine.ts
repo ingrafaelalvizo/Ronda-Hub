@@ -23,11 +23,7 @@ export async function soloEngine(start: SoloStart, send: (reply: SoloReply) => v
     pending = false,
     disposed = false,
     result: Score[] | undefined
-  let save = start.save
-  const persist = (data: unknown) => {
-    save = structuredClone(data)
-    send({ type: 'save', data: save })
-  }
+  let { save, progress } = start
   const api: GameServer = create({
     matchId,
     ownerId: player.id,
@@ -35,9 +31,16 @@ export async function soloEngine(start: SoloStart, send: (reply: SoloReply) => v
     players: () => [player],
     now: Date.now,
     load: () => structuredClone(save),
-    save: persist,
-    loadCreature: () => structuredClone(save),
-    saveCreature: (_, data) => persist(data),
+    save(data) {
+      save = structuredClone(data)
+      send({ type: 'save', data: save })
+    },
+    loadCreature: (id) => (id === player.id ? structuredClone(progress) : undefined),
+    saveCreature(id, data) {
+      if (id !== player.id) return
+      progress = structuredClone(data)
+      send({ type: 'progress', data: progress })
+    },
     ownsAudio: () => false,
     hasAudio: () => false,
     emit(data, to) {

@@ -17,6 +17,7 @@ import { ground } from './ground'
 import { presetsFor } from './look'
 import { sector } from './sector'
 import { Sim } from './sim'
+import { takeOff } from './takeoff'
 import type { Event, View } from './wire'
 
 const all = Object.keys(factions) as Faction[]
@@ -50,6 +51,7 @@ const enlist = (b: Box, id: string, role: Role, extra = {}) => {
     powers: roles[role].powers.slice(0, 2),
     ...extra,
   })
+  if (!('crew' in extra)) takeOff(b.sim, id)
 }
 const run = (s: Sim, secs: number, each?: () => void) => {
   for (let i = 0; i < secs * 60; i++) {
@@ -83,7 +85,7 @@ function sane(v: unknown, path = 'view') {
   else if (v && typeof v === 'object') for (const [k, o] of Object.entries(v)) sane(o, path + '.' + k)
 }
 describe('joining', () => {
-  it('starts every role in a ship near home with a job', () => {
+  it('gives every role a station, a ship that takes off and a job', () => {
     for (const role of Object.keys(roles) as Role[]) {
       const b = open()
       enlist(b, 'a', role)
@@ -103,8 +105,13 @@ describe('joining', () => {
     enlist(b, 'a', 'hunter')
     run(b.sim, 4)
     b.sim.players.get('a')!.profile!.credits = 4321
-    enlist(b, 'b', 'hunter', { crew: 'a' })
+    b.sim.action('a', { type: 'crewmake', name: 'Old hands' })
+    enlist(b, 'b', 'hunter', { crew: b.sim.view('a').crews[0].id })
     run(b.sim, 2)
+    expect(b.sim.view('b').crews[0].members).toEqual(['a', 'b'])
+    expect(b.sim.view('b').me.place).toBe('station:lantern')
+    b.sim.action('b', { type: 'crew', id: 'a' })
+    run(b.sim, 4)
     expect(b.sim.view('b').me.ship).toBe(b.sim.view('a').me.ship)
     b.sim.leave('a')
     run(b.sim, 2)
@@ -152,8 +159,11 @@ describe('travel', () => {
     expect(b.sim.view('a').me.place).toBe('station:concord')
     const exit = decks.concord.spots.find((o) => o.kind === 'exit')!
     walk(b, 'a', exit.x, exit.z)
-    hold(b, 'a', 'spot:' + exit.id, 5)
+    hold(b, 'a', 'spot:' + exit.id, 2)
+    expect(b.sim.view('a').me.place).toMatch(/^ship:/)
+    takeOff(b.sim, 'a')
     expect(b.sim.view('a').me.seat).toBe('pilot')
+    expect(b.sim.shipOf(b.sim.players.get('a')!.own)!.docked).toBe(false)
   })
   it('scans every signal once for money', () => {
     for (const id of planetIds)
@@ -286,7 +296,14 @@ describe('fighting', () => {
         foe.z = a.z - 2
         foe.y = a.y
         if (roles[role].tools[0] === 'saber') b.sim.action('a', { type: 'swing', n: 1 })
-        else b.sim.action('a', { type: 'fire', d: [0, -0.1, -1], x: a.x, y: a.y + 1.3, z: a.z })
+        else
+          b.sim.action('a', {
+            type: 'fire',
+            d: [0, foe.down ? -0.45 : -0.1, -1],
+            x: a.x,
+            y: a.y + 1.3,
+            z: a.z,
+          })
       })
       expect(foe.dead || foe.hp <= 0 || !f.actors.has(foe.id), role).toBe(true)
       for (const i of [0, 1] as const) {
@@ -324,7 +341,19 @@ describe('bad input', () => {
         'turret',
         'stand',
         'fire',
-        'reload',
+        'vent',
+        'helmet',
+        'putdown',
+        'rest',
+        'respawn',
+        'reenlist',
+        'crewmake',
+        'crewjoin',
+        'crewanswer',
+        'crewkick',
+        'crewleave',
+        'crewopen',
+        'crewname',
         'swing',
         'block',
         'draw',
@@ -459,10 +488,11 @@ describe('bad input', () => {
       tp: p.tp,
     })
     expect(Math.abs(a.x - at)).toBeLessThan(1)
-    const mag = p.mag
+    const hot = p.hot
     for (let i = 0; i < 50; i++)
       b.sim.action('a', { type: 'fire', d: [0, 0, -1], x: a.x, y: a.y + 1.4, z: a.z })
-    expect(mag - p.mag).toBeLessThanOrEqual(3)
+    expect(p.hot).toBeGreaterThan(hot)
+    expect(p.hot - hot).toBeLessThan(0.1)
   })
 })
 describe('jobs', () => {

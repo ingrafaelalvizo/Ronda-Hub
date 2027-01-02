@@ -7,6 +7,8 @@ export default (ctx: GameContext): GameServer => {
     emit: (e, to) => ctx.emit(e, to),
     save: (doc) => ctx.save(doc),
     load: () => ctx.load(),
+    loadPilot: (id) => ctx.loadCreature?.(id),
+    savePilot: (id, pilot) => ctx.saveCreature?.(id, pilot),
   })
   let beat = 0,
     closed = false

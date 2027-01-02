@@ -14,6 +14,7 @@ import {
 } from '../../packages/contracts'
 import { getGame } from '../../packages/contracts/catalog'
 import { supportsSolo } from '../../packages/contracts/hosting'
+import { careerPart, isCareerSave, isPlayerSave, withCareer } from '../../packages/contracts/progress'
 import { check, player, user, type Profile, type Store, Rejection } from './store'
 import type { CloudProfiles } from './cloud'
 
@@ -153,6 +154,11 @@ export class Hub {
   private notice(id: string, message: string) {
     this.send(id, { type: 'notice', message })
   }
+  // Tells whether the player was here to see it.
+  tell(id: string, message: string) {
+    this.notice(id, message)
+    return this.online.has(id)
+  }
   error(id: string, message: string) {
     this.send(id, { type: 'error', message })
   }
@@ -231,6 +237,7 @@ export class Hub {
     return {
       me: user(p),
       googleSignIn: !!this.cloud,
+      sync: this.cloud?.status(id),
       temporary: this.temporary,
       friends: p.friends.filter(visible).map((fid) => this.describe(p, fid)),
       incoming: p.incoming.filter(visible).map(this.public),
@@ -294,6 +301,7 @@ export class Hub {
     this.online.set(id, send)
     if (this.reservations.delete(id)) this.metrics.reconnects++
     this.away.delete(id)
+    this.cloud?.attend(id, true)
     const r = this.members.get(id)
     if (r?.current && !r.waiting.has(id)) r.current.api.join(this.public(id))
     this.refresh()
@@ -306,6 +314,7 @@ export class Hub {
     this.cancelRequests(id)
     const active = this.members.get(id)?.current
     if (active) active.dirty = true
+    void this.cloud?.flush(id)
     this.reservations.set(id, now + 30_000)
     this.refresh()
   }
@@ -436,6 +445,7 @@ export class Hub {
       this.rooms.delete(r.id)
     } else if (r.current && r.waiting.size === r.members.length) this.finish(r, [])
     else if (r.current) r.current.dirty = true
+    void this.cloud?.flush(id)
     this.refresh()
   }
   private canJoin(id: string, r: Lobby) {
@@ -505,6 +515,7 @@ export class Hub {
     if (p.recent[0] === game) return
     p.recent = [game, ...minus(p.recent, game)].slice(0, 12)
     this.store.update(p)
+    this.cloud?.profile(p)
   }
   private create(id: string, a: Extract<HubAction, { type: 'create' }>, switching = false) {
     const g = this.groups.get(id)
@@ -560,22 +571,29 @@ export class Hub {
     const matchId = randomUUID()
     if (r.peerHost) return this.beginRound(r, matchId)
     const key = r.owner + '/' + r.game
-    const oceanPlayers = new Set<string>()
+    const loaded = new Set<string>()
     const ctx: GameContext = {
       matchId,
       ownerId: r.owner,
       options: { ...r.options },
       now: Date.now,
       players: () => r.members.filter((uid) => !r.waiting.has(uid)).map(this.public),
-      load: () => structuredClone(this.store.projects.get(key)),
+      load: () => {
+        const local = structuredClone(this.store.projects.get(key))
+        return isCareerSave(r.game) ? withCareer(local, this.cloud?.load(r.owner, r.game)?.data) : local
+      },
       loadCreature: (uid) => {
-        if (r.game !== 'ocean' || !r.members.includes(uid) || !this.profile(uid).cloud) return
-        oceanPlayers.add(uid)
-        return this.cloud?.creature(uid)
+        if (!isPlayerSave(r.game) || !r.members.includes(uid) || !this.profile(uid).registered) return
+        loaded.add(uid)
+        return this.cloud?.has(uid)
+          ? this.cloud.load(uid, r.game)?.data
+          : structuredClone(this.store.progress(uid, r.game))
       },
       saveCreature: (uid, data) => {
         // The lobby removes the departing member before invoking game.leave().
-        if (oceanPlayers.has(uid)) this.cloud?.saveCreature(uid, data)
+        if (!loaded.has(uid)) return
+        if (this.cloud?.has(uid)) this.cloud.save(uid, r.game, data)
+        else if (!this.profile(uid).cloud) this.store.saveProgress(uid, r.game, data)
       },
       // Only expose part indices from a driver's own project to an eligible race.
       workshopCar: (uid) => {
@@ -591,7 +609,11 @@ export class Hub {
           return
         return parts.slice(0, 7)
       },
-      save: (project) => this.store.save(r.owner, r.game, project),
+      save: (project) => {
+        this.store.save(r.owner, r.game, project)
+        const career = careerPart(r.game, project)
+        if (career) this.cloud?.save(r.owner, r.game, career)
+      },
       ownsAudio: (id: string, audioId: string) => this.store.clips.get(key + '/' + audioId)?.author === id,
       hasAudio: (audioId: string) => this.store.clips.has(key + '/' + audioId),
       canHear: (listenerId: string, senderId: string) =>
@@ -656,6 +678,7 @@ export class Hub {
     if (!r.peerHost) {
       this.store.result(m.matchId, r.game, r.results)
       this.metrics.results += r.results.length
+      for (const { id } of r.results) this.cloud?.profile(this.profile(id))
     }
     this.closeMatch(r)
     r.phase = 'finished'
@@ -705,6 +728,7 @@ export class Hub {
         check(getGame(a.game)?.published && typeof a.value === 'boolean')
         p.favorites = a.value ? unique(p.favorites, a.game) : minus(p.favorites, a.game)
         this.store.update(p)
+        this.cloud?.profile(p)
         return
       case 'away':
         check(typeof a.value === 'boolean')

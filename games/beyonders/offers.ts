@@ -2,14 +2,18 @@
 import {
   beasts,
   dockRange,
+  guns,
   hulls,
+  isForce,
   orbitGate,
   orbitRange,
   planets,
   stations,
   vehicles,
   type Spot,
+  type StationId,
 } from './data'
+import { decks } from './decks'
 import type { Crowd } from './crowd'
 import type { Feet } from './feet'
 import type { Fleet } from './fleet'
@@ -48,10 +52,14 @@ function ready(o: Spot, v: View, link: Link): string | undefined {
       return ship && ship.h < 0.995 ? 'Hold to repair the engine' : undefined
     case 'exit':
       return me.place.startsWith('station:')
-        ? 'Return to your ship'
-        : ship?.i === me.own
-          ? undefined
-          : 'Beam back to your ship'
+        ? v.bays.some((b) => b.o === me.id)
+          ? 'Board your ship'
+          : 'Call your ship to this hangar'
+        : ship && ship.f & S.docked
+          ? 'Walk down the ramp'
+          : ship?.i === me.own
+            ? undefined
+            : 'Beam back to your ship'
     case 'crate':
       if (!ship || mine) return
       if (v.check?.seen[o.n ?? 0]) return
@@ -97,7 +105,7 @@ export function offers(
   link: Link,
 ): Prompt | undefined {
   const me = v.me
-  if (!link.profile || link.panel || me.beam || me.down > 0) return
+  if (!link.profile || link.panel || me.beam || me.down > 0 || me.dead !== undefined || me.rest) return
   const hold = me.hold
   if (me.seat && me.place.startsWith('ship:')) {
     if (me.jump) return
@@ -105,6 +113,7 @@ export function offers(
     if (!c) return
     const far = (x: number, y: number, z: number) => Math.hypot(x - c.pos.x, y - c.pos.y, z - c.pos.z),
       on = (p: Prompt) => ({ ...p, on: hold?.[0] === p.key ? hold[1] : undefined })
+    if (c.v.f & S.docked) return me.seat === 'pilot' ? on(ask('launch', 'Hold to take off', 0.8)) : undefined
     for (const s of fleet.crafts.values()) {
       if (s === c || s.v.f & S.dying || !hulls[s.v.k].deck) continue
       const open =
@@ -154,6 +163,27 @@ export function offers(
       return text ? ask('spot:' + o.id, text, needs[o.kind] ?? 0.5) : undefined
     })
   }
+  if (me.place.startsWith('station:')) {
+    const pads = decks[me.place.slice(8) as StationId].pads
+    for (const b of v.bays) {
+      const at = pads?.[b.pad]?.board
+      if (at && b.open)
+        consider(at.x, at.z, 4.3, () =>
+          ask('ship:' + b.i, b.o === me.id ? `Board ${b.u}` : `Board ${b.u} with ${b.who}`, 0.6),
+        )
+    }
+  }
+  for (const o of v.items)
+    consider(o.x, o.z, 2.1, () =>
+      o.k === 'saber' && !isForce(link.profile!.role)
+        ? undefined
+        : ask(
+            'item:' + o.i,
+            (o.by === me.id ? 'Pick up your ' : me.tool ? 'Swap for the ' : 'Take the ') +
+              (o.k === 'saber' ? 'saber' : guns[o.k].name.toLowerCase()),
+            0.3,
+          ),
+    )
   for (const c of crowd.wheels.values())
     consider(
       c.pos.x,
@@ -173,9 +203,13 @@ export function offers(
       3,
       () => {
         const key = 'actor:' + o.i
-        if (o.k === 'player') return o.f & F.down ? ask(key, `Hold to revive ${o.u ?? 'them'}`, 3) : undefined
+        if (o.f & F.dead) return
+        if (o.k === 'player')
+          return o.f & F.down && !(o.f & F.hostile)
+            ? ask(key, `Hold to help ${o.u ?? 'them'} up`, 3)
+            : undefined
+        if (o.f & F.down) return o.s === f ? ask(key, 'Hold to help the soldier up', 2.4) : undefined
         if (o.f & F.captive) return ask(key, 'Let them go', 0.4)
-        if (o.f & F.down) return
         if (o.f & F.target && f !== 'separatist' && o.k === 'citizen' && o.h < 0.95)
           return ask(key, 'Treat the patient', 1.8)
         if (o.f & F.target && f !== 'separatist' && o.k === 'citizen' && o.g === 4)

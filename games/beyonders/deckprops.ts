@@ -27,6 +27,16 @@ export type Kit = {
     o?: { rx?: number; ry?: number; color?: number },
   ) => void
   bulb: (x: number, y: number, z: number, color: number, power: number, range: number) => void
+  // Words and icons, see signs.ts.
+  mark: (
+    name: string,
+    x: number,
+    y: number,
+    z: number,
+    h: number,
+    color: number,
+    o?: { rx?: number; ry?: number; rz?: number; align?: -1 | 0 | 1; glow?: number; w?: number },
+  ) => void
 }
 export type Draw = (k: Kit) => void
 

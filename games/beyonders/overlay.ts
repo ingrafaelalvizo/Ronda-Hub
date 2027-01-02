@@ -197,7 +197,13 @@ export class Overlay {
       g.lineWidth = boost ? 1.4 : 2.2
     }
   }
-  cross(kind: 'gun' | 'saber' | 'dot', spread: number, hit: number, kill: number, hot: boolean) {
+  cross(
+    kind: 'cross' | 'circle' | 'dot' | 'saber' | 'none',
+    spread: number,
+    hit: number,
+    kill: number,
+    hot: boolean,
+  ) {
     const { g, w, h } = this,
       x = w / 2,
       y = h / 2
@@ -205,7 +211,14 @@ export class Overlay {
       g.strokeStyle = pass ? (hot ? '#ff7a62' : '#f4fbff') : '#04070ca0'
       g.lineWidth = pass ? 2 : 4.5
       g.beginPath()
-      if (kind === 'gun') {
+      if (kind === 'circle') {
+        const r = 9 + spread * 24
+        for (let i = 0; i < 4; i++) {
+          const s = i * (Math.PI / 2) + 0.35
+          g.moveTo(x + Math.cos(s) * r, y + Math.sin(s) * r)
+          g.arc(x, y, r, s, s + 0.87)
+        }
+      } else if (kind === 'cross') {
         const a = 5 + spread * 26,
           b = a + 7
         for (const [dx, dy] of [
@@ -242,6 +255,49 @@ export class Overlay {
       g.stroke()
       g.globalAlpha = 1
     }
+  }
+  // Gun heat curls around the crosshair. While it cools, a bright window shows when to press again.
+  heat(k: number, vent: [number, number, number] | undefined, t: number) {
+    if (k < 0.02 && !vent) return
+    const { g, w, h } = this,
+      x = w / 2,
+      y = h / 2,
+      r = 34,
+      from = Math.PI * 0.28,
+      span = -Math.PI * 0.56,
+      arc = (a: number, b: number, color: string, width: number, alpha = 1) => {
+        g.globalAlpha = alpha
+        g.strokeStyle = color
+        g.lineWidth = width
+        g.beginPath()
+        g.arc(x, y, r, from + span * a, from + span * b, true)
+        g.stroke()
+      }
+    g.lineCap = 'butt'
+    arc(0, 1, '#04070c', 7, 0.5)
+    if (vent) {
+      arc(vent[1], vent[2], '#9ff3ff', 5, 0.95)
+      arc(0, Math.max(0.001, vent[0]), '#ff8a4c', 3, 0.8)
+      const at = from + span * vent[0]
+      g.globalAlpha = 1
+      g.strokeStyle = '#ffffff'
+      g.lineWidth = 3
+      g.beginPath()
+      g.moveTo(x + Math.cos(at) * (r - 7), y + Math.sin(at) * (r - 7))
+      g.lineTo(x + Math.cos(at) * (r + 7), y + Math.sin(at) * (r + 7))
+      g.stroke()
+    } else {
+      const hot = k > 0.75
+      arc(
+        0,
+        k,
+        hot ? '#ff5a3c' : k > 0.45 ? '#ffb057' : '#d8ecf5',
+        hot ? 5 : 3.5,
+        hot ? 0.8 + Math.sin(t * 22) * 0.2 : 0.75,
+      )
+    }
+    g.globalAlpha = 1
+    g.lineCap = 'round'
   }
   // Arcs that point to whoever shot.
   hurts(list: { a: number; k: number }[]) {

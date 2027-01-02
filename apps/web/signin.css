@@ -1,0 +1,163 @@
+.nav .accountButtons {
+  display: flex;
+  gap: 8px;
+  margin-left: 8px;
+}
+.accountButtons > button {
+  height: 40px;
+  padding: 0 16px;
+  font-size: 15px;
+}
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: #101115;
+  border: 1px solid #33353e;
+  border-radius: 14px;
+}
+.tabs button {
+  height: 40px;
+  border-radius: 10px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--dim);
+}
+.tabs button:hover {
+  color: white;
+}
+.tabs button[aria-selected='true'] {
+  background: #33353e;
+  color: white;
+}
+.googleButton {
+  width: 100%;
+}
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--dim);
+}
+.divider:before,
+.divider:after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #393b45;
+}
+.passwordField {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.passwordField > div {
+  position: relative;
+}
+.passwordField > div > input {
+  padding-right: 92px !important;
+}
+.passwordField > div > button {
+  position: absolute;
+  inset: 5px 5px 5px auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  border-radius: 7px;
+  font-size: 14px;
+  color: #c5c7d1;
+}
+.passwordField > div > button:hover {
+  background: #26272e;
+  color: white;
+}
+.passwordField > div svg {
+  width: 17px;
+  height: 17px;
+}
+.inline {
+  display: inline;
+  align-self: flex-start;
+  font-size: 14px;
+  font-weight: 550;
+  color: #d9ff9d;
+  text-decoration: underline;
+  text-decoration-color: #c2fa6770;
+  text-underline-offset: 3px;
+  border-radius: 4px;
+}
+.inline:hover {
+  color: white;
+}
+a.inline:focus-visible {
+  outline: 3px solid var(--lime);
+  outline-offset: 3px;
+}
+.formError,
+.formNote {
+  padding: 11px 14px;
+  border-radius: 11px;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.formError {
+  background: #42222a;
+  border: 1px solid #83404d;
+  color: #ffdadf;
+}
+.formNote {
+  background: #222d22;
+  border: 1px solid #42573a;
+  color: #e5f6d3;
+}
+.syncCard {
+  display: flex;
+  gap: 13px;
+  padding: 13px 15px;
+  background: #22242b;
+  border: 1px solid #383a44;
+  border-radius: 14px;
+}
+.syncCard > svg {
+  margin-top: 1px;
+  color: #ffc568;
+}
+.syncCard[data-state='saved'] > svg {
+  color: var(--lime);
+}
+.syncCard[data-state='saving'] > svg {
+  color: #90d6ff;
+}
+.syncCard strong {
+  display: block;
+  font-weight: 620;
+}
+.syncCard > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.accountPair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+@media (max-width: 1150px) {
+  .accountButtons > button:nth-child(2) {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  .nav .accountButtons {
+    margin-left: 2px;
+  }
+  .accountButtons > button {
+    height: 36px;
+    padding: 0 13px;
+    font-size: 14px;
+  }
+}

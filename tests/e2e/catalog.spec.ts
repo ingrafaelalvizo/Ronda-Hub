@@ -118,7 +118,9 @@ test('two friends visit the full catalog by voting without losing their party', 
   const samples = []
   for (const p of profiles) {
     p.on('pageerror', (e) => errors.push(e.message))
-    p.setDefaultTimeout(14000)
+    // A brand new browser compiles each game's shaders once. Leaving a 3D game half a second after it opens
+    // makes the next one wait for that work.
+    p.setDefaultTimeout(35000)
   }
   try {
     await a.goto('/')
@@ -144,7 +146,7 @@ test('two friends visit the full catalog by voting without losing their party', 
       for (const p of profiles) {
         await expect(p.locator('.gamebar strong')).toHaveText(g.name)
         await expect(p.locator('.goalBar')).toBeVisible()
-        await expect(p.locator('.active > :nth-child(2):not(.loading)')).toBeVisible()
+        await expect(p.locator('.active > :nth-child(2):not(.loading)')).toBeVisible({ timeout: 35000 })
         await expect(p.locator('.active')).not.toContainText('Game could not load')
         await expect(p.locator('.gamebar')).toContainText('2/')
       }

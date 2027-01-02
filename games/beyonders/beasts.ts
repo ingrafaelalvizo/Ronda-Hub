@@ -945,8 +945,18 @@ const tints: Record<Species, number[]> = {
 const ease = (now: number, to: number, rate: number, dt: number) =>
   now + (to - now) * (1 - Math.exp(-rate * dt))
 
+// A heavy fall: slow over the edge, fast at the end, one small bounce, then still.
+function topple(t: number, long: number) {
+  const u = t / long
+  if (u < 1) return u * u * (1.35 - 0.35 * u)
+  const b = (u - 1) / 0.45
+  return b < 1 ? 1 - Math.sin(b * Math.PI) * 0.055 : 1
+}
 export class Beast {
   root = new T.Group()
+  knock = 0 // set for one frame when the body meets the ground
+  private since = -1 // seconds since it fell
+  private tip = 1 // side it falls to
   private mesh: T.SkinnedMesh
   private material: Matter
   private skeleton: T.Skeleton
@@ -958,6 +968,7 @@ export class Beast {
   private fall = 0
   private up = 0
   private off: number
+  private age = 0
 
   constructor(kind: Kind, seed: number) {
     this.species = (kind in makers ? kind : 'grazer') as Species
@@ -1002,7 +1013,27 @@ export class Beast {
       hit = p.attack > 0 ? Math.sin(Math.min(1, p.attack) * Math.PI) : 0
     m.userData.u.flash.value = Math.max(0, Math.min(1, p.hurt)) * 0.5
     this.walk = ease(this.walk, p.speed, 8, dt)
-    this.fall = ease(this.fall, p.down ? 1 : 0, 5, dt)
+    this.knock = 0
+    const big4 = this.species === 'grazer',
+      legged = big4 || this.species === 'prowler'
+    if (p.down) {
+      // Seen for the first time as a carcass: it already lies there.
+      const first = this.since < 0 && this.walk === 0 && this.age < 0.1
+      if (this.since < 0) this.tip = Math.sin(this.off * 7) > 0 ? 1 : -1
+      const was = this.since
+      this.since = first ? 9 : Math.max(0, this.since) + dt
+      const long = big4 ? 0.85 : 0.5
+      this.fall = legged ? topple(this.since, long) : ease(this.fall, 1, 4.2, dt)
+      if (was < long && this.since >= long && !first) this.knock = big4 ? 4 : 2.4
+    } else {
+      this.since = -1
+      this.fall = ease(this.fall, 0, 5, dt)
+    }
+    this.age += dt
+    // Legs give way before the body tips. A last shiver runs through them afterwards.
+    const late = this.since < 0 ? 0 : this.since,
+      bend = this.since < 0 ? 0 : T.MathUtils.smoothstep(late, 0, big4 ? 0.45 : 0.3),
+      shiver = this.since < 0 ? 0 : Math.exp(-late * 1.3) * bend
     const k = this.fall,
       hips = this.bones.get('hips') ?? this.bones.get('s0')!,
       base = this.rest.get('hips') ?? this.rest.get('s0')!
@@ -1017,13 +1048,15 @@ export class Beast {
       hips.position.copy(base)
       hips.position.y +=
         (Math.abs(Math.sin(f)) * 0.05 * pace + Math.sin(f) * 0.12 * run) * (big ? 1.3 : 0.9) * live -
-        k * base.y * (big ? 0.62 : 0.72) +
-        Math.sin(t * 1.6) * 0.012
+        (k * (big ? 0.5 : 0.58) + bend * (big ? 0.12 : 0.14)) * base.y +
+        Math.sin(t * 1.6) * 0.012 * live
       hips.position.z = base.z - hit * (big ? 0.5 : 0.7) * live
       hips.rotation.set(
-        Math.sin(f) * 0.09 * run * live - hit * 0.12,
-        0,
-        Math.sin(f) * 0.025 * pace + k * 1.35,
+        Math.sin(f) * 0.09 * run * live -
+          hit * 0.12 * live -
+          Math.sin(Math.min(1, late * 2) * Math.PI) * 0.16,
+        k * 0.14 * this.tip,
+        Math.sin(f) * 0.025 * pace * live + k * 1.35 * this.tip,
       )
       const legs = ['a', 'b', 'c', 'd']
       legs.forEach((n, i) => {
@@ -1034,24 +1067,53 @@ export class Beast {
           swing = Math.sin(a) * (0.34 + run * 0.38) * pace,
           lift = Math.max(0, Math.cos(a)) * (0.55 + run * 0.6) * pace,
           front = i < 2
-        this.turn(n + '1', -swing * live - (front ? 1 : -1) * k * 0.5 + (front ? hit * 0.35 : -hit * 0.2))
-        this.turn(n + '2', (front ? 1 : -1) * (lift * 1.15 * live + k * 0.9))
-        this.turn(n + '3', (front ? 1 : 1) * (lift * 0.7 - swing * 0.15) * live + k * 0.4)
+        // Dead legs fold by different amounts, so the body does not look like a toy on its side.
+        const fold = 0.55 + 0.45 * Math.sin(i * 2.4 + this.off),
+          kick = Math.sin(t * 17 + i * 2.1) * shiver * 0.16,
+          give = bend * (0.35 + 0.65 * k)
+        this.turn(
+          n + '1',
+          -swing * live -
+            (front ? 1 : -1) * give * (0.2 + fold * 0.5) +
+            kick +
+            (front ? hit * 0.35 : -hit * 0.2) * live,
+          0,
+          // The upper pair sinks down onto the lower one.
+          ((i % 2 ? 1 : -1) * this.tip > 0 ? -1 : 0.15) * this.tip * k * 0.3,
+        )
+        this.turn(n + '2', (front ? 1 : -1) * (lift * 1.15 * live + give * (0.35 + fold * 0.9) - kick))
+        this.turn(n + '3', (front ? 1 : 1) * (lift * 0.7 - swing * 0.15) * live + give * 0.45)
       })
       const graze = big
           ? T.MathUtils.smoothstep(Math.sin(t * 0.21), 0.1, 0.5) * (1 - pace) * live * (1 - hit)
           : 0,
         look = Math.sin(t * 0.5) * Math.sin(t * 0.23 + 2) * (1 - pace * 0.7) * live
       if (big) {
-        this.turn('n1', -graze * 0.95 + Math.sin(f * 2) * 0.05 * pace - hit * 0.7, look * 0.25)
-        this.turn('n2', -graze * 0.55 - hit * 0.2, look * 0.3)
+        // The neck arrives later than the body and lands with a whip.
+        const neck = this.since < 0 ? 0 : topple(Math.max(0, late - 0.22), 0.95)
+        this.turn(
+          'n1',
+          -graze * 0.95 +
+            Math.sin(f * 2) * 0.05 * pace * live -
+            hit * 0.7 * live +
+            (bend - neck) * 0.5 -
+            neck * 0.35,
+          look * 0.25,
+          neck * 0.22 * this.tip,
+        )
+        this.turn('n2', -graze * 0.55 - hit * 0.2 * live - neck * 0.3, look * 0.3, neck * 0.2 * this.tip)
         this.turn('head', graze * 0.25 + hit * 0.5 - Math.sin(f * 2) * 0.05 * pace, look * 0.35)
         this.turn('jaw', graze * (0.12 + 0.1 * Math.sin(t * 7)) + hit * 0.3)
         // The jaw hangs down when it opens.
         this.bones.get('jaw')!.rotation.x *= -1
       } else {
         this.turn('chest', Math.sin(f + 1.2) * 0.1 * run * live, look * 0.1)
-        this.turn('neck', -0.12 + hit * 0.35 - run * 0.1, look * 0.35)
+        this.turn(
+          'neck',
+          -0.12 + hit * 0.35 * live - run * 0.1 * live - k * 0.25,
+          look * 0.35,
+          k * 0.25 * this.tip,
+        )
         this.turn('head', 0.1 - hit * 0.2, look * 0.3, 0)
         this.turn('jaw', -(0.06 + Math.sin(t * 2.3) * 0.03 + hit * 0.8 + run * 0.14 + k * 0.3))
       }
@@ -1090,9 +1152,18 @@ export class Beast {
       this.phase += dt * this.walk * 4.6
       hips.position.copy(base)
       hips.position.y +=
-        Math.abs(Math.sin(this.phase)) * 0.03 * pace + Math.sin(t * 2) * 0.008 + hit * 0.1 - k * 0.12
-      hips.position.z = -hit * 0.35
-      hips.rotation.set(hit * 0.3, Math.sin(this.phase) * 0.05 * pace, k * Math.PI)
+        Math.abs(Math.sin(this.phase)) * 0.03 * pace +
+        Math.sin(t * 2) * 0.008 +
+        hit * 0.1 * live -
+        k * 0.12 +
+        // Thrown onto its back.
+        Math.sin(k * Math.PI) * 0.34
+      hips.position.z = -hit * 0.35 * live
+      hips.rotation.set(
+        hit * 0.3 * live,
+        Math.sin(this.phase) * 0.05 * pace * live + Math.sin(late * 9) * 0.05 * shiver,
+        k * Math.PI * this.tip,
+      )
       for (let i = 0; i < 6; i++) {
         const s = i % 2 ? 1 : -1,
           a = this.phase + ((i % 2) + Math.floor(i / 2)) * Math.PI,
@@ -1101,7 +1172,7 @@ export class Beast {
           'l' + i,
           0,
           Math.sin(a) * 0.45 * pace * s * -1,
-          s * (lift * 0.7 + k * 0.5 + Math.sin(t * 9 + i) * 0.1 * k * live),
+          s * (lift * 0.7 + k * 0.5 + Math.sin(t * 15 + i) * 0.22 * shiver),
         )
         this.turn('k' + i, 0, 0, -s * (lift * 0.4 + k * 1.1))
       }

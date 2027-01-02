@@ -3,10 +3,11 @@ import type { SoloStart } from './solo-protocol'
 
 // These commands are private to the host page and its worker. The host page
 // supplies the authenticated sender ID, separate from any in-game target.
-export type HostStart = SoloStart & { players: Player[] }
+// saves holds the progress that each player brought along, by player id.
+export type HostStart = Omit<SoloStart, 'progress'> & { players: Player[]; saves?: Record<string, unknown> }
 export type HostRequest =
   | HostStart
-  | { type: 'players'; players: Player[] }
+  | { type: 'players'; players: Player[]; saves?: Record<string, unknown> }
   | { type: 'action'; id: string; data: unknown }
   | { type: 'received'; id: string }
   | { type: 'refresh'; id: string }
@@ -15,5 +16,6 @@ export type HostReply =
   | { type: 'view'; id: string; json: string }
   | { type: 'event'; id: string; data: unknown }
   | { type: 'save'; data: unknown }
+  | { type: 'progress'; id: string; data: unknown }
   | { type: 'finish'; scores: Score[] }
   | { type: 'error' | 'closed' }

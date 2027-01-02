@@ -3,15 +3,27 @@ import * as T from 'three'
 import { label } from '../common/fx'
 import { gap } from '../common/net'
 import type { World } from '../common/stage'
-import { Avatar, idle, type Act, type Pose } from './avatar'
+import { Avatar, idle, takeWeapon, type Act, type Pose } from './avatar'
 import { beasts, vehicles, type Faction, type Kind, type Role, type Side, type Tool } from './data'
 import { Beast } from './beasts'
 import { Bolts } from './bolts'
 import type { Terrain } from './field'
-import type { Look } from './look'
+import { colorSlots, type Look } from './look'
+import { matter, repaint } from './matter'
 import { npcLook } from './npc'
+import { physics } from './ragdoll'
 import { VehicleModel } from './vehicle'
-import { F, acts, helds, seats, type ActorView, type CarView, type Fx, type View } from './wire'
+import {
+  F,
+  acts,
+  helds,
+  seats,
+  type ActorView,
+  type CarView,
+  type Fx,
+  type ItemView,
+  type View,
+} from './wire'
 
 export type Dress = { name: string; look: Look; tool: Tool; faction: Faction; role: Role }
 export type Body = {
@@ -32,6 +44,16 @@ export type Body = {
   beam: number // teleport, 1 to 0
   actAt: number
   step: number
+  p: Pose // reused every frame
+  hot: number // heat of the gun, guessed from its shots
+  see?: T.Vector3 // what the head turns to
+  seeAt?: T.Vector3
+  seeIn: number
+  wall: number // distance to a wall to lean on
+  wallIn: number
+  broken: boolean // droids come apart once
+  sparks: number // seconds a wreck keeps sparking
+  puff: number
 }
 export type Wheel = {
   id: string
@@ -43,6 +65,9 @@ export type Wheel = {
   smoke: number
 }
 type Bolt3 = { line: T.Line<T.BufferGeometry, T.LineBasicMaterial>; left: number }
+// Recent shots, to know where a hit came from.
+type Shot = { x: number; y: number; z: number; dx: number; dy: number; dz: number; far: number; at: number }
+type Thing = { v: ItemView; mesh: T.Mesh; glow: T.Mesh; free: () => void; age: number }
 type Nade = { o: T.Mesh; v: T.Vector3; left: number }
 const a = new T.Vector3(),
   b = new T.Vector3()
@@ -54,6 +79,23 @@ const ink: Record<Side, string> = {
   pirate: '#ffab7a',
 }
 const human = (k: Kind) => !beasts[k]
+const droid = (k: Kind) => k === 'bot' || k === 'sentry'
+const side = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), Math.PI / 2),
+  lie = new T.Quaternion(),
+  ball = new T.Sphere(new T.Vector3(), 1.4),
+  up = new T.Vector3(0, 1, 0)
+function haloMaterial(c: number) {
+  return new T.ShaderMaterial({
+    uniforms: { k: { value: 0 }, tint: { value: new T.Color(c) } },
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    vertexShader:
+      'varying vec2 p; void main(){ p = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader:
+      'varying vec2 p; uniform float k; uniform vec3 tint; void main(){ float l = length(p); float ring = smoothstep(.07, 0., abs(l - .8)) * .55; gl_FragColor = vec4(tint * ((1. - smoothstep(0., 1., l)) * .5 + ring) * k, 1.); }',
+  })
+}
 function domeMaterial() {
   return new T.ShaderMaterial({
     uniforms: { time: { value: 0 }, tint: { value: new T.Color(0x59b8ff) } },
@@ -69,6 +111,7 @@ function domeMaterial() {
         gl_FragColor = vec4(tint * (rim * 1.3 + c * .22 * (.6 + .4 * sin(time * 3. + p.y * 9.)) + .03), 1.); }`,
   })
 }
+let halo: T.BufferGeometry | undefined
 export class Crowd {
   root = new T.Group()
   bodies = new Map<string, Body>()
@@ -83,14 +126,31 @@ export class Crowd {
   private nades: Nade[] = []
   private beams: { m: T.Mesh<T.BufferGeometry, T.ShaderMaterial>; left: number }[] = []
   private budget = 0
+  private detail = 32 // metres within which people use the full model
+  private rich = 0 // how many do
+  private shots = Array.from({ length: 24 }, (): Shot => ({
+    x: 0,
+    y: 0,
+    z: 0,
+    dx: 0,
+    dy: 0,
+    dz: 1,
+    far: 0,
+    at: -9,
+  }))
+  private shot = 0
+  private things = new Map<string, Thing>()
+  private leaving: { o: Body; left: number }[] = []
+  private frustum = new T.Frustum()
+  private view = new T.Matrix4()
   constructor(private w: World) {
     w.scene.add(this.root)
     this.bolts = new Bolts(this.root, {
       most: 260,
       hit: (p, d, by, go) => {
         for (const o of this.bodies.values()) {
-          if (o.id === by || o.v.f & F.down) continue
-          const tall = beasts[o.v.k]?.height ?? 1.8,
+          if (o.id === by || o.v.f & F.dead) continue
+          const tall = o.v.f & F.down ? 0.7 : (beasts[o.v.k]?.height ?? 1.8),
             r = (beasts[o.v.k]?.radius ?? 0.34) + 0.12
           a.copy(o.pos).sub(p)
           const k = T.MathUtils.clamp(a.x * d.x + a.z * d.z, 0, go)
@@ -143,6 +203,14 @@ export class Crowd {
       beam: 0,
       actAt: now - v.t,
       step: 0,
+      p: { ...idle },
+      hot: 0,
+      seeIn: 0,
+      wall: 0,
+      wallIn: Math.random() * 3,
+      broken: !!(v.f & F.dead),
+      sparks: 0,
+      puff: 0,
     }
   }
   sync(view: View, now: number) {
@@ -162,11 +230,25 @@ export class Crowd {
       o.vel.lerp(a, 0.6)
       if (v.h < o.v.h - 0.005) o.hurt = 1
       if (v.c !== o.v.c || v.t < o.v.t) o.actAt = now - v.t
-      if (v.w !== o.v.w && o.avatar) this.strip(o)
+      const armed = v.w !== o.v.w
       o.v = v
       o.at = now
+      if (armed && o.avatar) {
+        const d = this.dress(v)
+        o.avatar.set(d.look, d.tool)
+      }
     }
-    for (const [id, o] of this.bodies) if (!seen.has(id)) (this.remove(o), this.bodies.delete(id))
+    for (const [id, o] of this.bodies)
+      if (!seen.has(id)) {
+        this.bodies.delete(id)
+        // Bodies sink into the ground instead of vanishing.
+        if (o.v.f & F.dead && (o.avatar || o.beast)) {
+          for (const s of [o.tag, o.talk?.s])
+            if (s) (s.removeFromParent(), s.material.map?.dispose(), s.material.dispose())
+          o.tag = o.talk = undefined
+          this.leaving.push({ o, left: 1.6 })
+        } else this.remove(o)
+      }
     const cars = new Set<string>()
     for (const v of view.c) {
       cars.add(v.i)
@@ -246,17 +328,29 @@ export class Crowd {
     if (o.avatar) return o.avatar.hand(-1, out)
     return out.copy(o.pos).setY(o.pos.y + 1.3)
   }
-  fx(l: Fx) {
+  fx(l: Fx, own = false) {
     const { w } = this,
       { fx } = w
     switch (l[0]) {
       case 'b': {
+        // The player's own shots are drawn the moment they are fired.
+        if (l[10] === this.me && !own) return
         const [, x, y, z, dx, dy, dz, speed, left, color, by] = l,
           o = this.find(by)
         a.set(x, y, z)
         if (o?.avatar && !o.v.car && o.avatar.muzzle(b).distanceTo(a) < 2.5) a.copy(b)
         // The barrel and the eye differ, so bend the shot back onto its true line.
         b.set(x + dx * left - a.x, y + dy * left - a.y, z + dz * left - a.z)
+        const n = this.shots[this.shot++ % this.shots.length],
+          l2 = b.length() || 1
+        n.x = a.x
+        n.y = a.y
+        n.z = a.z
+        n.dx = b.x / l2
+        n.dy = b.y / l2
+        n.dz = b.z / l2
+        n.far = l2
+        n.at = physics.time
         this.bolts.add(
           a.x,
           a.y,
@@ -271,7 +365,10 @@ export class Crowd {
           speed > 200 ? 0.09 : 0.065,
           speed > 200 ? 5 : 1.7,
         )
-        if (o) o.kick = 1
+        if (o) {
+          o.kick = 1
+          o.hot = Math.min(1, o.hot + 0.07)
+        }
         fx.burst('flash', a.x, a.y, a.z, { size: 0.55, color, life: 0.06, hdr: 4 })
         w.sfx(speed > 200 ? 'rifle' : 'laser', a, {
           range: 190,
@@ -282,8 +379,10 @@ export class Crowd {
       }
       case 'h':
         this.spark(l[1], l[2], l[3], l[4])
+        this.blow(l[1], l[2], l[3])
         return w.sfx('hit', { x: l[1], y: l[2], z: l[3] }, { range: 50, gain: 0.4 })
       case 'x':
+        physics.shock(l[1], l[2], l[3], 0, 0, 0, l[4])
         return this.boom(l[1], l[2], l[3], l[4])
       case 'd':
         fx.burst('flash', l[1], l[2], l[3], { size: 1.5, color: 0xffffff, life: 0.1, hdr: 7 })
@@ -317,6 +416,34 @@ export class Crowd {
       case 'p':
         return this.power(l)
     }
+  }
+  // A hit gets the direction of the shot or the cut that caused it, so bodies fall the right way.
+  private blow(x: number, y: number, z: number) {
+    let best: Shot | undefined,
+      near = 0.7
+    for (const s of this.shots) {
+      if (physics.time - s.at > 2.5) continue
+      const k = T.MathUtils.clamp((x - s.x) * s.dx + (y - s.y) * s.dy + (z - s.z) * s.dz, 0, s.far + 2),
+        d = Math.hypot(s.x + s.dx * k - x, s.y + s.dy * k - y, s.z + s.dz * k - z)
+      if (d < near) {
+        near = d
+        best = s
+      }
+    }
+    if (best) return physics.shock(x, y, z, best.dx, best.dy, best.dz)
+    let who: Body | undefined
+    near = 3.4
+    const test = (o?: Body) => {
+      if (!o || !(o.p.act.startsWith('swing') || acts[o.v.c]?.startsWith('swing'))) return
+      const d = Math.hypot(o.pos.x - x, o.pos.z - z)
+      if (d < near && d > 0.3) {
+        near = d
+        who = o
+      }
+    }
+    this.bodies.forEach(test)
+    test(this.mine)
+    if (who) physics.shock(x, y, z, (x - who.pos.x) / near, 0, (z - who.pos.z) / near)
   }
   say(id: string, text: string) {
     const o = this.find(id)
@@ -525,33 +652,150 @@ export class Crowd {
       default:
     }
   }
-  poseOf(o: Body, t: number, over: Partial<Pose> = {}): Pose {
-    const { v } = o
-    return {
-      ...idle,
-      speed: v.v,
-      dx: -Math.sin(v.m),
-      dz: -Math.cos(v.m),
-      air: !!(v.f & F.air),
-      vy: o.vel.y,
-      crouch: !!(v.f & F.crouch),
-      pitch: v.p,
-      drawn: !!(v.f & F.drawn),
-      act: acts[v.c] as Act,
-      actT: t - o.actAt,
-      aim: !!(v.f & F.aim),
-      kick: o.kick,
-      sit: seats[v.e] ?? 'none',
-      down: !!(v.f & F.down),
-      held: helds[v.g] ?? 'none',
-      jet: !!(v.f & F.jet),
-      hurt: o.hurt,
-      ...over,
+  // The pose belongs to the body and is written again on the next call.
+  poseOf(o: Body, t: number, over?: Partial<Pose>): Pose {
+    const { v, p } = o,
+      f = v.f,
+      seat = seats[v.e] ?? 'none',
+      rest = seat === 'bench' || seat === 'floor'
+    p.speed = v.v
+    p.dx = -Math.sin(v.m)
+    p.dz = -Math.cos(v.m)
+    p.air = !!(f & F.air)
+    p.vy = o.vel.y
+    p.crouch = !!(f & F.crouch)
+    p.pitch = v.p
+    p.drawn = !!(f & F.drawn)
+    p.act = acts[v.c] as Act
+    p.actT = t - o.actAt
+    p.aim = !!(f & F.aim)
+    p.kick = o.kick
+    p.sit = rest ? 'none' : (seat as Pose['sit'])
+    p.rest = rest ? (seat as Pose['rest']) : 'none'
+    p.seatY = undefined
+    p.down = !!(f & (F.down | F.dead))
+    p.dead = !!(f & F.dead)
+    p.aid = v.aid ?? 0
+    p.bare = !!(f & F.bare)
+    p.empty = !!(f & F.empty)
+    p.held = helds[v.g] ?? 'none'
+    p.jet = !!(f & F.jet)
+    p.hurt = o.hurt
+    p.heat = o.hot
+    p.calm = !p.aim
+    p.seeYaw = p.seePitch = undefined
+    if (over) Object.assign(p, over)
+    p.stoop = p.act === 'interact' && !p.down ? this.stoop(o) : 'none'
+    if (p.act === 'none' && o.talk && !p.drawn && !p.down && p.speed < 0.3) {
+      p.act = 'talk'
+      p.actT = 1
+    }
+    if (o.see && !p.down) {
+      const x = o.see.x - o.pos.x,
+        z = o.see.z - o.pos.z
+      p.seeYaw = gap(Math.atan2(-x, -z), o.yaw)
+      p.seePitch = Math.atan2(o.see.y - o.pos.y - 1.6, Math.max(0.6, Math.hypot(x, z)))
+    }
+    return p
+  }
+  // Helping somebody up or reaching for a thing on the floor.
+  private stoop(o: Body): Pose['stoop'] {
+    for (const q of this.bodies.values())
+      if (q !== o && q.v.f & F.down && !(q.v.f & F.dead) && q.pos.distanceToSquared(o.pos) < 4.9)
+        return 'kneel'
+    const m = this.mine
+    if (m && m !== o && m.p.down && !m.p.dead && m.pos.distanceToSquared(o.pos) < 4.9) return 'kneel'
+    for (const i of this.things.values())
+      if (Math.hypot(i.v.x - o.pos.x, i.v.z - o.pos.z) < 1.7 && Math.abs(i.v.y - o.pos.y) < 1) return 'low'
+    return 'none'
+  }
+  // ---- Things on the floor ----
+  items(list: ItemView[], dt: number) {
+    for (const v of list) {
+      const old = this.things.get(v.i)
+      if (old) {
+        old.v = v
+        continue
+      }
+      const look = this.looks.get(v.by)?.look ?? npcLook('hunter', 3, 'hunter').look,
+        shape = takeWeapon(look, v.k),
+        m = matter({ wear: look.wear, rim: 0.3 }),
+        mesh = new T.Mesh(shape.g, m),
+        glow = new T.Mesh(
+          (halo ??= new T.CircleGeometry(1, 28).rotateX(-Math.PI / 2)),
+          haloMaterial(0x8fd0ff),
+        )
+      repaint(
+        m,
+        colorSlots.map((c) => look.colors[c]),
+      )
+      glow.scale.setScalar(0.62)
+      glow.renderOrder = 12
+      mesh.castShadow = mesh.receiveShadow = true
+      this.root.add(mesh, glow)
+      const free = () => {
+        shape.users--
+        mesh.removeFromParent()
+        glow.removeFromParent()
+        m.dispose()
+        ;(glow.material as T.Material).dispose()
+      }
+      this.things.set(v.i, { v, mesh, glow, free, age: 0 })
+    }
+    for (const [id, o] of this.things) {
+      let here = false
+      for (const v of list) if (v.i === id) here = true
+      if (!here) {
+        o.free()
+        this.things.delete(id)
+        continue
+      }
+      // Laid down by hand: a short drop, a little roll, then still.
+      o.age += dt
+      const u = Math.min(1, o.age / 0.42),
+        soft = 1 - (1 - u) ** 3,
+        rock = Math.exp(-o.age * 7) * Math.sin(o.age * 24) * 0.22
+      o.mesh.position.set(o.v.x, o.v.y + 0.036 + (1 - soft) * 0.24, o.v.z)
+      lie.setFromAxisAngle(up, o.v.a)
+      o.mesh.quaternion.copy(lie).multiply(side)
+      if (u < 1 || Math.abs(rock) > 0.002) o.mesh.rotateZ(rock - (1 - soft) * 0.9)
+      // Centre the light under the gun rather than under its grip.
+      o.glow.position
+        .set(0, 0.012, o.v.k === 'saber' ? 0 : -0.1)
+        .applyQuaternion(lie)
+        .add(a.set(o.v.x, o.v.y, o.v.z))
+      const g = (o.glow.material as T.ShaderMaterial).uniforms.k
+      g.value = soft * (0.3 + Math.sin(o.age * 2.4) * 0.09)
     }
   }
   update(dt: number, t: number, eye: T.Vector3, skip?: string) {
     this.budget = 2
+    // In a crowd only the nearest dozen gets the full model.
+    if (this.rich > 14) this.detail = Math.max(7, this.detail - dt * 12)
+    else if (this.rich < 10) this.detail = Math.min(32, this.detail + dt * 4)
+    this.rich = 0
+    physics.terrain = this.terrain
+    physics.time = t
+    const cam = this.w.camera
+    this.frustum.setFromProjectionMatrix(
+      this.view.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
+    )
     for (const o of this.bodies.values()) this.animate(o, dt, t, eye)
+    if (this.mine?.avatar) {
+      this.mine.seeIn = 9
+      this.steam(this.mine, dt)
+      this.fallen(this.mine, dt)
+    }
+    for (let i = this.leaving.length - 1; i >= 0; i--) {
+      const l = this.leaving[i],
+        root = l.o.avatar?.root ?? l.o.beast?.root
+      l.left -= dt
+      if (root) root.position.y -= dt * 0.42
+      l.o.avatar?.sink(dt * 0.42)
+      if (l.left > 0) continue
+      this.remove(l.o)
+      this.leaving.splice(i, 1)
+    }
     for (const c of this.wheels.values()) if (c.id !== skip) this.roll(c, dt, t, eye)
     this.bolts.update(dt)
     for (const m of this.domes) m.material.uniforms.time.value = t
@@ -604,36 +848,63 @@ export class Crowd {
     o.kick = Math.max(0, o.kick - dt * 7)
     o.hurt = Math.max(0, o.hurt - dt * 4)
     o.beam = Math.max(0, o.beam - dt * 0.9)
+    o.hot = Math.max(0, o.hot - dt * (acts[v.c] === 'reload' ? 0.6 : 0.16))
     const d = o.pos.distanceTo(eye),
       c = v.car ? this.wheels.get(v.car) : undefined
+    ball.center.copy(o.pos).y += 0.9
+    const seen = d < 6 || this.frustum.intersectsSphere(ball)
     if (human(v.k)) {
-      const near = d < (o.lite ? 24 : 32)
-      if ((!o.avatar || o.lite === near) && this.budget > 0) {
+      const near = d < this.detail * (o.lite ? 0.78 : 1)
+      if (!o.avatar && this.budget > 0) {
         this.budget--
-        const old = o.avatar
         o.lite = !near
         const w = this.dress(v)
-        o.avatar = new Avatar(w.look, w.tool, { lite: o.lite })
+        o.avatar = new Avatar(w.look, w.tool, { lite: o.lite, bare: !!(v.f & F.bare) })
         this.root.add(o.avatar.root)
-        old?.root.removeFromParent()
-        old?.dispose()
+      } else if (o.avatar && o.lite === near && this.budget > 0) {
+        this.budget--
+        o.lite = !near
+        o.avatar.setLite(o.lite)
       }
       const m = o.avatar
+      if (m && !o.lite) this.rich++
       if (m) {
         m.root.visible = d < 260
         m.root.position.copy(o.pos)
         m.root.rotation.set(0, o.yaw, 0)
         if (c?.model) this.seat(m.root, c, v)
-        // Far crowds move at a lower rate.
+        m.fine = d < 22
+        m.cheap = d > 45
+        if (d < 30) this.notice(o, m, d, dt)
+        else o.see = undefined
+        if (v.f & F.dead && !o.broken) {
+          o.broken = true
+          if (droid(v.k)) this.wreck(o, m)
+        } else if (!(v.f & F.dead)) o.broken = false
+        // Far crowds and people behind the camera move at a lower rate. Settled bodies do not move at all.
         o.step += dt
-        const rate = d < 30 ? 0 : d < 70 ? 1 / 30 : 1 / 12
-        if (m.root.visible && o.step >= rate) {
+        const rate = !seen
+          ? d < 30
+            ? 1 / 15
+            : 1 / 6
+          : d < 26
+            ? 0
+            : d < 50
+              ? 1 / 30
+              : d < 90
+                ? 1 / 20
+                : 1 / 10
+        if (m.root.visible && o.step >= rate && !(v.f & F.dead && m.asleep)) {
           m.pose(this.poseOf(o, t), o.step, t)
           o.step = 0
         }
+        if (d < 50 && seen) {
+          this.steam(o, dt)
+          this.fallen(o, dt)
+        }
         const u = m.material.userData.u
         u.dissolve.value = o.beam > 0 ? (o.beam > 0.5 ? (1 - o.beam) * 2 : o.beam * 2) * 0.9 : 0
-        u.flash.value = o.hurt
+        u.flash.value = o.hurt * 0.4
         if (v.f & F.stun && Math.random() < dt * 16)
           this.zap(
             a
@@ -659,20 +930,127 @@ export class Crowd {
         o.beast.root.visible = d < (v.k === 'worm' ? 420 : 280)
         o.beast.root.position.copy(o.pos)
         o.beast.root.rotation.y = o.yaw
-        if (o.beast.root.visible)
+        if (o.beast.root.visible) {
           o.beast.pose(
             {
               speed: v.v,
               attack: v.c ? Math.max(0, 1 - (t - o.actAt) * 1.6) : 0,
-              down: !!(v.f & F.down),
+              down: !!(v.f & (F.down | F.dead)),
               hurt: o.hurt,
               t,
             },
             dt,
           )
+          if (o.beast.knock && d < 60) {
+            const big = o.beast.knock > 3
+            this.w.fx.burst('dust', o.pos.x, o.pos.y + 0.1, o.pos.z, {
+              n: big ? 12 : 6,
+              size: big ? 0.9 : 0.5,
+              area: big ? 1.1 : 0.5,
+              speed: 1.6,
+              alpha: 0.34,
+            })
+            this.w.sfx('thud', o.pos, { range: 60, gain: big ? 1 : 0.6, rate: big ? 0.6 : 0.9 })
+          }
+        }
       }
     }
     this.tags(o, d, dt)
+  }
+  // Heads turn to whoever talks or comes close. People with nothing to do find a wall to lean on.
+  private notice(o: Body, m: Avatar, d: number, dt: number) {
+    const { v } = o
+    o.seeIn -= dt
+    if (o.seeIn < 0) {
+      o.seeIn = 0.3 + Math.random() * 0.25
+      o.see = undefined
+      if (!(v.f & (F.aim | F.dead)) && v.v < 4) {
+        let most = v.k === 'player' ? 3 : 5.5,
+          who: Body | undefined
+        const test = (q?: Body) => {
+          if (!q || q === o || q.v.f & F.dead) return
+          const far =
+            Math.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z) * (q.talk ? 0.35 : q === this.mine ? 0.7 : 1)
+          if (far > most || Math.abs(gap(Math.atan2(o.pos.x - q.pos.x, o.pos.z - q.pos.z), o.yaw)) > 1.5)
+            return
+          most = far
+          who = q
+        }
+        test(this.mine)
+        if (v.k !== 'player') this.bodies.forEach(test)
+        const at = (who as Body | undefined)?.pos
+        if (at) o.see = (o.seeAt ??= new T.Vector3()).set(at.x, at.y + 1.6, at.z)
+      }
+    }
+    if (v.v > 0.1 || v.f & (F.drawn | F.down | F.dead) || v.k === 'player' || o.talk) o.wall = 0
+    else if ((o.wallIn -= dt) < 0) {
+      o.wallIn = 5 + Math.random() * 6
+      const back = v.n % 3 && this.terrain && d < 30 ? this.behind(o, this.terrain) : 0
+      o.wall = o.wall ? (Math.random() < 0.15 ? 0 : o.wall) : back
+    }
+    m.wall = o.wall
+  }
+  private behind(o: Body, f: Terrain) {
+    const x = Math.sin(o.yaw),
+      z = Math.cos(o.yaw),
+      { pos } = o
+    if (f.ray(pos.x, pos.y + 1.45, pos.z, x, 0, z, 1) > 0.7) return 0
+    const to = f.slide(pos, { x: pos.x + x * 0.9, z: pos.z + z * 0.9 }, 0.06, 1.6),
+      l = (to.x - pos.x) * x + (to.z - pos.z) * z + 0.06
+    return l > 0.27 && l < 0.7 ? l : 0
+  }
+  // Heat leaves through the vents.
+  private steam(o: Body, dt: number) {
+    if (o.p.act !== 'reload' || !o.avatar?.root.visible) return
+    o.puff -= dt
+    if (o.puff > 0) return
+    o.puff = 0.07
+    o.avatar.muzzle(a)
+    o.avatar.hand(1, b)
+    a.lerp(b, 0.35 + Math.random() * 0.3)
+    this.w.fx.burst('steam', a.x, a.y + 0.04, a.z, {
+      n: 1,
+      size: 0.09,
+      grow: 4.5,
+      life: 0.75,
+      speed: 1.1,
+      alpha: 0.28,
+    })
+  }
+  // Dust and a thud when a body meets the floor, sparks from broken droids.
+  private fallen(o: Body, dt: number) {
+    const m = o.avatar!
+    if (m.knock > 1.7) {
+      const k = Math.min(1, m.knock / 4)
+      this.w.fx.burst('dust', o.pos.x, o.pos.y + 0.08, o.pos.z, {
+        n: 4,
+        size: 0.35,
+        speed: 1.1,
+        life: 0.9,
+        alpha: 0.28 * k,
+        area: 0.4,
+      })
+      this.w.sfx(droid(o.v.k) ? 'clank' : 'thud', o.pos, {
+        range: 34,
+        gain: 0.5 * k,
+        rate: droid(o.v.k) ? 0.7 : 1,
+      })
+    }
+    if (o.sparks <= 0) return
+    o.sparks -= dt
+    if (Math.random() > dt * 9) return
+    m.hand(Math.random() < 0.5 ? 1 : -1, a)
+    this.w.fx.burst('sparks', a.x, a.y, a.z, { n: 4, size: 0.03, speed: 2.6, color: [0xaee0ff, 0xffe0a0] })
+    this.w.fx.burst('smoke', a.x, a.y + 0.1, a.z, { n: 1, size: 0.16, life: 1.1, speed: 0.5, alpha: 0.35 })
+  }
+  private wreck(o: Body, m: Avatar) {
+    const u = Math.random()
+    m.loose = (u < 0.45 ? 1 : 0) | (u > 0.35 && u < 0.7 ? 2 : 0) | (u > 0.6 ? 4 : 0)
+    o.sparks = 2.4
+    const { x, y, z } = o.pos
+    this.w.fx.burst('flash', x, y + 1.2, z, { size: 1, color: 0xffc890, life: 0.1 })
+    this.w.fx.burst('sparks', x, y + 1.2, z, { n: 22, size: 0.045, speed: 5.5, floor: y })
+    this.w.fx.burst('smoke', x, y + 1.1, z, { n: 3, size: 0.3, life: 1.2, speed: 0.8, alpha: 0.4 })
   }
   private seat(root: T.Object3D, c: Wheel, v: ActorView) {
     const n = c.v.d === v.i ? 0 : 1,
@@ -687,7 +1065,7 @@ export class Crowd {
     const { v } = o,
       tall = (beasts[v.k]?.height ?? o.avatar?.height ?? 1.8) + 0.34,
       named = v.u && (v.k === 'player' || v.f & F.target || d < 9)
-    const key = named ? v.u + v.s : ''
+    const key = named && !(v.f & F.dead) ? v.u + v.s : ''
     if (key !== o.tagged) {
       o.tagged = key
       if (o.tag) (o.tag.removeFromParent(), o.tag.material.map?.dispose(), o.tag.material.dispose())
@@ -788,6 +1166,10 @@ export class Crowd {
   }
   clear() {
     for (const o of this.bodies.values()) this.remove(o)
+    for (const l of this.leaving) this.remove(l.o)
+    this.leaving.length = 0
+    for (const o of this.things.values()) o.free()
+    this.things.clear()
     this.bodies.clear()
     for (const c of this.wheels.values()) c.model?.dispose()
     for (const c of this.wheels.values()) c.model?.root.removeFromParent()

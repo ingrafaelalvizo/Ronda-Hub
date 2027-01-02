@@ -37,8 +37,10 @@ self.onmessage = async ({ data }: MessageEvent<HostRequest>) => {
     } else if (data.type === 'players') {
       // The simulation reads this roster after the dynamic import resolves.
       // Gameplay begins after the first view, with the current members only.
-      if (loading) loading.players = data.players
-      else engine?.players(data.players)
+      if (loading) {
+        loading.players = data.players
+        loading.saves = { ...loading.saves, ...data.saves }
+      } else engine?.players(data.players, data.saves)
     } else if (data.type === 'action') engine?.action(data.id, data.data)
     else if (data.type === 'received') engine?.received(data.id)
     else if (data.type === 'refresh') engine?.refresh(data.id)

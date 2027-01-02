@@ -6,12 +6,22 @@ import { resolve } from 'node:path'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { ClientMessage } from '../../packages/contracts'
 import { getGame } from '../../packages/contracts/catalog'
+import { isRecordSave, isSaved, progressOf } from '../../packages/contracts/progress'
 import { Hub, identity } from './hub'
-import { check, digest, hashPassword, Rejection, sessionSeconds, Store, user } from './store'
+import {
+  check,
+  digest,
+  hashPassword,
+  Rejection,
+  sessionSeconds,
+  type Store,
+  user,
+  type Profile,
+} from './store'
 import { modules } from './registry'
 import { liveWriter } from './live'
 import type { CloudProfiles } from './cloud'
-import { guestExpiry, guestPass } from './guest-pass'
+import { accountPass, guestExpiry, guestPass, passedAccount } from './guest-pass'
 
 class Limits {
   private counts = new Map<string, { end: number; n: number }>()
@@ -101,12 +111,18 @@ function validAudio(w: Buffer) {
     w.readUInt32LE(40) === w.length - 44
   )
 }
+const cookieHours = 12
+const loopback = (address = '') => /^(127\.|::1$|::ffff:127\.)/.test(address)
 type Link = { ws: WebSocket; cookie: string; last: number }
 
 export function service(store: Store, cloud?: CloudProfiles, { hosted = false, lan = false } = {}) {
   const hub = new Hub(store, modules, cloud, hosted || lan)
   const guestSecret = (hosted && process.env.RONDA_GUEST_SECRET) || ''
-  if (cloud) cloud.onError = (id) => hub.error(id, 'Cloud save delayed. Keep this server running to retry.')
+  if (cloud) {
+    cloud.onChange = () => hub.refresh()
+    cloud.onNotice = (id, text) => hub.tell(id, text)
+    cloud.onToken = (id) => hub.online.get(id)?.({ type: 'token' })
+  }
   const app = express()
   const server = createServer(app)
   const sockets = new WebSocketServer({
@@ -139,6 +155,11 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
     const draft = { author, wav: Buffer.alloc(total), next: 0, until: Date.now() + draftTTL }
     drafts.set(key, draft)
     return draft
+  }
+  // An account whose progress is no longer loaded needs a fresh token before it can go on.
+  function signedIn(sid: string) {
+    const p = store.session(sid)
+    return p?.cloud && !cloud?.has(p.id) ? undefined : p
   }
   let shuttingDown = false
   app.disable('x-powered-by')
@@ -191,7 +212,7 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
     })
   })
   app.get('/api/me', (req, res) => {
-    const p = store.session(cookie(req))
+    const p = signedIn(cookie(req))
     res.json({ me: p ? user(p) : null })
   })
   const authLimit = (req: Request, res: Response, next: NextFunction) => {
@@ -202,31 +223,53 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
     next()
   }
   let pendingLogin = 0
-  if (cloud) app.get('/api/firebase/config', (_req, res) => res.json({ apiKey: cloud.backend.apiKey }))
+  const options = { httpOnly: true, sameSite: 'lax' as const, secure, path: '/' }
+  async function openSession(res: Response, p: Profile, existing: string, old?: Link, upgrade?: string) {
+    const sid = await store.issue(p, existing, upgrade)
+    if (old) {
+      if (upgrade) old.cookie = sid
+      else conflict(old.ws, 4003)
+    }
+    const maxAge = (p.cloud || hosted ? cookieHours * 3600 : sessionSeconds) * 1000
+    res.cookie('ronda', sid, { ...options, maxAge })
+    if (hosted) {
+      const until = Date.now() + maxAge,
+        key = p.cloud && cloud?.key(p.id),
+        sent = res.req.headers.cookie ?? ''
+      const passes = {
+        ronda_guest: guestSecret && !p.registered && guestPass(guestSecret, sid, until),
+        ronda_account: guestSecret && key && accountPass(guestSecret, sid, key, until),
+      }
+      for (const [name, pass] of Object.entries(passes))
+        if (pass) res.cookie(name, pass, { ...options, maxAge })
+        else if (sent.includes(name + '=')) res.clearCookie(name, options)
+    }
+    hub.refresh()
+  }
+  function linkOf(sid: string, p?: Profile) {
+    const link = p && links.get(p.id)
+    return link?.cookie === sid ? link : undefined
+  }
   app.post(
-    [
-      '/api/guest',
-      '/api/logout',
-      ...(lan ? [] : ['/api/login', '/api/register']),
-      ...(cloud ? ['/api/firebase'] : []),
-    ],
+    ['/api/guest', '/api/logout', ...(lan ? [] : ['/api/login', '/api/register'])],
     authLimit,
     express.json({ limit: '4kb' }),
     async (req, res) => {
       const existing = cookie(req),
-        current = store.session(existing),
-        link = current && links.get(current.id)
-      const old = link?.cookie === existing ? link : undefined
-      const options = { httpOnly: true, sameSite: 'lax' as const, secure, path: '/' }
+        current = signedIn(existing),
+        old = linkOf(existing, current)
       if (req.path === '/api/logout') {
+        if (current?.cloud) hub.leaveRoom(current.id)
         await store.logout(existing)
         if (old) conflict(old.ws, 4003)
-        res.clearCookie('ronda', options)
-        if (hosted) res.clearCookie('ronda_guest', options)
+        if (current?.cloud)
+          await (store.hasSession(current.id) ? cloud?.flush(current.id) : cloud?.release(current.id))
+        for (const name of hosted ? ['ronda', 'ronda_guest', 'ronda_account'] : ['ronda'])
+          res.clearCookie(name, options)
         res.json({ me: null })
         return
       }
-      const { name, avatar, handle, password, idToken } = req.body || {}
+      const { name, avatar, handle, password } = req.body || {}
       let p, upgrade: string | undefined
       if (req.path === '/api/guest') {
         const guest = identity(name, avatar)
@@ -235,23 +278,13 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
         check(pendingLogin < 3, 'Too many attempts. Try again shortly.')
         pendingLogin++
         try {
-          if (req.path === '/api/firebase') {
-            check(
-              cloud && current && !current.registered && !hub.snapshot(current.id).room,
-              'Leave your game and sign in from a guest profile.',
-            )
-            check(typeof idToken === 'string' && idToken.length > 0 && idToken.length <= 3900)
-            check(limits.consume('google:' + current.id, 5, 60_000), 'Wait a minute before signing in.')
-            p = await cloud.login(store, idToken, current)
-            check(current === store.session(existing) && !current.registered, 'Session changed. Try again.')
-          } else if (req.path === '/api/register') {
-            check(typeof password === 'string' && password.length <= 128)
+          check(typeof password === 'string' && password.length <= 128)
+          if (req.path === '/api/register') {
             check(current && !current.registered, 'Continue as a guest.')
             p = current
             upgrade = await hashPassword(password)
             check(p === store.session(existing), 'Session expired.')
           } else {
-            check(typeof password === 'string' && password.length <= 128)
             check(typeof handle === 'string' && handle.length <= 32)
             check(
               limits.consume('login:' + handle.trim().replace(/^@/, '').toLowerCase(), 8, 60_000),
@@ -263,20 +296,90 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
           pendingLogin--
         }
       }
-      const sid = await store.issue(p, existing, upgrade)
-      if (old) {
-        if (upgrade) old.cookie = sid
-        else conflict(old.ws, 4003)
-      }
-      const maxAge = (p.cloud || hosted ? 12 * 3600 : sessionSeconds) * 1000
-      res.cookie('ronda', sid, { ...options, maxAge })
-      if (guestSecret && !p.registered) {
-        res.cookie('ronda_guest', guestPass(guestSecret, sid, Date.now() + maxAge), { ...options, maxAge })
-      } else if (hosted) res.clearCookie('ronda_guest', options)
+      await openSession(res, p, existing, old, upgrade)
       res.json({ me: user(p) })
-      hub.refresh()
     },
   )
+
+  if (cloud) {
+    app.get('/api/firebase/config', (_req, res) => {
+      const at = server.address()
+      const localhost =
+        !hosted &&
+        !process.env.APP_ORIGIN &&
+        !!at &&
+        typeof at === 'object' &&
+        /^(127\.0\.0\.1|0\.0\.0\.0|::1?)$/.test(at.address)
+      res.json({ apiKey: cloud.backend.apiKey, test: cloud.backend.test, localhost })
+    })
+    // Exchange a Firebase ID token for this site's own HttpOnly session, or renew the one it has.
+    app.post('/api/firebase', authLimit, express.json({ limit: '6kb' }), async (req, res) => {
+      check(secure || loopback(req.socket.remoteAddress), 'Accounts need a secure (https) address.')
+      const existing = cookie(req),
+        current = signedIn(existing),
+        old = linkOf(existing, current)
+      const { idToken, name, avatar } = req.body || {}
+      check(typeof idToken === 'string' && idToken.length > 0 && idToken.length <= 4096)
+      check(
+        // Behind a proxy everybody can share one address, and authLimit already covers those.
+        !current || limits.consume('cloud:' + current.id, 12, 60_000),
+        'Wait a minute before signing in again.',
+      )
+      if (current?.registered) {
+        // Only the same Firebase user can renew it. Anybody else has to sign out first.
+        check(current.cloud, 'Sign out of your current account first.')
+        await cloud.refresh(current.id, idToken)
+        store.extend(existing)
+        res.json({ me: user(current) })
+        return
+      }
+      check(!current || !hub.snapshot(current.id).room, 'Leave your room first, then sign in.')
+      const fallback = name === undefined ? undefined : identity(name, avatar)
+      const { profile, fresh, offer } = await cloud.login(store, idToken, current, fallback)
+      await openSession(res, profile, existing, old)
+      res.json({ me: user(profile), fresh, offer: offer || undefined })
+    })
+    const account = (req: Request, res: Response, next: NextFunction) => {
+      const p = signedIn(cookie(req))
+      if (!p?.cloud) {
+        res.status(401).json({ error: 'Sign in to sync your progress.' })
+        return
+      }
+      check(limits.consume('progress:' + p.id, 60, 60_000), 'Wait a minute before syncing again.')
+      res.locals.id = p.id
+      next()
+    }
+    app.post('/api/carry', account, express.json({ limit: '1kb' }), (req, res) => {
+      check(typeof req.body?.guest === 'boolean')
+      cloud.carry(res.locals.id, req.body.guest)
+      res.json({ ok: true })
+    })
+    app.get('/api/progress', account, (_req, res) => {
+      const saves = Object.entries(cloud.saves(res.locals.id)).filter(([game]) => isRecordSave(game))
+      res.json({ saves: Object.fromEntries(saves) })
+    })
+    app.get('/api/progress/:game', account, (req, res) => {
+      const game = String(req.params.game)
+      check(isSaved(game), 'This game has no saved progress.')
+      res.json({ saves: { [game]: cloud.load(res.locals.id, game) } })
+    })
+    app.post('/api/progress/:game', account, express.json({ limit: '48kb' }), (req, res) => {
+      const id: string = res.locals.id,
+        game = String(req.params.game)
+      check(isSaved(game), 'This game has no saved progress.')
+      const { data, seen } = req.body || {}
+      check(seen === undefined || Number.isSafeInteger(seen))
+      const stored = cloud.load(id, game)
+      // This browser started from an older copy and another device has more progress. Keep that one.
+      if (stored && stored.at !== seen && progressOf(game, stored.data) > progressOf(game, data)) {
+        res.json({ newer: stored })
+        return
+      }
+      const at = cloud.save(id, game, data)
+      if (at) res.json({ at })
+      else res.status(422).json({ error: 'This save is not valid.' })
+    })
+  }
 
   const history = '/api/history/:game'
   app
@@ -451,86 +554,132 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
-    let p = store.session(sid)
-    if (!p && guestSecret) {
+    let p = signedIn(sid)
+    const key = !p && cloud ? passedAccount(guestSecret, sid, req.headers.cookie || '') : undefined
+    if (!p && !key && guestSecret) {
       const expires = guestExpiry(guestSecret, sid, req.headers.cookie || '')
       if (expires && limits.consume('auth:' + req.socket.remoteAddress, 60, 60_000)) {
         p = await store.admitGuest(sid, expires).catch(() => undefined)
       }
     }
-    if (!p || shuttingDown || socket.destroyed) {
+    if ((!p && !key) || shuttingDown || socket.destroyed) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
-    const id = p.id
+    const id = p?.id
     sockets.handleUpgrade(req, socket, head, (ws) => {
       metrics.opened++
-      const prev = links.get(id)
-      if (prev) conflict(prev.ws, 4001)
-      const link = { ws, cookie: sid, last: Date.now() }
-      links.set(id, link)
-      ws.on('close', () => {
-        if (links.get(id) !== link) return
-        links.delete(id)
-        hub.disconnect(id)
-      })
-      ws.on('error', () => ws.terminate())
-      ws.on('pong', () => {
-        link.last = Date.now()
-      })
-      ws.on('message', (raw, binary) => {
-        if (links.get(id) !== link || ws.readyState !== WebSocket.OPEN) return
-        if (!store.session(link.cookie)) {
-          conflict(ws, 4003)
-          return
-        }
-        // A browser host may need to upload one filtered view per guest when direct paths fail.
-        // The larger allowance only applies while this authenticated user is hosting a room.
-        const hosting = hub.isPeerHost(id)
-        if (
-          binary ||
-          !limits.consume('total:' + id, hosting ? 900 : 160) ||
-          !limits.consume('bytes:' + id, (hosting ? 12 : 2) * mb, 1000, Buffer.byteLength(raw.toString()))
-        ) {
-          conflict(ws, 1008)
-          return
-        }
-        try {
-          const m: ClientMessage = JSON.parse(raw.toString())
-          check(m && typeof m.type === 'string')
-          if (m.type === 'ping') {
-            check(Number.isFinite(m.time))
-            ws.send(JSON.stringify({ type: 'pong', time: m.time, now: Date.now() }), { compress: false })
-          } else if (m.type === 'game') hub.play(id, m.matchId, m.data)
-          else if (m.type === 'peer') hub.peer(id, m.roomId, m.to, m.data)
-          else if (m.type === 'peerFinish') hub.peerFinish(id, m.matchId, m.scores)
-          else {
-            check(limits.consume('hub:' + id, 30), 'Please wait.')
-            if (sensitive.has(m.type))
-              check(limits.consume(m.type + ':' + id, 12, 10_000), 'Wait a few seconds.')
-            hub.action(id, m)
-          }
-        } catch (err) {
-          metrics.errors++
-          hub.error(id, message(err))
-        }
-      })
-      hub.connect(
-        id,
-        liveWriter((json, complete, relay) => {
-          if (ws.readyState !== WebSocket.OPEN) return
-          if (ws.bufferedAmount > 8 * mb) {
-            conflict(ws, 1013)
-            return
-          }
-          ws.send(json, { compress: !!complete || relay }, (error) => {
-            if (error) ws.terminate()
-            else complete?.()
-          })
-        }),
-      )
+      if (id) attach(ws, id, sid)
+      else awaitAccount(ws, sid, key!)
     })
   })
+  // This worker has never seen the account. Its browser proves who it is with a fresh token.
+  function awaitAccount(ws: WebSocket, sid: string, key: string) {
+    const timer = setTimeout(() => ws.close(4003), 20_000)
+    ws.on('close', () => clearTimeout(timer))
+    ws.on('error', () => ws.terminate())
+    const answer = async (raw: unknown) => {
+      let m: ClientMessage
+      try {
+        m = JSON.parse(String(raw))
+      } catch {
+        ws.terminate()
+        return
+      }
+      if (m?.type !== 'token' || typeof m.idToken !== 'string' || m.idToken.length > 4096) return
+      ws.off('message', answer)
+      try {
+        const { profile } = await cloud!.login(store, m.idToken, undefined)
+        check(cloud!.key(profile.id) === key)
+        clearTimeout(timer)
+        if (ws.readyState !== WebSocket.OPEN || shuttingDown) return
+        store.adopt(sid, profile)
+        attach(ws, profile.id, sid)
+      } catch {
+        ws.close(4003)
+      }
+    }
+    ws.on('message', answer)
+    ws.send(JSON.stringify({ type: 'token' }))
+  }
+  async function renew(link: Link, id: string, idToken: string) {
+    try {
+      await cloud!.refresh(id, idToken)
+      store.extend(link.cookie)
+    } catch (err) {
+      hub.error(id, message(err))
+    }
+  }
+  function attach(ws: WebSocket, id: string, sid: string) {
+    const prev = links.get(id)
+    if (prev) conflict(prev.ws, 4001)
+    const link = { ws, cookie: sid, last: Date.now() }
+    links.set(id, link)
+    ws.on('close', () => {
+      if (links.get(id) !== link) return
+      links.delete(id)
+      hub.disconnect(id)
+    })
+    ws.on('error', () => ws.terminate())
+    ws.on('pong', () => {
+      link.last = Date.now()
+    })
+    ws.on('message', (raw, binary) => {
+      if (links.get(id) !== link || ws.readyState !== WebSocket.OPEN) return
+      if (!store.session(link.cookie)) {
+        conflict(ws, 4003)
+        return
+      }
+      // A browser host may need to upload one filtered view per guest when direct paths fail.
+      // The larger allowance only applies while this authenticated user is hosting a room.
+      const hosting = hub.isPeerHost(id)
+      if (
+        binary ||
+        !limits.consume('total:' + id, hosting ? 900 : 160) ||
+        !limits.consume('bytes:' + id, (hosting ? 12 : 2) * mb, 1000, Buffer.byteLength(raw.toString()))
+      ) {
+        conflict(ws, 1008)
+        return
+      }
+      try {
+        const m: ClientMessage = JSON.parse(raw.toString())
+        check(m && typeof m.type === 'string')
+        if (m.type === 'ping') {
+          check(Number.isFinite(m.time))
+          ws.send(JSON.stringify({ type: 'pong', time: m.time, now: Date.now() }), { compress: false })
+        } else if (m.type === 'token') {
+          check(cloud?.has(id) && typeof m.idToken === 'string' && m.idToken.length <= 4096)
+          check(limits.consume('token:' + id, 6, 60_000), 'Please wait.')
+          void renew(link, id, m.idToken)
+        } else if (m.type === 'game') hub.play(id, m.matchId, m.data)
+        else if (m.type === 'peer') hub.peer(id, m.roomId, m.to, m.data)
+        else if (m.type === 'peerFinish') hub.peerFinish(id, m.matchId, m.scores)
+        else {
+          check(limits.consume('hub:' + id, 30), 'Please wait.')
+          if (sensitive.has(m.type))
+            check(limits.consume(m.type + ':' + id, 12, 10_000), 'Wait a few seconds.')
+          hub.action(id, m)
+        }
+      } catch (err) {
+        metrics.errors++
+        hub.error(id, message(err))
+      }
+    })
+    hub.connect(
+      id,
+      liveWriter((json, complete, relay) => {
+        if (ws.readyState !== WebSocket.OPEN) return
+        if (ws.bufferedAmount > 8 * mb) {
+          conflict(ws, 1013)
+          return
+        }
+        ws.send(json, { compress: !!complete || relay }, (error) => {
+          if (error) ws.terminate()
+          else complete?.()
+        })
+      }),
+    )
+  }
   let last = performance.now(),
     accumulator = 0
   const timer = setInterval(() => {
@@ -558,6 +707,7 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
       }
       if (link.ws.readyState === WebSocket.OPEN) link.ws.ping()
     }
+    cloud?.sweep((id) => links.has(id))
   }, 10_000)
   async function stop() {
     if (shuttingDown) return

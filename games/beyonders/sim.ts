@@ -42,6 +42,7 @@ import {
   type V3,
   type Vehicle,
 } from './data'
+import { Crews } from './crews'
 import { decks } from './decks'
 import { Field, deckTerrain, groundTerrain, type Actor, type Car } from './field'
 import { ahead, back, facing, lead, rollTime, unit, type Quat } from './flight'
@@ -58,6 +59,7 @@ import {
   helds,
   seats,
   type ActorView,
+  type BayView,
   type Event,
   type Fx,
   type JobView,
@@ -97,8 +99,9 @@ type Player = {
   own?: string
   seat?: string
   energy: number
-  mag: number
-  reload: number
+  hot: number // gun heat
+  vent?: { at: number; len: number; lo: number; hi: number; tried: boolean }
+  firedAt: number
   shots: number // tokens
   cool: [number, number]
   using: [boolean, boolean]
@@ -119,11 +122,21 @@ type Player = {
   looked: number
   fire: boolean
   lastPlanet?: PlanetId
+  diedAt?: number // dead, and choosing what to do next
+  by?: string // what knocked this player out
+  rest?: 'bench' | 'floor'
+  seatN?: number
+  bare: boolean
+  item?: string // the own weapon, lying somewhere
 }
+type Kept = Profile & { sides?: Partial<Record<Faction, Profile>> }
 export type SimHooks = {
   emit: (e: Event, to?: string) => void
   save: (doc: unknown) => void
   load: () => unknown
+  // One player's own progress, wherever it is kept. It wins over what this galaxy remembers.
+  loadPilot?: (id: string) => unknown
+  savePilot?: (id: string, pilot: unknown) => void
 }
 type Dict = Record<string, unknown>
 const fin = (v: unknown, lo: number, hi: number, d = 0) =>
@@ -145,6 +158,20 @@ const fitFor = (hull: HullId, f: Faction): Fit => ({
   gun: 'twin',
   levels: { engine: 0, tank: 0, shield: 0, armor: 0, power: 0 },
 })
+const names: Partial<Record<Actor['kind'], string>> = {
+  trooper: 'A Republic trooper',
+  cyborg: 'A Separatist cyborg',
+  thug: 'A hired gun',
+  hunter: 'A bounty hunter',
+  bot: 'A battle bot',
+  sentry: 'A sentry gun',
+  seer: 'A Seer',
+  dread: 'A Dread Knight',
+  worm: 'The dune worm',
+  prowler: 'A prowler',
+  crawler: 'A crawler',
+  flier: 'A flying beast',
+}
 const war = (a: Side, b: Side) =>
   a !== b &&
   (a === 'pirate' ||
@@ -167,11 +194,21 @@ export class Sim {
   private savedAt = 0
   private doc: {
     version: 1
-    players: Record<string, Profile>
+    players: Record<string, Kept>
     towns?: Record<string, Side>
     legacy?: unknown
   }
   private beat = 0
+  private itemN = 0
+  readonly crews = new Crews({
+    name: (id) => this.players.get(id)?.name ?? 'Somebody',
+    allied: (a, b) => {
+      const p = this.players.get(a),
+        q = this.players.get(b)
+      return !!p?.profile && !!q?.profile && this.allied(p, q)
+    },
+    note: (id, text, tone) => this.note(id, text, tone),
+  })
   constructor(
     seed: number,
     readonly options: GameOptions,
@@ -180,7 +217,7 @@ export class Sim {
     this.random = rng(seed)
     for (let i = 0; i < 5; i++) this.random()
     const old = hooks.load() as
-      { version?: number; players?: Record<string, Profile>; towns?: Record<string, Side> } | undefined
+      { version?: number; players?: Record<string, Kept>; towns?: Record<string, Side> } | undefined
     this.doc =
       old?.version === 1 && old.players && typeof old.players === 'object'
         ? (old as Sim['doc'])
@@ -284,6 +321,7 @@ export class Sim {
         random: this.random,
         hurt: (a, n, by, at) => this.playerHurt(a, n, by, at),
         fell: (a, by, field) => this.fell(a, by, field),
+        floored: (a, by) => this.floored(a, by),
         hostile: (a, b) => this.hostile(a, b),
         crime: (by, on) => this.crime(by, on),
         shove: (a, x, y, z) => this.hooks.emit({ type: 'shove', x, y, z }, a.id),
@@ -585,7 +623,10 @@ export class Sim {
       old.name = name
       return
     }
-    const actor = { player: true } as Actor
+    const actor = { player: true } as Actor,
+      own = this.hooks.loadPilot?.(id) as Kept | undefined
+    if (own && typeof own === 'object' && own.faction in factions && own.role in roles)
+      this.doc.players[id] = structuredClone(own)
     this.players.set(id, {
       id,
       name,
@@ -594,8 +635,9 @@ export class Sim {
       place: '',
       tp: 1,
       energy: 100,
-      mag: 1,
-      reload: 0,
+      hot: 0,
+      firedAt: -9,
+      bare: false,
       shots: 3,
       cool: [0, 0],
       using: [false, false],
@@ -620,6 +662,7 @@ export class Sim {
     this.vacate(p)
     if (p.place && this.fields.has(p.place)) this.fields.get(p.place)!.actors.delete(id)
     const own = this.shipOf(p.own)
+    this.crews.leave(id)
     this.players.delete(id)
     if (own) {
       for (const q of this.players.values())
@@ -636,10 +679,11 @@ export class Sim {
     const faction =
         (['republic', 'separatist', 'hunter'] as const).find((f) => f === d.faction) ?? 'republic',
       role = factions[faction].roles.find((r) => r === d.role) ?? factions[faction].roles[0],
-      kept = this.doc.players[p.id],
+      last = this.doc.players[p.id],
+      kept = last?.faction === faction ? last : last?.sides?.[faction],
       spec = roles[role],
       fits = [fitFor(fleet(faction)[1], faction), fitFor(fleet(faction)[0], faction)]
-    const same = kept && kept.faction === faction
+    const same = !!kept
     const profile: Profile = {
       faction,
       role,
@@ -666,18 +710,17 @@ export class Sim {
     this.tell(p)
     p.actor.hp = p.actor.max = spec.hp + 15 * (profile.stats.armor ?? 0)
     p.energy = 100
-    p.mag = this.magOf(p)
+    this.coolGun(p)
+    p.bare = false
     if (!this.offers[faction].length) this.stock(faction)
     if (!this.jobs[faction].length) {
       const j = firstJob(this.jobCtx(faction, stations[homeOf(faction)].planet))
       this.jobs[faction].push(j)
     }
     p.track = this.jobs[faction][0].id
-    const host = str(d.crew),
-      friend = host ? this.players.get(host) : undefined,
-      their = friend && this.shipOf(friend.own)
-    this.launch(p)
-    if (friend && their && hulls[their.hull].deck && this.allied(p, friend)) this.aboard(p, their)
+    this.berth(p)
+    this.home(p)
+    if (d.crew) this.crews.join(p.id, str(d.crew))
     this.broadcastLook(p)
     this.hooks.emit({ type: 'note', text: `${p.name} joined the ${factions[faction].name}`, tone: 'info' })
     this.persist(p)
@@ -685,26 +728,43 @@ export class Sim {
   private allied(a: Player, b: Player) {
     return a.profile?.faction === b.profile?.faction || this.options.rivalry === 'off'
   }
-  // Put the active ship in space near the home station with its owner at the controls.
-  private launch(p: Player, at?: { planet: PlanetId; x: number; y: number; z: number }) {
+  // A friend's ship is open to their crew, and to everybody on their side when there is no closed crew.
+  private welcome(p: Player, owner: Player) {
+    const c = this.crews.of(owner.id)
+    return p === owner || (this.allied(p, owner) && (!c || c.open || c.members.includes(p.id)))
+  }
+  // A fresh copy of the active ship, standing in the hangar of the home station.
+  private berth(p: Player, st: StationId = homeOf(p.profile!.faction)) {
     const pr = p.profile!,
-      home = stations[homeOf(pr.faction)],
-      where = at ?? { planet: home.planet, x: home.at[0] - 700, y: home.at[1] + 120, z: home.at[2] + 1500 },
+      fit = pr.fits[pr.active],
       old = this.shipOf(p.own)
     if (old) this.scrap(old)
-    const fit = pr.fits[pr.active],
-      sky = this.sky(where.planet),
-      n = this.players.size
-    const s = sky.make(fit.hull, pr.faction, [where.x + n * 60, where.y, where.z + n * 40], {
+    const s = this.sky(stations[st].planet).make(fit.hull, pr.faction, stations[st].at, {
       owner: p.id,
       fit,
       name: fit.name,
     })
-    s.f.q = facing(home.at[0] - s.f.x, home.at[1] - s.f.y, home.at[2] - s.f.z)
-    s.f.thr = 0.35
     p.own = s.id
+    this.dockShip(s, st)
     this.hooks.emit({ type: 'fit', id: s.id, fit })
-    this.aboard(p, s, true)
+    return s
+  }
+  private launch(s: Ship) {
+    s.docked = s.parked = false
+    s.berth = undefined
+    s.f.thr = 0.5
+    for (const q of this.players.values()) if (q.ship === s.id) q.tp++
+  }
+  // Smallest free pad that holds the hull. With every pad taken, ships share the last one that fits.
+  private padFor(s: Ship, st: StationId) {
+    const pads = decks[st].pads ?? [],
+      need = hulls[s.hull].length / 2,
+      taken = new Set<number>()
+    for (const k of this.skies.values())
+      for (const o of k.ships.values()) if (o !== s && o.berth?.st === st) taken.add(o.berth.pad)
+    const order = pads.map((_, i) => i).sort((a, b) => pads[a].r - pads[b].r),
+      fits = order.filter((i) => pads[i].r >= need)
+    return fits.find((i) => !taken.has(i)) ?? fits.at(-1) ?? order.at(-1) ?? 0
   }
   private scrap(s: Ship) {
     for (const q of this.players.values())
@@ -728,11 +788,14 @@ export class Sim {
     p.actor.car = undefined
     p.seat = undefined
     p.hold = undefined
+    p.rest = undefined
+    p.seatN = undefined
     p.using = [false, false]
     p.check = undefined
   }
   private put(p: Player, place: Place, x: number, z: number, yaw = 0, y?: number) {
     this.vacate(p)
+    this.recall(p)
     if (p.place && this.fields.has(p.place)) this.fields.get(p.place)!.actors.delete(p.id)
     const a = p.actor,
       keep = { hp: a.hp ?? 100, max: a.max ?? 100 }
@@ -780,7 +843,7 @@ export class Sim {
     const use = pilot ? at : (spawn ?? at)
     this.put(p, 'ship:' + s.id, use?.x ?? 0, use?.z ?? 0, use?.yaw ?? 0)
     if (pilot || !d) this.sit(p, 'pilot')
-    if (s.owner === p.id) s.parked = false
+    if (s.owner === p.id && !s.docked) s.parked = false
   }
   private sit(p: Player, seat: string) {
     const s = this.shipOf(p.ship)
@@ -800,30 +863,33 @@ export class Sim {
       if (!t) return void (p.seat = undefined)
       t.by = p.id
     }
-    if (seat === 'pilot') s.parked = false
+    if (seat === 'pilot' && !s.docked) s.parked = false
     p.tp++
   }
   private home(p: Player) {
     const h = homeOf(p.profile!.faction),
       d = decks[h],
-      o = d.spawn[0]
+      o = d.spawn[Math.max(0, [...this.players.keys()].indexOf(p.id)) % d.spawn.length]
     this.put(p, 'station:' + h, o.x, o.z, o.yaw)
     const s = this.shipOf(p.own)
-    if (s) this.dockShip(s, h)
+    // A ship with friends aboard keeps flying. An empty one comes home by itself.
+    if (s && ![...this.players.values()].some((q) => q.ship === s.id)) this.dockShip(s, h)
   }
   private dockShip(s: Ship, st: StationId) {
     const to = this.sky(stations[st].planet)
     for (const k of this.skies.values()) k.ships.delete(s.id)
     to.ships.set(s.id, s)
     Object.assign(s.f, {
-      x: stations[st].at[0],
-      y: stations[st].at[1],
-      z: stations[st].at[2],
+      x: stations[st].at[0] - 420,
+      y: stations[st].at[1] + 60,
+      z: stations[st].at[2] + 760,
       vx: 0,
       vy: 0,
       vz: 0,
       thr: 0,
+      q: facing(-0.5, 0, 1),
     })
+    if (s.berth?.st !== st) s.berth = { st, pad: this.padFor(s, st) }
     s.docked = true
     s.parked = true
     s.jump = undefined
@@ -836,7 +902,7 @@ export class Sim {
     s.f.fuel = s.spec.fuel
   }
   beamTo(p: Player, to: Place, x = 0, z = 0, yaw = 0) {
-    if (p.beam || p.actor.down > 0) return
+    if (p.beam || p.actor.down > 0 || p.actor.dead) return
     p.beam = { to, t: 0, moved: false, x, z, yaw }
     p.hold = undefined
     this.fx(p.place, ['t', p.id, 0])
@@ -1034,15 +1100,10 @@ export class Sim {
     if (a.player) {
       const p = this.players.get(a.id)
       if (!p) return
-      p.using = [false, false]
-      this.vacate(p)
-      for (const o of f.actors.values()) if (o.captive === p.id) ((o.captive = undefined), (o.held = 'none'))
-      this.note(
-        p.id,
-        'You are down. A friend can hold E to help, or press R to return to your station',
-        'bad',
-      )
-      if (killer?.profile) this.pay(killer, 120, p.name + ' is down', 30)
+      p.hold = undefined
+      p.diedAt = this.time
+      this.hooks.emit({ type: 'note', text: `${p.name} died`, tone: 'info' })
+      if (killer?.profile && killer !== p) this.pay(killer, 60, p.name + ' is out', 15)
       return
     }
     const t = a.town ? this.towns.get(a.town) : undefined
@@ -1058,6 +1119,66 @@ export class Sim {
     const ship = f.place.startsWith('ship:') ? this.shipOf(f.place.slice(5)) : undefined
     if (ship && a.kind === 'captain' && fac === 'republic' && ship.story?.guilty)
       this.pay(killer, 90, 'Smuggler stopped', 20)
+  }
+  private floored(a: Actor, by: Actor | undefined) {
+    const p = this.players.get(a.id)
+    if (!p) return
+    const f = this.fields.get(p.place),
+      killer = by?.player ? this.players.get(by.id) : undefined
+    this.vacate(p)
+    for (const o of f?.actors.values() ?? [])
+      if (o.captive === p.id) ((o.captive = undefined), (o.held = 'none'))
+    p.by =
+      by === a
+        ? 'Your own blast'
+        : (by?.name ??
+          (by ? names[by.kind] : undefined) ??
+          (p.place.startsWith('planet:') ? 'The planet itself' : 'An accident'))
+    for (const q of this.players.values())
+      if (q !== p && q.profile && this.allied(p, q) && q.place === p.place)
+        this.note(q.id, `${p.name} is down and needs help`, 'bad')
+    if (killer?.profile && killer !== p) this.pay(killer, 60, p.name + ' is down', 15)
+  }
+  // Back on your feet at the home station, or through the door where sides are chosen.
+  private revive(p: Player, again: boolean) {
+    const a = p.actor
+    p.diedAt = undefined
+    p.by = undefined
+    a.down = 0
+    a.dead = false
+    a.hp = a.max
+    this.coolGun(p)
+    if (!again) {
+      p.profile!.credits = Math.max(0, p.profile!.credits - 50)
+      return this.home(p)
+    }
+    this.persist(p)
+    this.vacate(p)
+    this.recall(p)
+    this.fields.get(p.place)?.actors.delete(p.id)
+    const own = this.shipOf(p.own)
+    if (own) this.scrap(own)
+    this.crews.leave(p.id)
+    Object.assign(p, { place: '', ship: undefined, own: undefined, profile: undefined, captives: [] })
+    p.heat.clear()
+    p.tp++
+    this.hello(p)
+  }
+  private coolGun(p: Player) {
+    p.hot = 0
+    p.vent = undefined
+  }
+  // The weapon a player put down comes back to them when they leave.
+  private recall(p: Player) {
+    if (!p.item) return
+    this.fields.get(p.place)?.items.delete(p.item)
+    p.item = undefined
+  }
+  private startVent(p: Player, len: number) {
+    const lo = 0.42 + this.random() * 0.22
+    p.vent = { at: this.time, len, lo, hi: lo + 0.15, tried: false }
+    const f = this.fields.get(p.place)
+    if (f) f.play(p.actor, 'reload', len)
   }
   private felt(s: Ship, n: number, by?: string) {
     if (!s.owner) return
@@ -1125,19 +1246,14 @@ export class Sim {
     p.ship = undefined
     if (p.own === s.id) {
       p.own = undefined
-      const pr = p.profile!,
-        home = homeOf(pr.faction),
-        fit = pr.fits[pr.active],
-        n = this.sky(stations[home].planet).make(fit.hull, pr.faction, stations[home].at, {
-          owner: p.id,
-          fit,
-          name: fit.name,
-        })
-      p.own = n.id
-      this.hooks.emit({ type: 'fit', id: n.id, fit })
+      this.berth(p)
     }
-    p.actor.hp = p.actor.max
     this.home(p)
+    // Nobody survives the blast, so the choice comes before the station does.
+    this.fields.get(p.place)?.actors.delete(p.id)
+    p.actor.dead = true
+    p.diedAt = this.time
+    p.by = `${s.name} exploded`
   }
   // ---- Actions ----
   action(id: string, raw: unknown) {
@@ -1151,6 +1267,11 @@ export class Sim {
     }
     if (!p.profile || p.beam) return
     const a = p.actor
+    if (p.diedAt !== undefined) {
+      if (this.time - p.diedAt < 1) return
+      if (d.type === 'respawn' || d.type === 'reenlist') this.revive(p, d.type === 'reenlist')
+      return
+    }
     switch (d.type) {
       case 'move':
         return this.move(p, d)
@@ -1175,21 +1296,84 @@ export class Sim {
       case 'stand':
         if (p.seat && p.ship) {
           const s = this.shipOf(p.ship)
-          if (s && !hulls[s.hull].deck) return
+          if (s && !hulls[s.hull].deck) return s.docked ? this.disembark(p, s) : undefined
           for (const t of s?.turrets ?? []) if (t.by === p.id) t.by = undefined
           if (p.seat === 'pilot' && s) s.f.thr = 0
           p.seat = undefined
           p.tp++
         } else if (a.car) this.leaveCar(p)
+        else this.unrest(p)
         return
       case 'fire':
         return this.shoot(p, d)
-      case 'reload':
-        if (p.reload < this.time && a.tool !== 'saber' && p.mag < this.magOf(p)) {
-          p.reload = this.time + guns[a.tool as Exclude<Tool, 'saber'>].reload
-          this.field(p.place).play(a, 'reload', guns[a.tool as Exclude<Tool, 'saber'>].reload)
+      case 'vent': {
+        const v = p.vent
+        if (v) {
+          // The second press is a small test of timing.
+          const k = (this.time - v.at) / v.len
+          if (v.tried || k < 0.12) return
+          v.tried = true
+          const ok = k > v.lo - 0.04 && k < v.hi + 0.06
+          if (ok) this.coolGun(p)
+          else v.len += 0.45
+          return this.hooks.emit({ type: 'cooled', ok }, p.id)
         }
+        if (this.busy(p) || p.hot < 0.08 || !a.tool || a.tool === 'saber') return
+        return this.startVent(p, guns[a.tool].vent * (0.35 + 0.5 * p.hot))
+      }
+      case 'respawn':
+      case 'reenlist':
         return
+      case 'helmet':
+        if (this.busy(p)) return
+        p.bare = d.on !== true
+        return this.fields.get(p.place)?.play(a, 'interact', 0.5)
+      case 'putdown': {
+        const f = this.fields.get(p.place)
+        if (!f || !a.tool || p.seat || a.car || this.busy(p) || p.rest) return
+        const to = f.terrain.slide(
+            a,
+            { x: a.x - Math.sin(a.yaw) * 0.7, z: a.z - Math.cos(a.yaw) * 0.7 },
+            0.2,
+            1,
+          ),
+          id = 'item' + ++this.itemN
+        f.items.set(id, {
+          id,
+          tool: a.tool,
+          x: to.x,
+          y: f.terrain.floor(to.x, to.z, a.y + 1),
+          z: to.z,
+          yaw: a.yaw + 1.2,
+          by: p.id,
+        })
+        p.item = id
+        a.tool = null
+        a.drawn = false
+        p.block = false
+        this.coolGun(p)
+        return f.play(a, 'interact', 0.7)
+      }
+      case 'rest':
+        return this.takeRest(p, d)
+      case 'crewmake':
+        return void this.crews.make(p.id, this.shipName(d.name))
+      case 'crewjoin':
+        return this.crews.join(p.id, str(d.id))
+      case 'crewanswer':
+        return this.crews.answer(p.id, str(d.id), d.ok === true)
+      case 'crewkick':
+        return this.crews.kick(p.id, str(d.id))
+      case 'crewleave':
+        return this.crews.leave(p.id)
+      case 'crewopen':
+      case 'crewname': {
+        const c = this.crews.of(p.id)
+        if (c?.captain !== p.id) return
+        if (d.type === 'crewopen') c.open = d.on === true
+        else c.name = this.shipName(d.name) || c.name
+        return
+      }
       case 'swing': {
         if (this.busy(p) || a.tool !== 'saber' || p.seat || a.car || this.time < p.swingAt) return
         const n = clamp(Math.floor(fin(d.n, 1, 3, 1)), 1, 3)
@@ -1285,8 +1469,8 @@ export class Sim {
         p.looked = this.time + 0.4
         p.profile.look = cleanLook(d.look, p.profile.role, p.profile.faction)
         p.profile.gear = this.cleanGear(d, p.profile.role)
+        this.recall(p)
         a.tool = p.profile.gear.tool
-        p.mag = Math.min(p.mag, this.magOf(p))
         this.broadcastLook(p)
         this.tell(p)
         return this.persist(p)
@@ -1298,8 +1482,9 @@ export class Sim {
       case 'crew': {
         const q = this.players.get(str(d.id)),
           s = q && this.shipOf(q.own)
-        if (!q?.profile || q === p || !s || !hulls[s.hull].deck || !this.allied(p, q)) return
-        if (s.docked || s.jump) return this.note(p.id, 'Wait until their ship is in open space', 'info')
+        if (!q?.profile || q === p || !s || !hulls[s.hull].deck) return
+        if (!this.welcome(p, q)) return this.note(p.id, 'Ask to join their crew first', 'info')
+        if (s.jump) return this.note(p.id, 'Wait until their jump is over', 'info')
         if (!this.calm(p)) return this.note(p.id, 'Not while you are under fire', 'bad')
         const mine = this.shipOf(p.own)
         if (mine && p.ship === mine.id) mine.parked = true
@@ -1312,12 +1497,7 @@ export class Sim {
         return
       }
       case 'giveup':
-        if (a.down > 0) {
-          a.down = 0
-          a.hp = a.max
-          p.profile.credits = Math.max(0, p.profile.credits - 50)
-          this.home(p)
-        }
+        if (a.down > 0) this.fields.get(p.place)?.die(a)
         return
       default:
     }
@@ -1343,10 +1523,6 @@ export class Sim {
   }
   calm(p: Player) {
     return this.time - p.hurtAt > 5
-  }
-  private magOf(p: Player) {
-    const t = p.profile!.gear.tool
-    return t === 'saber' ? 1 : guns[t].mag
   }
   private cleanGear(d: Dict, role: Role): Profile['gear'] {
     const r = roles[role],
@@ -1400,13 +1576,13 @@ export class Sim {
     a.jet = !!(flags & F.jet) && p.profile!.role === 'hunter'
     a.speed = fin(d.s, 0, 40)
     a.dir = fin(d.m, -4, 4)
-    if (a.held !== 'none' || a.down > 0) return
+    if (a.held !== 'none' || a.dead || p.rest) return
     const x = fin(d.x, -3000, 3000, a.x),
       y = fin(d.y, -400, 900, a.y),
       z = fin(d.z, -3000, 3000, a.z),
       dt = Math.min(1, this.time - p.movedAt),
       far = Math.hypot(x - a.x, z - a.z),
-      limit = 30 * dt + 3.5
+      limit = a.down > 0 ? 1.3 * dt + 0.5 : 30 * dt + 3.5
     if (far > limit || y - a.y > 24 * dt + 3) {
       p.tp++
       p.movedAt = this.time
@@ -1505,6 +1681,68 @@ export class Sim {
     }
     p.tp++
   }
+  private unrest(p: Player) {
+    if (!p.rest) return
+    // Getting up from a bench ends one step in front of it.
+    const a = p.actor,
+      f = this.fields.get(p.place)
+    if (p.rest === 'bench' && f) {
+      const to = f.terrain.slide(
+        { x: a.x, y: a.y, z: a.z },
+        { x: a.x - Math.sin(a.yaw) * 0.45, z: a.z - Math.cos(a.yaw) * 0.45 },
+        0.3,
+        1.8,
+      )
+      a.x = to.x
+      a.z = to.z
+    }
+    p.rest = undefined
+    p.seatN = undefined
+    p.tp++
+  }
+  private takeRest(p: Player, d: Dict) {
+    const a = p.actor,
+      f = this.fields.get(p.place)
+    if (!f || p.seat || a.car || this.busy(p) || a.air || !this.calm(p)) return
+    if (d.at === 'bench') {
+      const [kind, id] = p.place.split(':'),
+        n = Math.floor(fin(d.n, 0, 999, -1)),
+        deck =
+          kind === 'station'
+            ? decks[id as StationId]
+            : kind === 'ship'
+              ? decks[hulls[this.shipOf(id)!.hull].deck!]
+              : undefined,
+        seat = deck?.seats?.[n]
+      if (!seat || Math.hypot(seat.x - a.x, seat.z - a.z) > 2.4) return
+      for (const q of this.players.values()) if (q !== p && q.place === p.place && q.seatN === n) return
+      a.x = seat.x
+      a.z = seat.z
+      a.yaw = seat.yaw
+      p.seatN = n
+      p.rest = 'bench'
+    } else p.rest = 'floor'
+    a.speed = 0
+    a.drawn = false
+    p.block = false
+    p.tp++
+  }
+  // Down the ramp of a ship that stands in a hangar.
+  private disembark(p: Player, s: Ship) {
+    const { st, pad } = s.berth!,
+      at = decks[st].pads?.[pad],
+      o = decks[st].spawn[0],
+      n = [...this.players.keys()].indexOf(p.id)
+    if (at)
+      this.put(
+        p,
+        'station:' + st,
+        at.board.x + Math.cos(n * 1.3) * 0.5,
+        at.board.z + Math.sin(n * 1.3) * 0.5,
+        Math.atan2(-(at.board.x - at.x), -(at.board.z - at.z)),
+      )
+    else this.put(p, 'station:' + st, o.x, o.z, o.yaw)
+  }
   private shoot(p: Player, d: Dict) {
     const a = p.actor,
       f = this.fields.get(p.place),
@@ -1536,15 +1774,12 @@ export class Sim {
       } else f.shoot(a, ...v, 'rifle', 1, o)
       return
     }
-    if (p.seat || a.tool === 'saber' || !a.tool || p.reload > this.time) return
+    if (p.seat || p.rest || a.tool === 'saber' || !a.tool || p.vent) return
     const g = guns[a.tool as Exclude<Tool, 'saber'>]
-    if (p.mag <= 0) {
-      p.reload = this.time + g.reload
-      return f.play(a, 'reload', g.reload)
-    }
     if (p.shots < 1) return
     p.shots--
-    p.mag--
+    p.firedAt = this.time
+    p.hot = Math.min(1, p.hot + g.heat * (1 - 0.1 * (p.profile!.stats.stash ?? 0)))
     a.drawn = true
     const o = {
       x: fin(d.x, a.x - 1.6, a.x + 1.6, a.x),
@@ -1552,6 +1787,10 @@ export class Sim {
       z: fin(d.z, a.z - 1.6, a.z + 1.6, a.z),
     }
     f.shoot(a, ...v, a.tool as Exclude<Tool, 'saber'>, 1 + rankOf(p.profile!.xp) * 0.02, o)
+    if (p.hot > 0.995) {
+      p.hot = 1
+      this.startVent(p, g.vent)
+    }
   }
   private power(p: Player, i: 0 | 1, on: boolean) {
     const f = this.fields.get(p.place)
@@ -1702,17 +1941,7 @@ export class Sim {
           pr.active = pr.fits.length - 1
           this.note(p.id, `${hulls[h].name} is yours`, 'good', 'New ship')
         } else return
-        const st = p.place.slice(8) as StationId,
-          old = this.shipOf(p.own)
-        if (old) this.scrap(old)
-        const f = pr.fits[pr.active],
-          s = this.sky(stations[st].planet).make(f.hull, pr.faction, stations[st].at, {
-            owner: p.id,
-            fit: f,
-            name: f.name,
-          })
-        p.own = s.id
-        this.dockShip(s, st)
+        this.berth(p, p.place.slice(8) as StationId)
         break
       }
       case 'gun': {
@@ -1794,8 +2023,10 @@ export class Sim {
       [kind, ...rest] = key.split(':'),
       id = rest.join(':'),
       s = this.shipOf(p.ship)
+    if (p.diedAt !== undefined) return
     if (p.seat && p.ship) {
       if (!s || s.jump) return
+      if (s.docked) return kind === 'launch' && p.seat === 'pilot' ? 0.8 : undefined
       const sky = this.skies.get(this.sectorOf(s))!,
         gap = (v: V3) => Math.hypot(v[0] - s.f.x, v[1] - s.f.y, v[2] - s.f.z)
       if (kind === 'gate') return gap(orbitGate) < orbitRange ? 1.1 : undefined
@@ -1831,11 +2062,29 @@ export class Sim {
       const o = f.actors.get(id)
       if (!o || o === a || Math.hypot(o.x - a.x, o.z - a.z) > 3.2 || Math.abs(o.y - a.y) > 2.5 || o.dead)
         return
-      if (o.player) return o.down > 0 && !this.rival(p.id, o.id) ? 3 : undefined
+      if (o.down > 0) {
+        if (o.player) return this.rival(p.id, o.id) ? undefined : 3
+        return o.side === p.profile!.faction ? 2.4 : undefined
+      }
       if (o.captive === p.id) return 0.4
       if (o.tag === 'patient' && o.hp < 40 && p.profile!.faction !== 'separatist') return 1.8
       if (o.tag === 'hostage') return p.profile!.faction === 'separatist' ? undefined : 1.4
       return this.grabbable(p, o) ? 1.1 : undefined
+    }
+    if (kind === 'item') {
+      const o = f.items.get(id)
+      return o && Math.hypot(o.x - a.x, o.z - a.z) < 2.2 && (o.tool !== 'saber' || isForce(p.profile!.role))
+        ? 0.3
+        : undefined
+    }
+    if (kind === 'ship') {
+      const o = this.shipOf(id),
+        st = p.place.slice(8) as StationId,
+        pad = o?.berth?.st === st ? decks[st].pads?.[o.berth.pad] : undefined,
+        owner = o?.owner ? this.players.get(o.owner) : undefined
+      if (!o?.docked || !pad || !owner || !this.welcome(p, owner)) return
+      if (!hulls[o.hull].deck && owner !== p) return
+      return Math.hypot(pad.board.x - a.x, pad.board.z - a.z) < 4.5 ? 0.6 : undefined
     }
     if (kind === 'spot') {
       const o = this.spots(p.place).find((v) => v.id === id)
@@ -1849,6 +2098,7 @@ export class Sim {
     }
   }
   private grabbable(p: Player, o: Actor) {
+    if (o.down > 0) return false
     const f = p.profile!.faction
     if (beasts[o.kind] || o.essential || o.kind === 'bot' || o.kind === 'sentry') return false
     if (o.tag?.startsWith('mark'))
@@ -1913,6 +2163,28 @@ export class Sim {
       pr = p.profile!,
       fac = pr.faction,
       s = this.shipOf(p.ship)
+    if (kind === 'launch' && s) return this.launch(s)
+    if (kind === 'ship') {
+      const o = this.shipOf(id)
+      if (o) this.aboard(p, o)
+      return
+    }
+    if (kind === 'item') {
+      const f = this.fields.get(p.place),
+        o = f?.items.get(id)
+      if (!f || !o) return
+      f.items.delete(id)
+      // Swapping leaves the old weapon where the new one was.
+      const had = a.tool
+      if (had) {
+        const swap = { ...o, id: 'item' + ++this.itemN, tool: had, by: p.id }
+        f.items.set(swap.id, swap)
+      }
+      for (const q of this.players.values()) if (q.item === id) q.item = undefined
+      a.tool = o.tool
+      this.coolGun(p)
+      return f.play(a, 'interact', 0.5)
+    }
     if (kind === 'gate' && s) {
       const planet = this.sectorOf(s),
         g = ground(planet),
@@ -1935,11 +2207,12 @@ export class Sim {
         return this.note(p.id, 'Concord Ring denies docking. Try the Rusty Lantern', 'bad')
       if (st === 'synod' && fac === 'republic')
         return this.note(p.id, 'Iron Synod opens fire on Republic codes. Stay away', 'bad')
+      if (s.owner) this.dockShip(s, st)
       crew.forEach((q, i) => {
+        if (s.berth) return this.disembark(q, s)
         const o = d.spawn[i % d.spawn.length]
         this.put(q, 'station:' + st, o.x, o.z, o.yaw)
       })
-      if (s.owner) this.dockShip(s, st)
       return
     }
     if (kind === 'board') {
@@ -1996,9 +2269,9 @@ export class Sim {
     if (kind === 'actor') {
       const o = f.actors.get(id)
       if (!o) return
-      if (o.player) {
-        o.down = 0
-        o.hp = o.max * 0.5
+      if (o.down > 0) {
+        f.lift(o, 0.5)
+        if (!o.player) f.say(o, 'I owe you one!', 0)
         this.pay(p, 25, 'Helped ' + (o.name ?? 'a friend'), 15)
         return
       }
@@ -2073,23 +2346,14 @@ export class Sim {
         if (p.place.startsWith('station:')) {
           const own = this.shipOf(p.own)
           if (!own) return
-          const st = p.place.slice(8) as StationId,
-            at = stations[st].at
-          if (own.docked && stations[st].planet === this.sectorOf(own)) {
-            Object.assign(own.f, {
-              x: at[0] - 420,
-              y: at[1] + 60,
-              z: at[2] + 760,
-              vx: 0,
-              vy: 0,
-              vz: 0,
-              thr: 0.5,
-              q: facing(-0.5, 0, 1),
-            })
-            own.docked = own.parked = false
-          }
-          return this.beamTo(p, 'ship:' + own.id)
+          const st = p.place.slice(8) as StationId
+          if (own.berth?.st === st && own.docked) return this.aboard(p, own)
+          if ([...this.players.values()].some((q) => q.ship === own.id))
+            return this.note(p.id, 'Your crew is flying your ship right now', 'info')
+          this.dockShip(own, st)
+          return this.note(p.id, `${own.name} is landing on pad ${own.berth!.pad + 1}`, 'good')
         }
+        if (ship?.docked) return this.disembark(p, ship)
         if (!ship) return
         if (ship.id === p.own)
           return this.note(p.id, 'Fly to a planet gate or a station to leave the ship', 'info')
@@ -2405,20 +2669,19 @@ export class Sim {
             ? guns[a.tool].rate * 1.12 * (a.boost > (f?.time ?? 0) ? 1.35 : 1)
             : 1),
     )
-    if (p.reload && p.reload <= this.time) {
-      p.reload = 0
-      p.mag = this.magOf(p)
+    if (p.vent) {
+      if (this.time - p.vent.at >= p.vent.len) this.coolGun(p)
+      else p.hot = Math.min(p.hot, 1 - (this.time - p.vent.at) / p.vent.len)
+    } else if (p.hot && this.time - p.firedAt > 0.4) {
+      const g = a.tool && a.tool !== 'saber' ? guns[a.tool].cool : 1
+      p.hot = Math.max(0, p.hot - g * dt)
     }
+    if (p.diedAt !== undefined) return
+    if (p.rest && this.time - p.hurtAt < 0.1) this.unrest(p)
     const working = p.using[0] || p.using[1] || p.block
     if (!working && !a.jet) p.energy = Math.min(100, p.energy + dt * (13 + 4 * (pr.stats.cell ?? 0)))
     if (a.jet) p.energy = Math.max(0, p.energy - dt * 17)
     if (a.down <= 0 && this.time - p.hurtAt > 7) a.hp = Math.min(a.max, a.hp + dt * 9)
-    if (a.down > 0 && a.down <= 0.02) {
-      a.down = 0
-      a.hp = a.max
-      this.home(p)
-      return
-    }
     if (f?.terrain.deep && a.down <= 0 && !a.car) {
       const deep = f.terrain.deep(a.x, a.y, a.z)
       if (deep) f.harm(a, (deep === 'lava' ? 55 : 7) * dt, undefined)
@@ -2439,6 +2702,10 @@ export class Sim {
       if (this.offer(p, p.hold.key) === undefined) p.hold = undefined
       else {
         p.hold.t += dt
+        if (f && p.hold.key.startsWith('actor:')) {
+          const o = f.actors.get(p.hold.key.slice(6))
+          if (o && o.down > 0) f.help(o, p.id, Math.min(0.999, p.hold.t / p.hold.need))
+        }
         if (p.hold.key.startsWith('spot:beacon')) {
           const t = this.towns.get(p.hold.key.split(':').slice(2, 4).join(':'))
           if (t) ((t.cap = clamp(p.hold.t / p.hold.need, 0, 1)), (t.capBy = pr.faction))
@@ -2461,8 +2728,7 @@ export class Sim {
           if (!s) this.home(p)
           else {
             const own = s.id === p.own
-            this.aboard(p, s, own)
-            if (s.docked && own) s.docked = false
+            this.aboard(p, s, own && !s.docked)
           }
         } else {
           this.put(p, b.to, b.x, b.z, b.yaw)
@@ -2618,7 +2884,18 @@ export class Sim {
     }
   }
   private persist(p: Player) {
-    if (p.profile) this.doc.players[p.id] = { ...structuredClone(p.profile), cargo: 0 }
+    if (!p.profile) return
+    const old = this.doc.players[p.id],
+      sides = { ...old?.sides }
+    if (old && old.faction !== p.profile.faction) {
+      const { sides: _, ...past } = old
+      sides[old.faction] = past
+    }
+    delete sides[p.profile.faction]
+    const next: Kept = { ...structuredClone(p.profile), cargo: 0 }
+    if (Object.keys(sides).length) next.sides = sides
+    this.doc.players[p.id] = next
+    this.hooks.savePilot?.(p.id, next)
   }
   save() {
     this.savedAt = this.time
@@ -2673,10 +2950,12 @@ export class Sim {
           hp: 1,
           max: 1,
           energy: 0,
-          mag: 0,
-          reload: 0,
+          hot: 0,
           cool: [0, 0],
           down: 0,
+          bare: false,
+          empty: false,
+          tool: null,
           held: 0,
           credits: 0,
           xp: 0,
@@ -2688,6 +2967,9 @@ export class Sim {
         a: [],
         s: [],
         c: [],
+        items: [],
+        bays: [],
+        crews: this.crews.view(id, (o) => this.players.get(o)?.own),
         towns: [],
         jobs: [],
         crew,
@@ -2715,10 +2997,18 @@ export class Sim {
         hp: r1(a.hp),
         max: a.max,
         energy: r1(p.energy),
-        mag: p.mag,
-        reload: p.reload ? r2(p.reload - this.time) : 0,
+        hot: r2(p.hot),
+        vent: p.vent ? [r2((this.time - p.vent.at) / p.vent.len), r2(p.vent.lo), r2(p.vent.hi)] : undefined,
         cool: [r1(Math.max(0, p.cool[0] - this.time)), r1(Math.max(0, p.cool[1] - this.time))],
         down: r1(a.down),
+        dead: p.diedAt === undefined ? undefined : r1(this.time - p.diedAt),
+        by: a.down > 0 || p.diedAt !== undefined ? p.by : undefined,
+        aid: a.down > 0 && f && f.time - a.aidAt < 0.3 ? [this.nameOf(f, a.aidBy), r2(a.aid)] : undefined,
+        rest: p.rest,
+        bare: p.bare,
+        empty: !a.tool,
+        tool: a.tool ?? null,
+        crewId: this.crews.of(id)?.id,
         seat: p.seat ?? a.car,
         hold: p.hold ? [p.hold.key, r2(Math.min(1, p.hold.t / p.hold.need))] : undefined,
         ship: p.ship,
@@ -2743,6 +3033,19 @@ export class Sim {
             .filter((c) => Math.hypot(c.x - a.x, c.z - a.z) < 260)
             .map((c) => this.carView(c))
         : [],
+      items: f
+        ? [...f.items.values()].map((o) => ({
+            i: o.id,
+            k: o.tool,
+            x: r2(o.x),
+            y: r2(o.y),
+            z: r2(o.z),
+            a: r2(o.yaw),
+            by: o.by,
+          }))
+        : [],
+      bays: p.place.startsWith('station:') ? this.bays(p, p.place.slice(8) as StationId) : [],
+      crews: this.crews.view(id, (o) => this.players.get(o)?.own),
       towns: [...this.towns.values()].map((t) => ({
         id: t.id,
         side: t.side,
@@ -2788,6 +3091,29 @@ export class Sim {
     for (const t of this.towns.values()) if (t.cap && !p.hold) t.cap = Math.max(0, t.cap - 0.02)
     return v
   }
+  private nameOf(f: Field, id?: string) {
+    const a = id ? f.actors.get(id) : undefined
+    return a?.name ?? (a && names[a.kind]) ?? 'A friend'
+  }
+  private bays(p: Player, st: StationId): BayView[] {
+    const out: BayView[] = []
+    for (const s of this.sky(stations[st].planet).ships.values()) {
+      const owner = s.owner ? this.players.get(s.owner) : undefined
+      if (!s.docked || s.berth?.st !== st || !owner) continue
+      out.push({
+        pad: s.berth.pad,
+        i: s.id,
+        k: s.hull,
+        o: owner.id,
+        u: s.name,
+        who: owner.name,
+        h: r2(s.hp / s.spec.hp),
+        l: s.lost,
+        open: owner === p || (!!hulls[s.hull].deck && this.welcome(p, owner)),
+      })
+    }
+    return out
+  }
   private actorViews(f: Field, p: Player): ActorView[] {
     const me = p.actor,
       list: [number, Actor][] = []
@@ -2806,7 +3132,10 @@ export class Sim {
     if (a.crouch) flags |= F.crouch
     if (a.aim) flags |= F.aim
     if (a.drawn) flags |= F.drawn
-    if (a.down > 0) flags |= F.down
+    if (a.down > 0 || a.dead) flags |= F.down
+    if (a.dead) flags |= F.dead
+    if (q?.bare) flags |= F.bare
+    if (q && !a.tool) flags |= F.empty
     if (a.jet) flags |= F.jet
     if (this.hostile(a, me) || this.hostile(me, a)) flags |= F.hostile
     if (a.marked > f.time) flags |= F.mark
@@ -2839,9 +3168,12 @@ export class Sim {
           ? f.cars.get(a.car)?.kind === 'bike'
             ? 2
             : 1
-          : 0,
+          : q?.rest
+            ? seats.indexOf(q.rest)
+            : 0,
       w: a.tool,
     }
+    if (a.down > 0 && f.time - a.aidAt < 0.3) v.aid = r2(a.aid)
     if (a.name) v.u = a.name
     if (a.car) v.car = a.car
     return v
@@ -2862,7 +3194,7 @@ export class Sim {
   private shipViews(sky: Sky, p: Player, mine: Ship): ShipView[] {
     const out: ShipView[] = []
     for (const s of sky.ships.values()) {
-      if (s.docked || (s.jump?.stage === 1 && s !== mine)) continue
+      if (s !== mine && (s.docked || s.jump?.stage === 1)) continue
       let f = 0
       if (s.disabled) f |= S.disabled
       if (s.held) f |= S.held
@@ -2870,6 +3202,7 @@ export class Sim {
       if (s.inspected) f |= S.inspected
       if (sky.time - s.shotAt < 4 || sky.time - s.hitAt < 6) f |= S.combat
       if (s.parked) f |= S.parked
+      if (s.docked) f |= S.docked
       if (s !== mine && this.foes(s, mine)) f |= S.hostile
       if (s.jump) f |= S.jumping
       if (s.tag) f |= S.target

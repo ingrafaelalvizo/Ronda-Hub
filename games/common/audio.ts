@@ -324,6 +324,7 @@ export class Sound {
   ctx?: AudioContext
   private out!: GainNode
   private buses!: Record<'sfx' | 'music' | 'loop', GainNode>
+  private levels = [1, 1]
   private reverb!: ConvolverNode
   private noise!: AudioBuffer
   private crackle!: AudioBuffer
@@ -374,7 +375,22 @@ export class Sound {
     const wet = c.createGain()
     wet.gain.value = 0.55
     this.reverb.connect(wet).connect(this.out)
+    if (this.levels[0] !== 1 || this.levels[1] !== 1) this.balance()
     if (this.wanted) this.music(...this.wanted)
+  }
+  // A game's own balance between effects and music, on top of the hub volume.
+  mix(effects: number, music: number) {
+    if (this.levels[0] === effects && this.levels[1] === music) return
+    this.levels = [effects, music]
+    this.balance()
+  }
+  private balance() {
+    if (!this.ctx) return
+    const [effects, music] = this.levels,
+      t = this.ctx.currentTime
+    this.buses.sfx.gain.setTargetAtTime(effects, t, 0.03)
+    this.buses.loop.gain.setTargetAtTime(effects * 0.75, t, 0.03)
+    this.buses.music.gain.setTargetAtTime(music * 0.42, t, 0.03)
   }
   // 0..1 from GameProps.volume. Pass 0 while muted.
   volume(v: number) {

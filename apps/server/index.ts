@@ -3,7 +3,9 @@ import { resolve } from 'node:path'
 import { localStore } from './local'
 import { service } from './service'
 import { firebaseProfiles } from './firebase'
+import { loadEnvFiles } from './env'
 
+loadEnvFiles()
 const store = localStore()
 await store.init()
 if (process.argv.includes('--migrate')) {

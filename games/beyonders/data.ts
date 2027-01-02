@@ -191,8 +191,9 @@ export type Gun = {
   name: string
   damage: number
   rate: number // shots per second
-  mag: number
-  reload: number
+  heat: number // one shot, 1 overheats the gun
+  cool: number // heat lost per second at rest
+  vent: number // seconds to cool an overheated gun
   speed: number
   spread: number
   pellets: number
@@ -205,8 +206,9 @@ export const guns: Record<Exclude<Tool, 'saber'>, Gun> = {
     name: 'Blaster rifle',
     damage: 17,
     rate: 6.5,
-    mag: 32,
-    reload: 1.7,
+    heat: 0.0294,
+    cool: 0.62,
+    vent: 1.9,
     speed: 130,
     spread: 0.014,
     pellets: 1,
@@ -218,8 +220,9 @@ export const guns: Record<Exclude<Tool, 'saber'>, Gun> = {
     name: 'Twin pistols',
     damage: 15,
     rate: 7,
-    mag: 28,
-    reload: 1.3,
+    heat: 0.0333,
+    cool: 0.7,
+    vent: 1.6,
     speed: 115,
     spread: 0.02,
     pellets: 1,
@@ -231,8 +234,9 @@ export const guns: Record<Exclude<Tool, 'saber'>, Gun> = {
     name: 'Heavy repeater',
     damage: 12,
     rate: 12,
-    mag: 90,
-    reload: 3.1,
+    heat: 0.0105,
+    cool: 0.42,
+    vent: 2.9,
     speed: 120,
     spread: 0.04,
     pellets: 1,
@@ -244,8 +248,9 @@ export const guns: Record<Exclude<Tool, 'saber'>, Gun> = {
     name: 'Long rifle',
     damage: 82,
     rate: 1.05,
-    mag: 6,
-    reload: 2.4,
+    heat: 0.1667,
+    cool: 0.3,
+    vent: 2.3,
     speed: 260,
     spread: 0.001,
     pellets: 1,
@@ -257,8 +262,9 @@ export const guns: Record<Exclude<Tool, 'saber'>, Gun> = {
     name: 'Scatter blaster',
     damage: 12,
     rate: 1.5,
-    mag: 8,
-    reload: 2.1,
+    heat: 0.125,
+    cool: 0.36,
+    vent: 2.1,
     speed: 95,
     spread: 0.075,
     pellets: 8,
@@ -931,6 +937,8 @@ export type Spot = {
   n?: number
   text?: string // what lore and eggs say
 }
+// Ships rest on their gear here. Feet pass under the hull, so a pad has no walls of its own.
+export type Pad = { x: number; z: number; yaw: number; r: number; board: { x: number; z: number } }
 export type Deck = {
   id: DeckId
   name: string
@@ -939,6 +947,8 @@ export type Deck = {
   spots: Spot[]
   spawn: { x: number; z: number; yaw: number }[]
   posts: { x: number; z: number; yaw: number; act?: string }[] // where crew and visitors stand
+  pads?: Pad[] // landing pads in a hangar, one per pilot
+  seats?: { x: number; z: number; y: number; yaw: number }[] // y is the height of the cushion
 }
 
 // ---- Actors ----

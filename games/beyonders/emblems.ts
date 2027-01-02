@@ -1,6 +1,6 @@
 // Eight original emblems for hulls, drawn as flat polygons in a unit square.
 import * as T from 'three'
-import type { V3 } from './data'
+import type { Side, V3 } from './data'
 import { Facets, type P2 } from './shipkit'
 import { hullSlot, slot } from './matter'
 
@@ -198,6 +198,8 @@ export const emblemNames = [
   'Sand serpent',
   'Horned skull',
 ]
+// The mark each side paints on walls and banners.
+export const sideEmblem: Record<Side, number> = { republic: 2, separatist: 4, hunter: 3, free: 1, pirate: 8 }
 export function emblemGeometry(n: number, places: { at: V3; size: number; rot: V3 }[]) {
   const f = new Facets()
   for (const { at, size, rot } of places) {

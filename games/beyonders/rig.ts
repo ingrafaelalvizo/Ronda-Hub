@@ -37,6 +37,7 @@ export const names = [
   'tipL',
   'curlR',
   'tipR',
+  'helm', // a helmet in the hand or on the belt
 ] as const
 export type BoneName = (typeof names)[number]
 export const B = Object.fromEntries(names.map((n, i) => [n, i])) as Record<BoneName, number>
@@ -89,6 +90,7 @@ export const bind: Record<BoneName, P3> = {
   tipL: [-armX, wrist - 0.128, 0],
   curlR: [armX, wrist - 0.088, 0],
   tipR: [armX, wrist - 0.128, 0],
+  helm: [0, body.neck, 0],
 }
 export const ink = Object.fromEntries(
   colorSlots.map((n, i) => [n, (shade = 1) => slot(i + 1, shade)]),
@@ -320,6 +322,7 @@ const pipe = (top: number) => {
   return g
 }
 const beads = [new T.SphereGeometry(0.5, 5, 4), new T.SphereGeometry(0.5, 8, 5)]
+const studs = [new T.SphereGeometry(0.5, 7, 5), new T.SphereGeometry(0.5, 11, 7)]
 const spheres = [new T.SphereGeometry(0.5, 7, 5), new T.SphereGeometry(0.5, 14, 10)]
 const domes = [
   new T.SphereGeometry(0.5, 9, 3, 0, 6.2832, 0, Math.PI / 2),
@@ -503,13 +506,20 @@ export class Kit {
     return this
   }
   box(color: number, x: number, y: number, z: number, w: number, h: number, d: number, o: Finish = {}) {
-    if (this.lite) this.c.mesh(plain.box, color, x, y, z, w, h, d, o)
+    // Nobody sees the bevel of a part thinner than a finger.
+    if (this.lite || Math.min(w, h, d) < 0.013) this.c.mesh(plain.box, color, x, y, z, w, h, d, o)
     else this.c.box(color, x, y, z, w, h, d, { bevel: 0.006, ...o })
+    return this
+  }
+  // A box without bevels, for small marks and slots.
+  slab(color: number, x: number, y: number, z: number, w: number, h: number, d: number, o: Finish = {}) {
+    this.c.mesh(plain.box, color, x, y, z, w, h, d, o)
     return this
   }
   ball(color: number, x: number, y: number, z: number, w: number, h = w, d = w, o: Finish = {}) {
     // Rivets and studs never need a fine sphere.
-    const set = Math.max(w, h, d) < 0.028 ? beads : spheres
+    const big = Math.max(w, h, d),
+      set = big < 0.028 ? beads : big < 0.06 ? studs : spheres
     this.c.mesh(set[this.lite ? 0 : 1], color, x, y, z, w, h, d, o)
     return this
   }
@@ -527,7 +537,7 @@ export class Kit {
     return this
   }
   ring(color: number, x: number, y: number, z: number, r: number, t: number, o: Finish = {}) {
-    const g = new T.TorusGeometry(r, t, this.lite ? 4 : 7, this.lite ? 9 : 22)
+    const g = new T.TorusGeometry(r, t, this.lite ? 4 : t < 0.006 ? 5 : 7, this.lite ? 9 : r < 0.04 ? 14 : 22)
     this.c.mesh(g, color, x, y, z, 1, 1, 1, o)
     g.dispose()
     return this
