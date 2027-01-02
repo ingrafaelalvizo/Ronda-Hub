@@ -146,6 +146,7 @@ export default function roulette(ctx: GameContext): GameServer {
       else advance()
       ctx.changed()
     },
+    open: () => s.phase === 'bet',
     view: () => s,
     scores: results,
     dispose() {

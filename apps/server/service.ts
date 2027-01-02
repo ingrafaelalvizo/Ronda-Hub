@@ -66,7 +66,8 @@ const sensitive = new Set([
   'public',
   'access',
   'quick',
-  'propose',
+  'suggest',
+  'rejoin',
   'renew',
 ])
 const mb = 1024 * 1024
@@ -651,10 +652,15 @@ export function service(store: Store, cloud?: CloudProfiles, { hosted = false, l
           check(cloud?.has(id) && typeof m.idToken === 'string' && m.idToken.length <= 4096)
           check(limits.consume('token:' + id, 6, 60_000), 'Please wait.')
           void renew(link, id, m.idToken)
-        } else if (m.type === 'game') hub.play(id, m.matchId, m.data)
-        else if (m.type === 'peer') hub.peer(id, m.roomId, m.to, m.data)
-        else if (m.type === 'peerFinish') hub.peerFinish(id, m.matchId, m.scores)
-        else {
+        } else if (m.type === 'game') {
+          // The last moves of a player arrive after their match has closed. They mean nothing anymore.
+          if (hub.playing(id, m.matchId)) hub.play(id, m.matchId, m.data)
+        } else if (m.type === 'peer') {
+          // Likewise for packets between a host and a player after one of them has left.
+          if (hub.together(id, m.to, m.roomId)) hub.peer(id, m.roomId, m.to, m.data)
+        } else if (m.type === 'peerFinish') {
+          if (hub.playing(id, m.matchId)) hub.peerFinish(id, m.matchId, m.scores)
+        } else {
           check(limits.consume('hub:' + id, 30), 'Please wait.')
           if (sensitive.has(m.type))
             check(limits.consume(m.type + ':' + id, 12, 10_000), 'Wait a few seconds.')

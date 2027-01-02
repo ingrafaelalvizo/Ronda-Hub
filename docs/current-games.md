@@ -8,7 +8,9 @@ This guide covers eleven games in the current Ronda build. Use the game sections
 | --- | --- | --- | --- |
 | [Beyonders](art/beyonders.md) | 1-8 | 20 min or open | Pick a side in a galactic war, fly customizable ships, board others and take on missions across six worlds. |
 | [GalaxyKeepers](art/galaxykeepers.md) | 1-8 | 15–60 min | Fly to hostile worlds as a crew, grab loot and pay the Guild's quota. |
-| [OceanSurvival](art/ocean.md) | 1-12 | 10–40 min or endless | Grow from hatchling to Prime as a sea animal or dive and photograph wildlife as a human investigator. |
+| [Hollowdeep](art/cavern.md) | 1-8 | Until everyone is gone or ends the trip | Explore an endless cave with friends, mine glowing gems, trust your gear at your own risk and set a depth record. |
+| [Poor Norbert](../games/buddy/data.ts) | 1-8 | Endless, or 2 to 5 minutes | Throw, launch and patch up a ragdoll together, play timed mayhem, or take turns being the dummy. |
+| [OceanSurvival](art/ocean.md) | 1-12 | Endless | Grow from hatchling to Prime as a sea animal or dive and photograph wildlife as a human investigator. |
 | [Car Mechanic](art/mechanic.md) | 1-6 | 8–40 min | Repair cars by hand with a different job for each player. |
 | [Code Blue Hospital](art/hospital.md) | 1-6 | 6–18 min | Choose treatments, perform surgery and look after patients as ambulances arrive. |
 | [Hackathon](#hackathon) | 1-4 | 5 min | Hide your files, break into rival networks and steal theirs. |
@@ -23,17 +25,17 @@ This guide covers eleven games in the current Ronda build. Use the game sections
 **Launch Ronda on Windows**<br>
 Run [Play.cmd](../Play.cmd) from the project root for the standard local build. For a live development session, use `pnpm dev` and open the address Vite prints. Use desktop Chrome or Firefox with a keyboard and mouse.
 
-**Start a room**<br>
-Select **Play** to see the goal, first move and settings. **Create room** also sets privacy and seats. Rain District and River Crowns offer solo practice separately from their regular rooms.
+**Start a game**<br>
+Select **Play** to see the goal, first move and settings. Choose **Just me** or **Friends can join**. **Create party** opens the Party tab, where the owner sets up the game while friends arrive. Rain District and River Crowns offer solo practice separately from their regular modes.
 
 **Bring friends**<br>
-Invite from home to stay together across games. Share a party link or six-character code. On one computer, use separate browser profiles or a private window. Two tabs in the same profile share an identity.
+Share the party link or its six-character code, before or during a game. The party stays together across games. Newcomers watch fixed-seat games until the next round. On one computer, use separate browser profiles or a private window. Two tabs in the same profile share an identity.
 
 **Read the next move**<br>
 The target in the top bar shows the next action and urgent events. Open it for the objective, controls and three medals. The match clock keeps running. Medals stay with the current profile in this browser.
 
 **Switch or leave**<br>
-Use **Switch game** to propose a game and settings. More than half of the party must agree. **Leave for home** exits the match. Save shared work and finish uploads first.
+The owner uses **Change game** to take everyone back to the party and pick the next one. Members suggest games there. **Leave → Back to the party** steps out alone. Save shared work and finish uploads first.
 
 ## Hackathon
 
@@ -51,7 +53,7 @@ Choose a computer on the map to see its **Files**, **Firewall** and **Terminal**
 
 The last 30 seconds are a rush. Then the podium shows the ranking and each player's best moment.
 
-### Lobby
+### Setup
 
 Choose two, three or four networks. Bots fill the free seats at Relaxed, Normal or Sharp skill.
 
@@ -74,7 +76,7 @@ Standing in the rain fills your charge. Roofs stop it, and hits and eliminations
 
 The weather is an event of its own. **Downpour** charges everyone faster. **Flash flood** slows the streets and makes them conduct lightning. **Lightning storm** strikes marked circles. **Blackout** cuts the lights. Each one is announced a few seconds ahead.
 
-### Lobby
+### Setup
 
 Storm Core on Dock 04 is the default. Central Station is the second arena. Regular rooms use human players. Practice is solo with seven bots and any objective. Set Recruit, Regular or Veteran, or press **B** in practice.
 
@@ -123,7 +125,7 @@ In Hill, stand together inside the ring. Neither timer should advance. Step outs
 
 Get the aircraft safely to the runway before fuel runs out. The crew shares a score, so a passenger request or a radio call can matter as much as the landing.
 
-### Lobby
+### Setup
 
 Island hop to Coral Bay in daylight is the default. Weather and incidents roll separately. Regional takes about 13 minutes. In Free flight, **H** requests approach and the limit is 25 minutes. Choose Sierra Fjord or Port Luma, dusk or night, or fix the forecast and incident for practice.
 
@@ -168,7 +170,7 @@ Choose Radio outage and Clear. Have the crew restore power, relay the code and c
 
 In Workshop, everyone edits one invention and tests how it behaves. In Showcase, each player builds privately and the group votes on the results.
 
-### Lobby
+### Setup
 
 Default is **Workshop**, Real world, Motion alarm, Guided kit, no timer. Choose a working example to start live or an empty bench to build from scratch. Optional timers run for 5, 10, 20 or 30 minutes. Showcase needs 2-4 players.
 
@@ -219,7 +221,7 @@ One person moves the chassis in 3D. Have a partner check that its mounted parts 
 
 Build a working economy before the river opens. Once you see the other kingdoms, decide whether a pact, a raid or more growth will put you ahead.
 
-### Lobby
+### Setup
 
 Default is Rival cities, Prosperity, 10 minutes total with the first two private. Fill the river adds bots up to four capitals. Shared city gives everyone one capital. Two alliances alternates team seats. Free city is solo practice. Choose 5, 10, 15 or 20 minutes total. Settle for 60, 90, 120 or 180 seconds. New players cannot join mid-match.
 
@@ -262,7 +264,7 @@ Use Rival cities with Players only. Compare the private opening with the reveal,
 
 **Free play** opens the shared recorder. **Live concert** lets the band vote for an open jam or a scored piece.
 
-### Lobby
+### Setup
 
 In **Free play**, choose 2, 4 or 8 bars for a new loop. Eight is the default. A new project starts at 108 BPM in 4/4 with looping and overdub on. An existing owner project reopens with its saved settings. Click the tempo to change length, meter or BPM.
 
@@ -312,7 +314,7 @@ From the repo root, `pnpm check` checks types, `pnpm test` runs the unit suite a
 
 ### Hackathon code
 
-[games/hackathon](../games/hackathon/) · [Lobby](../games/hackathon/manifest.ts) · [Server](../games/hackathon/server.ts) · [Client](../games/hackathon/client.tsx)
+[games/hackathon](../games/hackathon/) · [Setup](../games/hackathon/manifest.ts) · [Server](../games/hackathon/server.ts) · [Client](../games/hackathon/client.tsx)
 
 [game.ts](../games/hackathon/game.ts) holds the rules and [shared.ts](../games/hackathon/shared.ts) the numbers and private views. [puzzles.ts](../games/hackathon/puzzles.ts) defines the six locks and [bots.ts](../games/hackathon/bots.ts) plays the empty seats.
 
@@ -321,7 +323,7 @@ From the repo root, `pnpm check` checks types, `pnpm test` runs the unit suite a
 
 ### Rain District code
 
-[games/distrito](../games/distrito/) · [Lobby](../games/distrito/manifest.ts) · [Server](../games/distrito/server.ts) · [Client](../games/distrito/client.tsx)
+[games/distrito](../games/distrito/) · [Setup](../games/distrito/manifest.ts) · [Server](../games/distrito/server.ts) · [Client](../games/distrito/client.tsx)
 
 `core`, `hill`, `ctf`, `team`, `control` or `practice`. Practice uses `exercise` for its objective.
 
@@ -332,7 +334,7 @@ From the repo root, `pnpm check` checks types, `pnpm test` runs the unit suite a
 
 ### Flight Crew code
 
-[games/vuelo](../games/vuelo/) · [Lobby](../games/vuelo/manifest.ts) · [Server](../games/vuelo/server.ts) · [Client](../games/vuelo/client.tsx)
+[games/vuelo](../games/vuelo/) · [Setup](../games/vuelo/manifest.ts) · [Server](../games/vuelo/server.ts) · [Client](../games/vuelo/client.tsx)
 
 `route` selects `express`, `regional` or `free`. `weather` and `incident` both default to `random`.
 
@@ -343,7 +345,7 @@ From the repo root, `pnpm check` checks types, `pnpm test` runs the unit suite a
 
 ### Circuit Works code
 
-[games/pulso](../games/pulso/) · [Lobby](../games/pulso/manifest.ts) · [Server](../games/pulso/server.ts) · [Client](../games/pulso/client.tsx)
+[games/pulso](../games/pulso/) · [Setup](../games/pulso/manifest.ts) · [Server](../games/pulso/server.ts) · [Client](../games/pulso/client.tsx)
 
 `workshop` and `showcase` use the 3D bench. `team`, `rush`, `vs` and `sandbox` select parcel activities.
 
@@ -354,7 +356,7 @@ From the repo root, `pnpm check` checks types, `pnpm test` runs the unit suite a
 
 ### River Crowns code
 
-[games/pacto](../games/pacto/) · [Lobby](../games/pacto/manifest.ts) · [Server](../games/pacto/server.ts) · [Client](../games/pacto/client.tsx)
+[games/pacto](../games/pacto/) · [Setup](../games/pacto/manifest.ts) · [Server](../games/pacto/server.ts) · [Client](../games/pacto/client.tsx)
 
 `cities`, `united`, `teams` or `practice`. `win` selects `prosper`, `standing`, `wonder` or `guard`.
 
@@ -365,7 +367,7 @@ From the repo root, `pnpm check` checks types, `pnpm test` runs the unit suite a
 
 ### Studio 16 code
 
-[games/studio16](../games/studio16/) · [Lobby](../games/studio16/manifest.ts) · [Server](../games/studio16/server.ts) · [Client](../games/studio16/client.tsx)
+[games/studio16](../games/studio16/) · [Setup](../games/studio16/manifest.ts) · [Server](../games/studio16/server.ts) · [Client](../games/studio16/client.tsx)
 
 `bars` applies to new free-play projects. `arrangement` selects short or full scores for [concert sessions](../games/studio16/concert/).
 

@@ -1,5 +1,5 @@
-import { test, expect, type Page } from '@playwright/test'
-const click = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).click()
+import { test, expect } from '@playwright/test'
+import { click, gather, launch, play, stepOut, tab } from './hub'
 test('three musicians compare a remix and recover a saved project', async ({ browser, baseURL }) => {
   const pages = await Promise.all(
     [0, 1, 2].map(() => browser.newPage({ baseURL, viewport: { width: 1366, height: 768 } })),
@@ -7,8 +7,7 @@ test('three musicians compare a remix and recover a saved project', async ({ bro
   const [a, b, c] = pages
   try {
     await a.goto('/')
-    await a.locator('[data-game=studio16]').getByText('Play', { exact: true }).click()
-    await click(a, 'Start game')
+    await play(a, 'studio16', 'friends')
     await click(a, 'Invite')
     const code = await a.getByTestId('invite-code').innerText()
     await click(a, 'Close')
@@ -58,19 +57,17 @@ test('three musicians compare a remix and recover a saved project', async ({ bro
     await a.getByLabel('Project name').fill('Última versión')
     await click(a, 'Save project')
     await expect(a.locator('.s16-footer')).toContainText('Última versión')
-    for (const p of [c, b, a]) {
-      await click(p, 'Leave')
-      await click(p, 'Leave for home')
-      await p.locator('.home').waitFor()
-    }
+    for (const p of [c, b]) await stepOut(p)
+    await gather(a)
+    await tab(a, 'Games')
     await click(a, 'Details for Studio 16')
     await click(a, 'Saved versions')
     await expect(a.locator('dialog')).toContainText('Última versión')
     await a.getByRole('button', { name: 'Restore', exact: true }).last().click()
     await click(a, 'Restore version')
     await expect(a.getByRole('dialog')).toHaveCount(0)
-    await a.locator('[data-game=studio16]').getByText('Play', { exact: true }).click()
-    await click(a, 'Start game')
+    await tab(a, 'Party')
+    await launch(a, 'studio16')
     await expect(a.locator('.s16-footer')).toContainText('Session 01')
   } finally {
     await Promise.all(pages.map((p) => p.close()))

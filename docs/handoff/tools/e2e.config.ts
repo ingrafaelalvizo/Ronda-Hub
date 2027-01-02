@@ -1,6 +1,8 @@
 import base from '../../../playwright.config'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+// Specs that start their own server must use the same private build.
+process.env.E2E_SITE ||= '.tmp/site'
 const port = Number(process.env.E2E_PORT), url = 'http://127.0.0.1:' + port
 const tsx = pathToFileURL(resolve('node_modules/tsx/dist/loader.mjs')).href
 export default {

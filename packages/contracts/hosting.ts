@@ -6,11 +6,13 @@ export const soloGames = [
   'mechanic',
   'vuelo',
   'ocean',
+  'cavern',
   'fifth-line',
   'distrito',
   'aleta',
   'cielo',
   'mareas',
+  'buddy',
 ] as const
 export type SoloGame = (typeof soloGames)[number]
 export function supportsSolo(game: string): game is SoloGame {

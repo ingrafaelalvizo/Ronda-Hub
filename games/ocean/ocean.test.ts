@@ -33,7 +33,7 @@ import { beds, blocksAt, dens, edge, floor, isles, jungle, member, safe, station
 const animalKinds = kinds.filter((k) => k !== 'human')
 const packet = (p: Partial<Packet>) => ({ type: '', key: '', id: '', n: 0, x: 0, z: 0, ...p }) as Packet
 const world = (o: Partial<Record<string, string>> = {}) => {
-  const s = new Sim(7, { time: '20', life: 'normal', pvp: 'on', ...o } as GameOptions)
+  const s = new Sim(7, { life: 'normal', pvp: 'on', ...o } as GameOptions)
   s.animals = []
   s.byId.clear()
   s.fleet.boats = []
@@ -552,7 +552,7 @@ describe('Steering and wildlife', () => {
     }
   })
   it('gives reef and deep residents distinct homes and solitary octopuses', () => {
-    const s = new Sim(5, { time: '10', life: 'normal', pvp: 'on' } as GameOptions)
+    const s = new Sim(5, { life: 'normal', pvp: 'on' } as GameOptions)
     for (const k of ['shark', 'ray', 'crab'])
       expect(s.animals.filter((a) => a.kind === k && floor(a.b.x, a.b.z) < -50).length, k).toBeGreaterThan(8)
     const octopuses = s.animals.filter((a) => a.kind === 'octopus')
@@ -582,7 +582,7 @@ describe('Steering and wildlife', () => {
     expect(s.view('a').a?.[0].id).toBe('t')
   })
   it('pairs calves with adult whales, orcas and dolphins without crowding pods', () => {
-    const s = new Sim(7, { time: 0, life: 'normal', pvp: 'on' })
+    const s = new Sim(7, { life: 'normal', pvp: 'on' })
     const calves = s.animals.filter((a) => a.mind?.parentSlot !== undefined)
     expect(new Set(calves.map((a) => a.kind))).toEqual(new Set(['orca', 'whale', 'dolphin']))
     settle(s, 5)
@@ -594,7 +594,7 @@ describe('Steering and wildlife', () => {
     }
   })
   it('gives tropical seals places to haul out and lets sharks eat them', () => {
-    const s = new Sim(27, { time: 0, life: 'normal', pvp: 'on' })
+    const s = new Sim(27, { life: 'normal', pvp: 'on' })
     const seals = s.animals.filter((a) => a.kind === 'monkSeal')
     const shark = add(s, 'p', 'shark', 0.9)
     expect(species.monkSeal.spawns).toEqual(['tropics'])
@@ -605,7 +605,7 @@ describe('Steering and wildlife', () => {
     expect(s.animals.length).toBeGreaterThan(480)
   })
   it('populates the ocean with live schools, independent fish and wild filter feeders', () => {
-    const s = new Sim(7, { time: '20', life: 'wild', pvp: 'on' } as GameOptions)
+    const s = new Sim(7, { life: 'wild', pvp: 'on' } as GameOptions)
     const schools = s.schools.filter((q) => q.food === 'sardine')
     expect(schools.length).toBeGreaterThanOrEqual(200)
     expect(schools.reduce((n, q) => n + q.n, 0)).toBeGreaterThanOrEqual(4800)
@@ -658,7 +658,7 @@ describe('Steering and wildlife', () => {
     expect(player.hp).toBe(hpOf('seal', 0.6))
   })
   it('groups orcas by water in pods of at most five while penguins trade fishing shifts', () => {
-    const s = new Sim(7, { time: '20', life: 'wild', pvp: 'on' } as GameOptions)
+    const s = new Sim(7, { life: 'wild', pvp: 'on' } as GameOptions)
     const swimming = () => s.animals.filter((a) => a.kind === 'penguin' && a.b.y < 0).map((a) => a.mind!.slot)
     expect(colony.length).toBeGreaterThan(40)
     expect(colony.every((at) => floor(at.x, at.z) > 0)).toBe(true)
@@ -752,7 +752,7 @@ describe('Places', () => {
     expect(g.hp).toBeGreaterThanOrEqual(start[1])
   })
   it('nets catch animals but not whales, and can be torn', () => {
-    const s = new Sim(7, { time: '20', life: 'normal', pvp: 'on' } as GameOptions)
+    const s = new Sim(7, { life: 'normal', pvp: 'on' } as GameOptions)
     settle(s, 20)
     const n = s.fleet.nets[0]
     expect(n).toBeTruthy()
@@ -807,14 +807,16 @@ describe('Network', () => {
     }
     expect(run(6)).toBeLessThan(run(1) * 1.15)
   })
-  it('keeps views small and ends on time with a score for everybody', () => {
-    const s = new Sim(3, { time: '10', life: 'wild', pvp: 'on' } as GameOptions)
+  it('keeps views small and never ends by itself', () => {
+    const s = new Sim(3, { life: 'wild', pvp: 'on' } as GameOptions)
     for (let i = 0; i < 12; i++) add(s, 'p' + i, kinds[i], 0.6, { x: -520 + i * 3, y: -5, z: 330 })
     settle(s, 5)
     for (let i = 0; i < 12; i++) expect(JSON.stringify(s.view('p' + i)).length).toBeLessThan(20000)
-    s.time = 599.9
+    s.time = 6 * 3600
+    settle(s, 2)
+    s.action('p0', { type: 'giveup', key: '', id: '', n: 0, x: 0, z: 0 })
     settle(s, 1)
-    expect(s.view('p0').over).toBe(true)
+    expect(s.view('p0').me).toBeNull()
     expect(s.scores()).toHaveLength(12)
   })
 })

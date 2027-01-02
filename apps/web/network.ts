@@ -16,7 +16,7 @@ export function useHub() {
     [status, setStatus] = useState('Connecting…')
   const [msg, setMessage] = useState(''),
     [ping, setPing] = useState(0)
-  const [snapshot, setSnapshot] = useState<{ matchId: string; state: any }>()
+  const [snapshot, setSnapshot] = useState<{ matchId: string; state: any; eyes?: string }>()
   const [attempt, retry] = useState(0)
   const peer = useRef<PeerRoom | null>(null)
   const [route, setRoute] = useState<PeerStatus>()
@@ -65,6 +65,10 @@ export function useHub() {
       if (room && (data.type === 'leave' || (data.type === 'end' && room.detached))) {
         // Progress earned in this room reaches every player before the lobby lets go of it.
         void room.settle().then(() => peer.current === room && exitPeer(''))
+        return
+      }
+      if (room?.host && (data.type === 'gather' || data.type === 'launch')) {
+        void room.settle().then(() => wire(data))
         return
       }
       wire(data)
@@ -175,7 +179,7 @@ export function useHub() {
                     notify,
                     status: setRoute,
                     exit: exitPeer,
-                    view: (matchId, state) => setSnapshot({ matchId, state }),
+                    view: (matchId, state, eyes) => setSnapshot({ matchId, state, eyes }),
                     event: (data) => listeners.current.forEach((f) => f(data)),
                   },
                   restoring,
@@ -186,7 +190,7 @@ export function useHub() {
             setState(m.state)
           }
           if (m.type === 'peer' && m.roomId === peer.current?.id) peer.current.receive(m.from, m.data)
-          if (m.type === 'view') setSnapshot({ matchId: m.matchId, state: m.state })
+          if (m.type === 'view') setSnapshot({ matchId: m.matchId, state: m.state, eyes: m.eyes })
           if (m.type === 'game' && m.matchId === active.current) listeners.current.forEach((f) => f(m.data))
           if (m.type === 'notice' || m.type === 'error') notify(m.message)
           if (m.type === 'quick') notify(m.from.name + ' · ' + quickMessages[m.index])
@@ -255,6 +259,7 @@ export function useHub() {
   }, [send])
   const solo = useSolo(state, notify, listeners.current)
   const hosted = peer.current
+  const followed = state?.room?.watching[state.me.id] || undefined
   const waitingForHost =
     hosted && !hosted.host && state?.room?.members.some((p) => p.id === state.room?.peerHost && !p.online)
   return {
@@ -265,7 +270,9 @@ export function useHub() {
         : waitingForHost
           ? 'Waiting for the host to reconnect…'
           : status,
-    snapshot: matchId && snapshot?.matchId === matchId ? snapshot.state : undefined,
+    // Room news arrives before the matching view. Never draw a game with somebody else's view.
+    snapshot:
+      matchId && snapshot?.matchId === matchId && snapshot.eyes === followed ? snapshot.state : undefined,
     ping: hosted ? (route?.ping ?? 0) : ping,
     route,
     chooseDirect: hosted?.chooseDirect,
@@ -277,6 +284,7 @@ export function useHub() {
     now: hosted?.now ?? now,
     retry: () => retry((v) => v + 1),
     startSolo: solo.startSolo,
+    replay: undefined as (() => void) | undefined,
     local: !!solo.session,
     ...solo.session,
   }

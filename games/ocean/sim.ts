@@ -291,8 +291,6 @@ export class Sim {
   notes: Note[] = []
   fleet: Fleet
   people: People
-  over?: number
-  limit: number
   private count = 1
   private noteId = 1
   private grid = new Map<number, Animal[]>()
@@ -305,7 +303,6 @@ export class Sim {
     readonly emit: Emit = () => {},
   ) {
     this.random = rng(seed)
-    this.limit = Number(options.time) * 60
     this.fleet = new Fleet(this)
     supply.forEach(([, food, n, each], row) => {
       for (let i = 0; i < n; i++)
@@ -707,7 +704,7 @@ export class Sim {
   }
   action(id: string, p: Packet) {
     const a = this.byId.get(id)
-    if (!a || a.bot || this.over !== undefined) return
+    if (!a || a.bot) return
     if (p.type === 'move') {
       const i = unpack(p.key)
       if (!i || a.b.lock === Lock.dead || i.seq <= (a.queue.at(-1)?.seq ?? a.ack)) return
@@ -1491,11 +1488,6 @@ export class Sim {
   tick(dt: number) {
     this.time += dt
     this.frame++
-    if (this.over !== undefined) return
-    if (this.limit && this.time > this.limit) {
-      this.over = this.time
-      return
-    }
     this.grid.clear()
     for (const a of this.animals)
       if (this.live(a)) {
@@ -1726,8 +1718,6 @@ export class Sim {
       : null
     return {
       t: Math.round(this.time * 1000) / 1000,
-      left: this.limit ? Math.max(0, Math.ceil(this.limit - this.time)) : -1,
-      over: this.over !== undefined,
       me: mine,
       saved: a.saved,
       n: a.n,

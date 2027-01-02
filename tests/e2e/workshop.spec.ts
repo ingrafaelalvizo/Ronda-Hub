@@ -1,14 +1,15 @@
 import { test, expect } from '@playwright/test'
+import { setup } from './hub'
 
 test('build with 3D parts, mount, rotate, wire and inspect the same design in both views', async ({
   page,
 }) => {
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
   await page.goto('/')
-  await page.locator('[data-game=pulso]').getByText('Play', { exact: true }).click()
+  const dialog = await setup(page, 'pulso')
   await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption('free')
   await expect(page.getByLabel('Build timer')).toHaveValue('0')
-  await click('Start game')
+  await dialog.getByRole('button', { name: 'Play', exact: true }).click()
   const mat = page.getByLabel('3D assembly bench')
   await expect(mat).toBeVisible()
   const box = (await mat.boundingBox())!

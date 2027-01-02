@@ -8,7 +8,7 @@ import { blocks, floor, zoneAt } from './world'
 
 function survey(pvp = 'on') {
   const events: Record<string, unknown>[] = []
-  const s = new Sim(77, { time: '20', life: 'normal', pvp }, (e) => {
+  const s = new Sim(77, { life: 'normal', pvp }, (e) => {
     events.push(e)
   })
   s.animals = []

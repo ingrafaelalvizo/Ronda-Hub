@@ -2,7 +2,8 @@ export type Player = { id: string; name: string; avatar: number; handle: string 
 export type GameOptions = Record<string, string | number | boolean>
 export type Score = { id: string; points: number; detail: string }
 export type GameProps = {
-  me: Player
+  me: Player // for a spectator, the player they follow
+  spectating?: boolean
   players: Player[]
   matchId: string
   leaderId: string
@@ -45,6 +46,10 @@ export type GameServer = {
   leave: (id: string) => void
   action: (id: string, data: unknown) => void
   view: (id: string) => unknown
+  // What a spectator following this player may see. Without it they share the player's view.
+  watch?: (id: string) => unknown
+  // For tables that never end: true between rounds, when a spectator can take a seat.
+  open?: () => boolean
   tick?: (dt: number) => void // seconds fixed 1/60
   busy?: () => boolean // block game switch when recording etc.
   canUpload?: (id: string) => boolean

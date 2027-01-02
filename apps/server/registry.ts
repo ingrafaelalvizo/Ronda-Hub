@@ -23,8 +23,10 @@ import poker from '../../games/poker/server'
 import roulette from '../../games/roulette/server'
 import plinko from '../../games/plinko/server'
 import ocean from '../../games/ocean/server'
+import cavern from '../../games/cavern/server'
 import mechanic from '../../games/mechanic/server'
 import hospital from '../../games/hospital/server'
+import buddy from '../../games/buddy/server'
 import type { GameContext, GameServer } from '../../packages/game-sdk'
 export const modules = new Map<string, (context: GameContext) => GameServer>([
   ['studio16', studio16],
@@ -51,6 +53,8 @@ export const modules = new Map<string, (context: GameContext) => GameServer>([
   ['roulette', roulette],
   ['plinko', plinko],
   ['ocean', ocean],
+  ['cavern', cavern],
   ['mechanic', mechanic],
   ['hospital', hospital],
+  ['buddy', buddy],
 ])

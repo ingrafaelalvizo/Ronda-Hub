@@ -13,7 +13,7 @@ const deep = { x: 60, y: -20, z: 120 }
 const events: Record<string, unknown>[] = []
 function empty() {
   events.length = 0
-  const s = new Sim(7, { time: '20', life: 'normal', pvp: 'on' } as GameOptions, (e) => events.push(e))
+  const s = new Sim(7, { life: 'normal', pvp: 'on' } as GameOptions, (e) => events.push(e))
   s.animals = []
   s.byId.clear()
   s.schools = []
@@ -212,7 +212,7 @@ describe('Megalodon', () => {
 })
 
 describe('Company', () => {
-  const s = new Sim(11, { time: '20', life: 'normal', pvp: 'on' } as GameOptions, (e) => events.push(e))
+  const s = new Sim(11, { life: 'normal', pvp: 'on' } as GameOptions, (e) => events.push(e))
   const count = (kind: Kind) => s.animals.filter((a) => a.kind === kind).length
   it('keeps dolphins, orcas and whales in families of three to five', () => {
     for (const kind of ['dolphin', 'orca', 'whale'] as const) {

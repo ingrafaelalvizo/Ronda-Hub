@@ -1,0 +1,454 @@
+/* Party tab. The picked game sits on the table, people and the code stay at the side. */
+.party {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 30px;
+  align-items: start;
+}
+.partyMain {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.partyHead h1 {
+  font-size: clamp(30px, 2.8vw, 44px);
+}
+.partyHead p,
+.table p,
+.noParty p {
+  color: #b9bcc7;
+  font-weight: 420;
+  line-height: 1.5;
+}
+.table {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  background: #1a1b21;
+  border: 1px solid #33353d;
+  border-radius: 22px;
+  overflow: hidden;
+  min-height: 320px;
+}
+.table.bare {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  min-height: 190px;
+  border-style: dashed;
+  background: #15161b;
+}
+.table.bare > svg {
+  width: 40px !important;
+  height: 40px !important;
+  color: var(--lime);
+}
+.tableArt {
+  position: relative;
+  min-height: 220px;
+}
+.tableArt img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tableArt:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, #0b0c11e8, transparent 60%);
+}
+.home .tableArt h2 {
+  position: absolute;
+  z-index: 1;
+  left: 24px;
+  bottom: 20px;
+  right: 24px;
+  font-size: clamp(28px, 3vw, 42px);
+  font-weight: 800;
+}
+.tableSetup {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+}
+.tableSetup > p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tableSetup > .row:last-child {
+  margin-top: auto;
+}
+.home :is(.tableSetup, .roster) label,
+.dialog .advanced label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  color: #c9cad2;
+  min-width: 0;
+}
+.home :is(.tableSetup, .roster) select {
+  background: #101115;
+  color: white;
+  border: 1px solid #40424c;
+  border-radius: 10px;
+  padding: 10px 12px;
+  width: 100%;
+  min-width: 0;
+  font-size: 15px;
+}
+.primary.big,
+.soft.big {
+  height: 54px;
+  padding: 0 28px;
+  font-size: 18px;
+}
+.advanced summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--dim);
+  width: max-content;
+}
+.advanced[open] summary {
+  margin-bottom: 10px;
+}
+.advanced small {
+  margin-top: 8px;
+}
+.liveGame {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px 16px 14px 20px;
+  border-radius: 18px;
+  background: linear-gradient(90deg, #24331c, #1b2220);
+  border: 1px solid #4f7036;
+}
+.liveGame > span {
+  flex: 1;
+  min-width: 200px;
+}
+.liveGame > i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--lime);
+  animation: live 1.5s infinite;
+}
+@keyframes live {
+  50% {
+    opacity: 0.25;
+  }
+}
+.lastRound {
+  background: #17181d;
+  border: 1px solid #2d2f36;
+  border-radius: 16px;
+  padding: 13px 18px;
+}
+.lastRound summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 620;
+}
+.lastRound summary svg {
+  color: #f4c361;
+}
+.lastRound[open] summary {
+  margin-bottom: 8px;
+}
+.partyShelf {
+  display: grid;
+  gap: 14px;
+  margin-top: 6px;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 14px;
+}
+.tile {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 7px 7px 11px;
+  border-radius: 15px;
+  border: 2px solid transparent;
+  background: #1a1b21;
+}
+.tile img {
+  width: 100%;
+  aspect-ratio: 1.55;
+  object-fit: cover;
+  border-radius: 10px;
+  margin-bottom: 7px;
+}
+.tile b,
+.tile small {
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tile b {
+  font-weight: 640;
+}
+.home .tile small {
+  font-size: 13px;
+}
+.tile:hover:not(:disabled) {
+  background: #262830;
+}
+.tile[aria-pressed='true'] {
+  border-color: var(--lime);
+}
+.fans {
+  position: absolute;
+  top: 13px;
+  left: 13px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 7px;
+  border-radius: 30px;
+  background: #0c0d12d9;
+  color: #ffdf7e;
+}
+.fans > svg {
+  width: 15px !important;
+  height: 15px !important;
+}
+.roster {
+  position: sticky;
+  top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: #1a1b21;
+  border: 1px solid #33353d;
+  border-radius: 22px;
+  padding: 20px;
+}
+.roster ul {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.roster li {
+  min-height: 50px;
+  min-width: 0;
+}
+.roster li > .row {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.roster li > .row:last-child {
+  gap: 2px;
+  flex-shrink: 0;
+}
+.roster li .icon {
+  width: 32px;
+  height: 32px;
+}
+.home .roster li small {
+  font-size: 13px;
+}
+.roster h3 {
+  font-size: 16px;
+  display: flex;
+  gap: 8px;
+}
+.roster h3 b {
+  color: var(--dim);
+}
+.roster > .link {
+  align-self: flex-start;
+}
+.asks {
+  flex-wrap: wrap;
+  background: #262a22;
+  border: 1px solid #55703c;
+  border-radius: 12px;
+  padding: 10px;
+}
+.codeCard {
+  display: grid;
+  gap: 10px;
+}
+.codeCard b {
+  font:
+    700 32px 'Space Grotesk Variable',
+    monospace;
+  letter-spacing: 0.12em;
+  color: var(--lime);
+}
+.codeCard .link {
+  justify-content: flex-start;
+}
+.noParty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 18px;
+  padding: 11vh 20px;
+  max-width: 560px;
+  margin: auto;
+}
+.noParty > svg {
+  width: 46px !important;
+  height: 46px !important;
+  color: var(--lime);
+}
+.playArt {
+  width: 100%;
+  height: 130px;
+  object-fit: cover;
+  border-radius: 14px;
+}
+.dialog:has(.who) {
+  max-width: min(92vw, 540px);
+}
+.who {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.who button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #24262d;
+  border: 2px solid transparent;
+  font-weight: 640;
+}
+.who button[aria-checked='true'] {
+  border-color: var(--lime);
+  background: #262d22;
+}
+.who button:hover:not(:disabled) {
+  background: #2d3038;
+}
+.dialog .who small {
+  font-size: 13px;
+}
+.nav nav button b {
+  font-size: 12px;
+  line-height: 18px;
+  min-width: 18px;
+  text-align: center;
+  border-radius: 9px;
+  background: var(--lime);
+  color: #121411;
+}
+.nav .actions .code {
+  height: 40px;
+  padding: 0 15px;
+  font-size: 15px;
+}
+/* A spectator has no goals yet, so this takes their place in the bar. */
+.spectating {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 4px;
+  border-radius: 12px;
+  background: #24301d;
+  color: white;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.spectating svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--lime);
+}
+.spectating > span {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  padding-right: 8px;
+}
+.spectating small {
+  font-size: 13px;
+  color: #c3c9bb;
+}
+.spectating .icon {
+  width: 30px;
+  height: 30px;
+}
+@media (max-width: 1100px) {
+  .party {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .partyMain {
+    display: contents;
+  }
+  .partyHead,
+  .liveGame,
+  .table {
+    order: -1;
+  }
+  .table.bare,
+  .lastRound,
+  .partyShelf {
+    order: 1;
+  }
+  .roster {
+    position: static;
+  }
+}
+@media (max-width: 1280px) {
+  .spectating small {
+    display: none;
+  }
+  .table:not(.bare) {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 680px) {
+  .spectating {
+    position: fixed;
+    top: 58px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .dialog .faces {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .tiles {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .table.bare {
+    padding: 24px;
+  }
+  .tableSetup {
+    padding: 18px;
+  }
+  .partyShelf .spread {
+    flex-wrap: wrap;
+  }
+  .nav .actions .code {
+    font-size: 0;
+    gap: 0;
+    padding: 0 11px;
+  }
+}

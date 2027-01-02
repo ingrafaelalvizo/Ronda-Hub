@@ -46,6 +46,7 @@ export function useSolo(
       code: '',
       max: 1,
       requests: [],
+      watching: {},
       expires: 0,
       startedAt: Date.now(),
     }
@@ -127,6 +128,7 @@ export function useSolo(
       now,
       action,
       send,
+      replay: () => startSolo(session.room.game as SoloGame, session.room.options),
       ping: 0,
       status: '',
     },

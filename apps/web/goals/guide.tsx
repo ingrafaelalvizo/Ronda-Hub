@@ -8,9 +8,11 @@ import { hackathon } from './hackathon'
 import { blackjack } from './blackjack'
 import { poker, roulette, plinko } from './casino'
 import { goals as ocean } from '../../../games/ocean/goals'
+import { goals as cavern } from '../../../games/cavern/goals'
 import { goals as beyonders } from '../../../games/beyonders/goals'
 import { goals as mechanic } from '../../../games/mechanic/goals'
 import { goals as hospital } from '../../../games/hospital/goals'
+import { goals as buddy } from '../../../games/buddy/goals'
 import { workshop, available } from '../../../games/pulso/bench/choices'
 import type { Goal, GoalReader } from './types'
 
@@ -23,9 +25,11 @@ export const readers: Record<string, GoalReader> = {
   roulette,
   plinko,
   ocean,
+  cavern,
   beyonders,
   mechanic,
   hospital,
+  buddy,
 }
 
 // Apply the same choices to setup, party ballots and the lobby recap.
@@ -61,7 +65,10 @@ export function roomSettings(game: Manifest, options: GameOptions) {
     })
 }
 export function roomLabels(game: Manifest, options: GameOptions) {
-  return roomSettings(game, options).map((s) => s.choices.find((c) => c.value === options[s.key])!.label)
+  return roomSettings(game, options).map((s) => ({
+    name: s.label,
+    value: s.choices.find((c) => c.value === options[s.key])!.label,
+  }))
 }
 
 // These are local, cosmetic achievements. They never contribute to server match results.

@@ -269,6 +269,34 @@ export const recipes = {
     ),
     vary: 0.1, wet: 0.12, gap: 1.4,
   },
+  // Deep caves
+  caveDrip: { l: [o('sine', 1250, 0.07, 0.16, { to: 2100, curve: 2.4 }), o('sine', 640, 0.05, 0.07, { to: 980, d: 0.012 })], vary: 0.35, wet: 0.7 },
+  caveStep: { l: [n(760, 0.055, 0.19, { to: 260, type: 'lowpass' }), n(2900, 0.03, 0.06, { q: 1.4 }), { w: 'crackle', f: 3400, t: 0.11, g: 0.12, d: 0.015 }], vary: 0.25 },
+  caveScrape: { l: [n(1300, 0.2, 0.13, { a: 0.05, to: 700, q: 0.9 }), { w: 'crackle', f: 2400, t: 0.18, g: 0.14 }], vary: 0.3 },
+  caveWade: { l: [n(700, 0.26, 0.2, { a: 0.03, to: 1500, q: 0.6 }), o('sine', 190, 0.1, 0.07, { to: 320 })], vary: 0.25, wet: 0.2 },
+  cavePick: { l: [o('triangle', 2450, 0.22, 0.1, { fm: [1.83, 900] }), n(3600, 0.045, 0.4, { q: 1.2 }), n(620, 0.08, 0.35, { to: 220, type: 'lowpass' }), { w: 'crackle', f: 3000, t: 0.22, g: 0.3, d: 0.03 }], vary: 0.12, wet: 0.35 },
+  caveGem: { l: [1865, 2349, 2794, 3729].map((f, i) => o('sine', f, 0.9 - i * 0.12, 0.07, { d: i * 0.06, curve: 2.6, fm: [2.01, f * 0.25] })), wet: 0.7 },
+  caveRocks: { l: [0, 0.07, 0.16, 0.3, 0.42].map((d, i) => n(900 - i * 110, 0.14, 0.4 - i * 0.05, { d, to: 170, type: 'lowpass' })).concat({ w: 'crackle', f: 1900, t: 0.6, g: 0.5, d: 0.05 }), vary: 0.18, wet: 0.5 },
+  caveQuake: { l: [n(120, 5.2, 0.95, { a: 0.9, to: 60, type: 'lowpass', curve: 1.1, drive: 3 }), o('sine', 34, 5, 0.6, { a: 0.7, to: 26, curve: 1.1 }), { w: 'crackle', f: 900, t: 4.5, g: 0.5, d: 0.3 }], wet: 0.6 },
+  caveRumble: { l: [n(90, 3, 0.6, { a: 1.6, to: 130, type: 'lowpass', curve: 1, drive: 2 }), o('sine', 29, 3, 0.4, { a: 1.4, curve: 1 })], wet: 0.5 },
+  caveGroan: { l: [o('sawtooth', 52, 3.2, 0.06, { a: 1.1, to: 41, curve: 1.3, fm: [0.5, 9] }), n(240, 3, 0.16, { a: 1.2, to: 130, q: 6, curve: 1.3 })], vary: 0.2, wet: 1 },
+  caveKnock: { l: [0, 0.34, 0.68].map((d) => o('sine', 140, 0.16, 0.34, { to: 70, d })).concat([0, 0.34, 0.68].map((d) => n(900, 0.03, 0.14, { d }))), vary: 0.12, wet: 1 },
+  caveWail: { l: [o('sine', 410, 2.8, 0.05, { a: 0.9, to: 290, curve: 1.3, fm: [0.02, 14] }), o('sine', 614, 2.5, 0.024, { a: 1.1, to: 440, curve: 1.2 }), n(700, 2.6, 0.05, { a: 1, to: 420, q: 7, curve: 1.2 })], vary: 0.22, wet: 1 },
+  caveSkitter: { l: [0, 0.045, 0.1, 0.13, 0.19, 0.25, 0.28, 0.36].map((d) => n(2600 + d * 1600, 0.02, 0.17, { d, q: 5 })), vary: 0.25, wet: 0.4 },
+  caveHiss: { l: [n(4800, 0.9, 0.2, { a: 0.16, to: 2500, q: 0.8, curve: 1.5 }), n(1500, 0.7, 0.1, { a: 0.1, to: 900, q: 3 })], vary: 0.15, wet: 0.4 },
+  caveSqueal: { l: [o('sawtooth', 920, 0.5, 0.06, { to: 340, fm: [0.07, 230] }), n(3200, 0.45, 0.22, { to: 1300, q: 2 })], vary: 0.2, wet: 0.5 },
+  caveBones: { l: [0, 0.05, 0.13, 0.19, 0.31, 0.37, 0.5].map((d, i) => o('triangle', 720 - i * 40, 0.06, 0.16, { d, to: 520 })).concat([0, 0.13, 0.31].map((d) => n(1900, 0.04, 0.2, { d, q: 3 }))), vary: 0.16, wet: 0.4 },
+  caveCreak: { l: [o('sawtooth', 210, 0.5, 0.05, { a: 0.1, to: 330, curve: 1.3, fm: [0.11, 70] }), n(900, 0.45, 0.13, { a: 0.1, to: 1400, q: 9 })], vary: 0.25, wet: 0.4 },
+  caveSnap: { l: [n(3400, 0.07, 0.6, { to: 900 }), o('triangle', 480, 0.12, 0.3, { to: 120 }), n(700, 0.4, 0.3, { d: 0.05, to: 2400, a: 0.08 })], vary: 0.1, wet: 0.5 },
+  caveHeart: { l: [o('sine', 62, 0.16, 0.5, { to: 38, curve: 2 }), o('sine', 54, 0.15, 0.34, { to: 34, d: 0.21, curve: 2 })], gap: 0.3 },
+  caveBreath: { l: [n(900, 0.62, 0.11, { a: 0.24, to: 1500, q: 0.8, curve: 1.4 }), n(620, 0.75, 0.1, { a: 0.2, d: 0.72, to: 380, q: 0.8, curve: 1.4 })], vary: 0.1, gap: 1.1 },
+  caveGasp: { l: [n(1100, 0.5, 0.34, { a: 0.14, to: 2400, q: 0.9, curve: 1.2 }), o('sawtooth', 260, 0.3, 0.03, { a: 0.1, to: 420 })], vary: 0.08 },
+  caveHurt: { l: [o('sawtooth', 230, 0.22, 0.11, { to: 130, fm: [0.5, 60] }), n(800, 0.16, 0.2, { to: 400, q: 1.4 })], vary: 0.14, wet: 0.3 },
+  caveShout: { l: [o('sawtooth', 330, 0.55, 0.12, { a: 0.04, to: 270, curve: 1.1, fm: [0.018, 20] }), o('triangle', 660, 0.5, 0.1, { a: 0.05, to: 540, curve: 1.2 }), n(1100, 0.5, 0.11, { a: 0.04, q: 2.5, curve: 1.2 })], vary: 0.14, wet: 1 },
+  caveBats: { l: Array.from({ length: 16 }, (_, i) => n(1500 + (i % 5) * 380, 0.06, 0.17, { d: i * 0.07, q: 1.6 })).concat([0.1, 0.5, 0.9].map((d) => o('sine', 5200, 0.05, 0.03, { d, to: 6600 }))), vary: 0.1, wet: 0.5 },
+  caveChalk: { l: [0, 0.13, 0.24].map((d) => n(3900, 0.09, 0.12, { d, a: 0.02, to: 2900, q: 2 })), vary: 0.15 },
+  caveFuse: { l: [n(5600, 1.1, 0.14, { a: 0.02, type: 'highpass', curve: 0.7 }), { w: 'crackle', f: 5200, t: 1.1, g: 0.5 }], gap: 0.9 },
+  caveWind: { l: [n(330, 4.5, 0.3, { a: 1.9, to: 520, q: 5, curve: 1.1 })], vary: 0.25, wet: 0.8 },
 } satisfies Record<string, Recipe>
 export type Sfx = keyof typeof recipes
 
@@ -317,7 +345,7 @@ const moods = {
   medieval: { bpm: 92, root: 50, chords: [[0, 7, 12], [-2, 5, 10], [3, 7, 10], [-5, 2, 7]], scale: [0, 2, 3, 5, 7, 9, 10], pad: 'triangle', drums: 'soft', swing: 0 },
   party: { bpm: 118, root: 52, chords: [[0, 4, 7], [5, 9, 12], [-3, 0, 4], [-5, -1, 2]], scale: [0, 2, 4, 7, 9], pad: 'square', drums: 'four', swing: 0.1 },
 } as const
-export type Mood = keyof typeof moods | 'wastes'
+export type Mood = keyof typeof moods | 'wastes' | 'cavern'
 const hz = (note: number) => 440 * 2 ** ((note - 69) / 12)
 
 export class Sound {
@@ -613,6 +641,7 @@ export class Sound {
     gain.gain.value = 0
     gain.gain.setTargetAtTime(level, c.currentTime + 0.1, 1.2)
     gain.connect(this.buses.music)
+    if (mood === 'cavern') gain.connect((this.cavern ??= this.echo()))
     const song = { mood, step: 0, next: c.currentTime + 0.15, seed: 7, gain, timer: 0 }
     song.timer = window.setInterval(() => {
       if (c.state !== 'running') {
@@ -623,6 +652,37 @@ export class Sound {
       while (song.next < c.currentTime + 0.24) this.compose(song)
     }, 70)
     this.song = song
+  }
+  // Bowed stone and long rests. Intensity brings the cluster closer and adds a slow pulse.
+  private underground(song: NonNullable<Sound['song']>) {
+    const i = song.step++,
+      t = Math.max(song.next, this.ctx!.currentTime),
+      heat = this.intensity
+    const rand = () => (song.seed = (Math.imul(song.seed, 1664525) + 1013904223) >>> 0) / 4294967296
+    song.next = t + 3.4 + rand() * (4.5 - heat * 2.6)
+    if (!this.level) return
+    const root = hz([26, 26, 27, 24, 26, 25][Math.floor(i / 3) % 6]),
+      play = (l: Layer, d = 0) => this.layer(l, 1, song.gain, t + d)
+    play(o('triangle', root, 9, 0.16, { a: 2.8, curve: 1.1 }))
+    play(o('sine', root * 2.013, 8, 0.1, { a: 3.4, curve: 1 }))
+    play(n(170, 8, 0.05, { a: 3, to: 90, q: 5, curve: 1 }))
+    const scale = [62, 63, 69, 70, 74, 75, 81, 68]
+    if (rand() < 0.62) {
+      const f = hz(scale[Math.floor(rand() * scale.length)] - (rand() < 0.4 ? 12 : 0))
+      play(o('sine', f, 5.5, 0.05, { a: 1.9, to: f * (rand() < 0.5 ? 0.971 : 1.012), curve: 1.2, fm: [1.003, 3] }), rand() * 1.6)
+      if (rand() < 0.3 + heat * 0.5) play(o('sine', f * 1.0595, 4.6, 0.028 + heat * 0.02, { a: 2.2, curve: 1.2 }), 0.9)
+    }
+    // A glass bell far away
+    if (rand() < 0.28) {
+      const f = hz(scale[Math.floor(rand() * 8)] + 12)
+      play(o('sine', f, 3.4, 0.035, { curve: 3.4, fm: [2.76, f * 0.5] }), 1 + rand() * 2)
+    }
+    if (heat > 0.45)
+      for (let k = 0; k < 3; k++) {
+        play(o('sine', 58, 0.5, 0.2 * heat, { to: 32, curve: 2 }), k * 1.15)
+        play(o('sine', 52, 0.4, 0.13 * heat, { to: 30, curve: 2 }), k * 1.15 + 0.24)
+      }
+    if (heat > 0.75) play(o('sawtooth', hz(49), 4, 0.022, { a: 1.7, to: hz(50), curve: 1 }), 0.4)
   }
   private compose(song: NonNullable<Sound['song']>) {
     if (song.mood === 'wastes') {
@@ -642,6 +702,7 @@ export class Sound {
       }
       return
     }
+    if (song.mood === 'cavern') return this.underground(song)
     const m = moods[song.mood],
       step = song.step++,
       sixteenth = 60 / m.bpm / 4,

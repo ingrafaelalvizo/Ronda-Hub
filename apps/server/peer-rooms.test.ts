@@ -117,7 +117,11 @@ test('fixed rosters wait until rematch and reconnecting hosts retain the room fo
   const match = current().matchId
   join(friend)
   expect(hub.snapshot(friend).room?.members.find((m) => m.id === friend)?.waiting).toBe(true)
-  expect(() => knock(friend, host)).toThrow()
+  // Spectators reach the host for a view, and the host alone decides what they see.
+  knock(friend, host)
+  expect(hub.snapshot(friend).room?.watching).toEqual({ [friend]: host })
+  hub.action(friend, { type: 'watch', id: guest })
+  expect(hub.snapshot(host).room?.watching).toEqual({ [friend]: guest })
   hub.disconnect(host, 0)
   knock(guest, host)
   hub.expire(29999)
@@ -137,17 +141,21 @@ test('the same party leader can switch between private browser games and regular
   hub.action(host, { type: 'party' })
   hub.action(guest, { type: 'join', code: hub.snapshot(host).party!.code })
   hub.action(host, { type: 'create', game: 'galaxykeepers', peerHosted: true, direct: true })
-  function vote(game: string) {
-    hub.action(guest, { type: 'propose', game })
-    hub.action(host, { type: 'vote', voteId: hub.snapshot(host).party!.vote!.id, yes: true })
+  function play(game: string, peerHosted: boolean) {
+    hub.action(host, { type: 'gather' })
+    expect(hub.snapshot(guest).room).toBeUndefined()
+    expect(() => hub.action(guest, { type: 'pick', game })).toThrow()
+    hub.action(host, { type: 'pick', game, peerHosted })
+    expect(() => hub.action(guest, { type: 'launch' })).toThrow()
+    hub.action(host, { type: 'launch' })
   }
   const previous = current().id
-  vote('hospital')
+  play('hospital', true)
   expect(current().id).not.toBe(previous)
   expect(current()).toMatchObject({ game: 'hospital', peerHost: host, privacy: 'private', phase: 'playing' })
   expect(() => hub.peer(guest, previous, host, 'stale')).toThrow()
   knock(guest, host)
-  vote('poker')
+  play('poker', false)
   expect(current().game).toBe('poker')
   expect(current().peerHost).toBeUndefined()
   expect(() => hub.peerFinish(host, current().matchId!, [])).toThrow()

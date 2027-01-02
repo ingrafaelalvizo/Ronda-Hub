@@ -80,6 +80,8 @@ export function Modal({ children, title, close }: { children: ReactNode; title: 
     const node = ref.current!
     if (document.pointerLockElement) document.exitPointerLock()
     node.showModal()
+    // Start where the dialog wants an answer instead of on its close button.
+    node.querySelector<HTMLElement>('[data-first]')?.focus()
     return () => node.close()
   }, [])
   return (

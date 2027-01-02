@@ -59,7 +59,7 @@ function table(cards: number[], count = 1, bots = false) {
 describe('Blackjack', () => {
   it('registers open-ended solo, friends and two-bot tables', () => {
     const g = getGame('blackjack')!
-    expect(g.lateJoin).toBe(true)
+    expect(g.spectator).toBe(true)
     expect(modules.has(g.id)).toBe(true)
     expect(g.limits(g.defaults)).toEqual([1, 6])
     expect(g.limits({ mode: 'house' })).toEqual([1, 4])

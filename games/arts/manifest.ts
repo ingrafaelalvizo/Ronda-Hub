@@ -16,7 +16,7 @@ export function art(data: Art): Manifest {
     devices: ['mouse', 'touch'],
     practice: false,
     lateJoin: false,
-    spectator: false,
+    spectator: true,
     limits: () => [data.min, data.max],
     validate: (o) =>
       Object.keys(o).length === data.settings.length &&

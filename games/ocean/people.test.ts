@@ -8,7 +8,7 @@ import { snowLine, zoneAt } from './world'
 
 const deep = { x: 60, y: -20, z: 120 }
 function empty(emit?: (e: Record<string, unknown>) => void) {
-  const s = new Sim(7, { time: '20', life: 'normal', pvp: 'on' }, emit)
+  const s = new Sim(7, { life: 'normal', pvp: 'on' }, emit)
   s.animals = []
   s.byId.clear()
   s.schools = []
@@ -176,7 +176,7 @@ describe('Visiting people', () => {
   const people = (s: Sim) => s.animals.filter((a) => a.bot && a.kind === 'human')
   it('puts divers and boats in every zone and brings them to a player', () => {
     const snaps: Record<string, unknown>[] = []
-    const s = new Sim(11, { time: 0, life: 'normal', pvp: 'on' }, (e) => e.type === 'snap' && snaps.push(e))
+    const s = new Sim(11, { life: 'normal', pvp: 'on' }, (e) => e.type === 'snap' && snaps.push(e))
     expect(new Set(s.people.tours.map((t) => t.zone)).size).toBe(6)
     expect(people(s).length).toBeGreaterThan(30)
     const t = player(s, 'dolphin', 1, { x: 41, y: -6, z: 300 })
@@ -190,7 +190,7 @@ describe('Visiting people', () => {
     expect(snaps.length).toBeGreaterThan(0)
   })
   it('swims in the water, never starves or drowns, and hurries back to the boat from a shark', () => {
-    const s = new Sim(5, { time: 0, life: 'calm', pvp: 'on' })
+    const s = new Sim(5, { life: 'calm', pvp: 'on' })
     s.animals = people(s)
     s.schools = []
     settle(s, 45)
@@ -208,7 +208,7 @@ describe('Visiting people', () => {
     expect(diver.riding !== undefined || diver.mind!.fear === shark.id).toBe(true)
   })
   it('can be eaten by a player, but not on deck', () => {
-    const s = new Sim(5, { time: 0, life: 'calm', pvp: 'on' })
+    const s = new Sim(5, { life: 'calm', pvp: 'on' })
     s.animals = people(s)
     const a = people(s).find((q) => q.riding !== undefined)!
     const p = player(s, 'shark', 1)

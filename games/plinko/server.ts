@@ -81,6 +81,7 @@ export default function plinko(ctx: GameContext): GameServer {
       }
       if (changed) ctx.changed()
     },
+    open: () => players.every((p) => !p.active.length),
     view: () => s,
     scores: results,
     dispose() {

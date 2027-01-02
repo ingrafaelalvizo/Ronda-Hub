@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { games } from '../../packages/contracts/catalog'
+import { click, createParty, gather, joinByCode, launch, leave, party, setup } from './hub'
 // Optional diagnostic. Sample browser frame pacing on both clients without changing game code.
 async function cadence(p: Page) {
   return p.evaluate(
@@ -30,23 +31,19 @@ async function cadence(p: Page) {
       ),
   )
 }
-const click = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).click()
-test('featured pair stays fixed until midnight and then both slots change on a visible page', async ({
-  page,
-}) => {
+test('the featured game stays until midnight and then changes on a visible page', async ({ page }) => {
   await page.clock.setFixedTime(new Date(2026, 11, 29, 12))
   await page.goto('/')
   const featured = page.locator('.featured article')
   const read = () => featured.evaluateAll((items) => items.map((item) => item.getAttribute('data-game')))
-  await expect(featured).toHaveCount(2)
+  await expect(featured).toHaveCount(1)
   const previous = await read()
   await page.reload()
-  await expect(featured).toHaveCount(2)
+  await expect(featured).toHaveCount(1)
   expect(await read()).toEqual(previous)
   await page.clock.setFixedTime(new Date(2026, 11, 30, 12))
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await expect.poll(read).not.toEqual(previous)
-  expect(new Set([...previous, ...(await read())]).size).toBe(4)
   await expect(page.locator('article')).toHaveCount(games.length)
 })
 test('search, filter and inspect every game and its local art', async ({ page }) => {
@@ -80,11 +77,12 @@ test('search, filter and inspect every game and its local art', async ({ page })
       .poll(() => page.locator('.preview').evaluate((el: HTMLImageElement) => el.naturalWidth))
       .toBeGreaterThan(100)
     await click(page, 'Close')
-    await tile.getByText('Play', { exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: 'Game setup' })
+    const dialog = await setup(page, g.id)
+    await expect(dialog).toHaveAccessibleName(g.name)
+    await dialog.getByRole('radio', { name: /^Friends can join/ }).click()
     await expect(dialog.locator('.guideIntro b')).not.toBeEmpty()
     await expect(dialog.locator('select').first()).toBeVisible()
-    await dialog.locator('summary').click()
+    await dialog.locator('.gameGuide summary').click()
     await expect(dialog.locator('.guideMedal')).toHaveCount(g.id === 'ocean' ? 4 : 3)
     await expect(dialog.locator('.guideKeys kbd').first()).toBeVisible()
     await expect(page.locator('.active')).toHaveCount(0)
@@ -96,20 +94,16 @@ test('players without a saved car see no workshop build in Coast Rush', async ({
   await page.goto('/')
   await expect(page.locator('[data-game=pista]')).toHaveCount(0)
   for (const garage of ['stock', 'open']) {
-    await page.locator('[data-game=costa]').getByText('Create room').click()
-    await page.getByLabel('Mode').selectOption('practice')
-    await page.getByLabel('Garage').selectOption(garage)
+    const dialog = await setup(page, 'costa')
+    await expect(dialog.getByRole('radio', { name: /^Just me/ })).toHaveAttribute('aria-checked', 'true')
+    await dialog.getByLabel('Garage').selectOption(garage)
     await page.getByRole('dialog').getByRole('button', { name: 'Play', exact: true }).click()
     await expect(page.locator('.tach')).toBeVisible()
     await expect(page.getByRole('button', { name: 'My workshop build' })).toHaveCount(0)
-    await click(page, 'Leave')
-    await click(page, 'Leave for home')
+    await leave(page)
   }
 })
-test('two friends visit the full catalog by voting without losing their party', async ({
-  browser,
-  baseURL,
-}) => {
+test('two friends visit the full catalog without losing their party', async ({ browser, baseURL }) => {
   const profiles = await Promise.all(
     [0, 1].map(() => browser.newPage({ baseURL, viewport: { width: 1366, height: 768 } })),
   )
@@ -123,26 +117,16 @@ test('two friends visit the full catalog by voting without losing their party', 
     p.setDefaultTimeout(35000)
   }
   try {
-    await a.goto('/')
-    await click(a, 'Invite')
-    const code = await a.getByTestId('invite-code').innerText()
-    await click(a, 'Close')
-    await b.goto('/#/join/' + code + '/party')
-    await click(b, 'Join')
-    await expect(a.locator('.group .sectionTitle b')).toHaveText('2')
+    await Promise.all(profiles.map((p) => p.goto('/')))
+    await joinByCode(b, await createParty(a))
+    await party(a, 2)
     for (const [index, g] of games.entries()) {
-      if (index === 0) {
-        await a
-          .locator('[data-game="' + g.id + '"]')
-          .getByText('Play', { exact: true })
-          .click()
-        await click(a, 'Start game')
-      } else {
-        await click(a, 'Switch game')
-        await a.getByRole('dialog').getByText(g.name, { exact: true }).click()
-        await click(a, 'Suggest to party')
-        await click(b, 'Yes')
+      if (index) {
+        await click(a, 'Change game')
+        await click(a, 'Back to the party with everyone')
+        for (const p of profiles) await expect(p.locator('.party')).toBeVisible()
       }
+      await launch(a, g.id)
       for (const p of profiles) {
         await expect(p.locator('.gamebar strong')).toHaveText(g.name)
         await expect(p.locator('.goalBar')).toBeVisible()
@@ -221,12 +205,8 @@ test('two friends visit the full catalog by voting without losing their party', 
       } else console.log(g.id, 'opened by both players')
       expect(errors).toEqual([])
     }
-    for (const p of profiles) {
-      await click(p, 'Leave')
-      await click(p, 'Leave for home')
-      await expect(p.locator('.home')).toBeVisible()
-    }
-    await expect(a.locator('.group .sectionTitle b')).toHaveText('2')
+    await gather(a)
+    for (const p of profiles) await party(p, 2)
     expect(errors).toEqual([])
     if (samples.length) {
       await mkdir('.tmp', { recursive: true })

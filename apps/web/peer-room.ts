@@ -37,7 +37,7 @@ type Channel = {
 }
 type Callbacks = {
   send: (message: ClientMessage) => void
-  view: (matchId: string, state: unknown) => void
+  view: (matchId: string, state: unknown, eyes?: string) => void
   event: (data: unknown) => void
   status: (status: PeerStatus) => void
   notify: (message: string) => void
@@ -132,10 +132,7 @@ export class PeerRoom {
     const restored = this.disconnected
     this.disconnected = false
     this.room = room
-    const waiting = room.members.some((p) => p.id === this.me && p.waiting)
-    const members = room.members.filter(
-      (p) => !waiting && !p.waiting && p.id !== this.me && (this.host || p.id === this.hostId),
-    )
+    const members = room.members.filter((p) => p.id !== this.me && (this.host || p.id === this.hostId))
     for (const [id, ch] of this.links) {
       if (!members.some((p) => p.id === id)) {
         this.links.delete(id)
@@ -171,7 +168,7 @@ export class PeerRoom {
       this.ended = undefined
       this.seq = 0
       for (const ch of this.links.values()) ch.lastFrame = ch.lastView = ch.lastInput = 0
-      if (room.matchId && !waiting) {
+      if (room.matchId) {
         if (this.host) this.startWorker(room)
         else {
           this.bring()
@@ -180,8 +177,11 @@ export class PeerRoom {
       }
     } else if (room.matchId) {
       if (this.host && this.ended && restored) this.finish(this.ended)
-      else if (this.host && JSON.stringify(old.members) !== JSON.stringify(room.members))
-        this.post({ type: 'players', players: this.roster() })
+      else if (
+        this.host &&
+        JSON.stringify([old.members, old.watching]) !== JSON.stringify([room.members, room.watching])
+      )
+        this.seat()
       else if (!this.host && restored) this.bring()
       if (!this.host && restored) this.transmit(this.hostId, { kind: 'refresh', matchId: room.matchId })
     }
@@ -201,10 +201,13 @@ export class PeerRoom {
   private saves() {
     return Object.fromEntries([...this.links].flatMap(([id, ch]) => (ch.progress ? [[id, ch.progress]] : [])))
   }
+  private seat(saves?: Record<string, unknown>) {
+    this.post({ type: 'players', players: this.roster(), saves, watching: this.room.watching })
+  }
   private admit(ch: Channel) {
     if (ch.ready) return
     ch.ready = true
-    this.post({ type: 'players', players: this.roster(), saves: this.saves() })
+    this.seat(this.saves())
   }
   private async keep(id: string, data: unknown, matchId: string) {
     if (id === this.me) return (await this.slot).save(data)
@@ -249,6 +252,7 @@ export class PeerRoom {
                     JSON.stringify(this.matchId) +
                     ',"seq":' +
                     ++this.seq +
+                    (m.eyes ? ',"eyes":' + JSON.stringify(m.eyes) : '') +
                     ',"body":' +
                     m.json +
                     '}',
@@ -307,6 +311,7 @@ export class PeerRoom {
           matchId,
           save: career ? slot.data : readWorld(this.saveKey),
           saves: { ...this.saves(), ...own },
+          watching: this.room.watching,
         })
       })
     } catch {
@@ -496,7 +501,7 @@ export class PeerRoom {
     if (!this.matchId || m.matchId !== this.matchId) return
     if (m.kind === 'part' && this.host && isPlayerSave(this.room.game)) {
       ch.ready = false
-      this.post({ type: 'players', players: this.roster() })
+      this.seat()
       return
     }
     if (rtc && m.kind === 'detached' && !this.host) {
@@ -537,7 +542,7 @@ export class PeerRoom {
       if (m.seq <= ch[key]) return
       ch[key] = m.seq
       if (m.kind === 'frame') this.callbacks.event(m.body)
-      else this.callbacks.view(this.matchId, m.body)
+      else this.callbacks.view(this.matchId, m.body, typeof m.eyes === 'string' ? m.eyes : undefined)
     }
   }
   private async accept(body: unknown) {
@@ -557,7 +562,7 @@ export class PeerRoom {
     const ch = this.links.get(id)
     this.links.delete(id)
     ch?.link?.close()
-    this.post({ type: 'players', players: this.roster() })
+    this.seat()
     this.publish()
   }
   private heartbeat() {

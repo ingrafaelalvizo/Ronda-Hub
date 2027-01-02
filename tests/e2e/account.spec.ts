@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { fakeFirebase } from '../fake-firebase'
+import { createParty, gather, party, runs, stepOut } from './hub'
 
 // Its own server and a fake Firebase on this computer. Nothing here can reach the real project.
 const port = Number(process.env.E2E_PORT || 3458) + 1000,
@@ -262,31 +263,24 @@ test('in a browser-hosted room every player keeps their own animal', async ({ br
     stored,
   )
   expect(reply).toBe(200)
-  await host.locator('[data-game="ocean"]').getByText('Create room', { exact: true }).first().click()
-  const setup = host.getByRole('dialog')
-  await setup.getByRole('combobox', { name: 'Room host' }).selectOption('browser')
-  await setup.getByRole('button', { name: 'Create room', exact: true }).click()
-  await expect(host.getByTestId('peer-route')).toHaveText('Hosting')
-  await button(host, 'Invite friends').click()
-  const code = await host.getByTestId('invite-code').innerText()
-  await button(host, 'Close').click()
+  const code = await createParty(host, 'ocean')
+  await runs(host, 'browser')
   await friend.goto('/#/join/' + code)
   await friend.reload()
   await button(friend, 'Join').click()
+  await party(host, 2)
+  await button(host, 'Start game').click()
+  await expect(host.getByTestId('peer-route')).toHaveText('Hosting')
   await expect(friend.getByTestId('peer-route')).toBeVisible()
   await button(friend, 'Use relay').click()
-  await button(host, 'Start game').click()
   await expect(friend.getByRole('button', { name: /Resume .*52%/ })).toBeVisible({ timeout: 40_000 })
   await expect(host.getByRole('button', { name: /Hatch as/ })).toBeVisible({ timeout: 40_000 })
   await expect(host.getByRole('button', { name: /Resume/ })).toHaveCount(0)
   await friend.getByRole('button', { name: /Resume .*52%/ }).click()
   await host.getByRole('button', { name: /Hatch as/ }).click()
   await host.waitForTimeout(3000)
-  for (const page of [friend, host]) {
-    await button(page, 'Leave').click()
-    await button(page, 'Leave for home').click()
-    await expect(page.locator('.home')).toBeVisible()
-  }
+  await stepOut(friend)
+  await gather(host)
   await expect.poll(() => save(uids[0]), { timeout: 45_000 }).toBeTruthy()
   await expect.poll(() => save(uids[1])?.growth, { timeout: 45_000 }).toBeGreaterThanOrEqual(5200)
   expect(save(uids[0]).growth).toBeLessThan(5200)

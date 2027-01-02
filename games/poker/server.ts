@@ -210,6 +210,16 @@ export default function poker(ctx: GameContext, makeDeck = shuffle): GameServer 
   function ready() {
     if (players.every((p) => p.bot || p.away || p.ready || !p.bank || !p.cards.length)) deal()
   }
+  function view(id: string) {
+    const reveal = s.phase !== 'play' && live().length > 1
+    return {
+      ...s,
+      players: players.map((p) => ({
+        ...p,
+        cards: p.id === id || (!p.folded && reveal) ? p.cards : p.cards.map(() => -1),
+      })),
+    }
+  }
   deal()
   return {
     action(id, data) {
@@ -253,16 +263,10 @@ export default function poker(ctx: GameContext, makeDeck = shuffle): GameServer 
       ctx.changed()
     },
     scores: results,
-    view(id) {
-      const reveal = s.phase !== 'play' && live().length > 1
-      return {
-        ...s,
-        players: players.map((p) => ({
-          ...p,
-          cards: p.id === id || (!p.folded && reveal) ? p.cards : p.cards.map(() => -1),
-        })),
-      }
-    },
+    view,
+    // A spectator could pass on what they see, so they never see hidden cards.
+    watch: () => view(''),
+    open: () => s.phase === 'result',
     dispose() {
       closed = true
     },

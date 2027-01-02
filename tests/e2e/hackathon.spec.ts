@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
+import { createParty, joinByCode, party, setup } from './hub'
 
-const play = (page: Page) => page.locator('[data-game=hackathon]').getByText('Play', { exact: true }).click()
+const play = (page: Page) => setup(page, 'hackathon')
+const begin = (page: Page) =>
+  page.getByRole('dialog').getByRole('button', { name: 'Play', exact: true }).click()
 const node = (page: Page, name: string) => page.locator('.hk-node[aria-label^="' + name + ',"]')
 // Solve whatever lock is on screen by reading only what a player can see.
 async function unlock(page: Page) {
@@ -65,7 +68,7 @@ test('one person sets up, breaks in, steals a file and can come back after a rel
   await play(page)
   await expect(page.getByLabel('Game mode')).toHaveCount(0)
   await page.getByLabel('Bot skill').selectOption('chill')
-  await page.getByRole('button', { name: 'Start game', exact: true }).click()
+  await begin(page)
   await expect(page.locator('.hk-cam')).toHaveCount(3)
   await expect(page.locator('.hk-todo')).toHaveText('Hide your files, then press Ready')
   // Move a file. Ready waits until every file has a place.
@@ -121,16 +124,12 @@ test('one person sets up, breaks in, steals a file and can come back after a rel
 test('a friend breaks in, the owner sees it and throws them out', async ({ browser, baseURL }) => {
   const a = await browser.newPage({ baseURL }),
     b = await browser.newPage({ baseURL })
-  await a.goto('/')
-  await a.locator('[data-game=hackathon]').getByText('Create room').click()
+  await Promise.all([a.goto('/'), b.goto('/')])
+  const code = await createParty(a, 'hackathon')
   await a.getByLabel('Players, with bots filling in').selectOption('2')
-  await a.getByRole('dialog').getByText('Create room', { exact: true }).last().click()
-  await a.getByRole('button', { name: 'Invite', exact: true }).click()
-  const code = await a.getByTestId('invite-code').innerText()
-  await a.getByRole('button', { name: 'Close', exact: true }).click()
-  await b.goto('/#/join/' + code)
-  await b.getByRole('button', { name: 'Join', exact: true }).click()
-  await b.getByText('Ready up', { exact: true }).click()
+  await joinByCode(b, code)
+  await party(a, 2)
+  await b.getByRole('button', { name: 'I’m ready', exact: true }).click()
   await a.getByRole('button', { name: 'Start game', exact: true }).click()
   for (const p of [a, b]) await p.locator('.hk-setup .hk-big').click()
   for (const p of [a, b]) await expect(p.locator('.hk')).toHaveAttribute('data-phase', 'play')
@@ -163,7 +162,7 @@ test('machine tools keep the interactive locks and synchronize with the map', as
   await page.goto('/')
   await play(page)
   await page.getByLabel('Bot skill').selectOption('chill')
-  await page.getByRole('button', { name: 'Start game', exact: true }).click()
+  await begin(page)
   await page.locator('.hk-dock').getByText('Terminal').click()
   const input = page.getByLabel('Terminal command')
   const enter = async (line: string) => {

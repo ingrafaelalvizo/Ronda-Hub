@@ -274,6 +274,7 @@ export function createTable(ctx: GameContext, makeShoe: () => number[]): GameSer
       }
       ctx.changed()
     },
+    open: () => s.phase === 'bet',
     scores,
     view: () => s,
     dispose() {

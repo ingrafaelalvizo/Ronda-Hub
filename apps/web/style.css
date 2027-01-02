@@ -96,7 +96,6 @@ button:active:not(:disabled) {
 .badge,
 .meta,
 .meta span,
-.sectionTitle,
 .home footer button {
   display: flex;
   align-items: center;
@@ -188,8 +187,7 @@ button:active:not(:disabled) {
   height: 100%;
   border-radius: 50%;
 }
-.avatar > i,
-.sectionTitle > i {
+.avatar > i {
   width: 10px;
   height: 10px;
   display: block;
@@ -204,8 +202,7 @@ button:active:not(:disabled) {
   height: 14px;
   border: 3px solid var(--bg);
 }
-.avatar > i.online,
-.sectionTitle > i {
+.avatar > i.online {
   background: #91ee7c;
 }
 .home {
@@ -313,8 +310,7 @@ button:active:not(:disabled) {
   background: #35363b;
   margin-right: 12px;
 }
-.identity > span:nth-child(2),
-.meName {
+.identity > span:nth-child(2) {
   overflow: hidden;
   white-space: nowrap;
   max-width: 11ch;
@@ -322,35 +318,6 @@ button:active:not(:disabled) {
 }
 .identity > svg {
   color: #a6a7b0;
-}
-.heading {
-  margin: clamp(28px, 4.5vh, 55px) 0 clamp(24px, 3.6vh, 40px);
-}
-.heading h1 {
-  position: relative;
-}
-.heading .rays {
-  position: absolute;
-  width: 0.76em !important;
-  height: 0.76em !important;
-  color: var(--lime);
-  right: -0.9em;
-  top: -0.07em;
-}
-.heading .code {
-  font-size: 15px;
-  height: 45px;
-  padding: 0 18px;
-  background: #1d1e24;
-  border-color: #37383f;
-}
-.heading .code:hover {
-  background: #292b32;
-}
-.heading .code svg {
-  transform: rotate(-18deg);
-  height: 21px;
-  width: 21px;
 }
 .games {
   display: grid;
@@ -528,65 +495,6 @@ button:active:not(:disabled) {
 .posterButtons .glass {
   height: 48px;
 }
-.console {
-  margin-top: 24px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  background: #191a1f;
-  border: 1px solid #2e3036;
-  border-radius: 20px;
-  padding: 24px 0;
-}
-.console > div {
-  min-width: 0;
-  padding: 0 clamp(21px, 2.15vw, 38px);
-}
-.console .group {
-  border-right: 1px solid #34353b;
-}
-.sectionTitle {
-  font-size: 21px;
-  letter-spacing: -0.028em;
-  font-weight: 650;
-  gap: 10px;
-  line-height: 1.2;
-}
-.sectionTitle b {
-  display: inline-grid;
-  place-items: center;
-  font-size: 13px;
-  font-weight: 550;
-  font-variant-numeric: tabular-nums;
-  min-width: 23px;
-  height: 23px;
-  padding: 0 6px;
-  border-radius: 8px;
-  background: #2d2f37;
-  color: #cdced6;
-}
-.sectionTitle svg {
-  color: var(--lime);
-  width: 23px !important;
-  height: 23px !important;
-}
-.sectionTitle > i {
-  width: 9px;
-  height: 9px;
-}
-.console .icon {
-  width: 30px;
-  height: 30px;
-  color: #999ca8;
-  border-radius: 8px;
-}
-.console .crew {
-  margin-top: 17px;
-  min-height: 46px;
-}
-.crew > .row {
-  gap: 14px;
-  min-width: 0;
-}
 .stack {
   display: flex;
   align-items: center;
@@ -610,49 +518,6 @@ button:active:not(:disabled) {
   background: #252329;
   padding: 3px;
   border-radius: 50%;
-}
-.crew .soft {
-  font-size: 15px;
-  height: 42px;
-  padding: 0 17px;
-}
-.crew .soft svg {
-  width: 18px;
-}
-.meName {
-  font-weight: 580;
-  max-width: 20ch;
-}
-.meName,
-.onlineList button > span:not(.avatar),
-.onlineList small {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.onlineList button > span:not(.avatar) {
-  max-width: 14ch;
-}
-.onlineList button + button > span:not(.avatar) {
-  display: none;
-}
-.crew > .soft {
-  flex-shrink: 0;
-}
-.meName small {
-  display: inline;
-  margin-left: 3px;
-}
-.crew .quiet {
-  font-size: 16px;
-}
-.onlineList {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.onlineList button {
-  flex-shrink: 0;
 }
 .home footer {
   margin-top: 22px;
@@ -756,10 +621,10 @@ button:active:not(:disabled) {
   margin: 0 3px 0 0;
 }
 .dialog .faces {
-  display: flex;
+  display: grid;
   gap: 6px;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  grid-template-columns: repeat(auto-fit, minmax(46px, 1fr));
+  justify-items: center;
 }
 .faces button {
   border-radius: 50%;
@@ -980,26 +845,13 @@ body:has(.active .regional[data-view='jet']) .toast {
   .poster {
     aspect-ratio: 1.38;
   }
-  .heading {
-    margin: 5vh 0 3.8vh;
-  }
 }
 @media (min-width: 1051px) and (min-aspect-ratio: 17/10) {
   .nav {
     height: 70px;
   }
-  .heading {
-    margin: 3.8vh 0 3.2vh;
-  }
   .poster {
     aspect-ratio: 1.525;
-  }
-  .console {
-    padding: 19px 0;
-    margin-top: 20px;
-  }
-  .console .crew {
-    margin-top: 12px;
   }
   .home footer {
     margin-top: 17px;
@@ -1015,12 +867,6 @@ body:has(.active .regional[data-view='jet']) .toast {
   .nav nav {
     gap: 18px;
   }
-  .crew .quiet {
-    font-size: 14px;
-  }
-  .crew .soft {
-    padding: 0 12px;
-  }
   .poster {
     aspect-ratio: 1.18;
   }
@@ -1028,9 +874,6 @@ body:has(.active .regional[data-view='jet']) .toast {
 @media (min-width: 1101px) and (max-height: 740px) and (min-aspect-ratio: 17/10) {
   .poster {
     aspect-ratio: 1.55;
-  }
-  .console {
-    padding: 16px 0;
   }
   .home footer {
     margin-top: 14px;
@@ -1056,17 +899,6 @@ body:has(.active .regional[data-view='jet']) .toast {
   }
   .nav .identity {
     margin-left: 4px;
-  }
-  .console {
-    grid-template-columns: 1fr;
-  }
-  .console .group {
-    border: none;
-  }
-  .console .onlinePanel {
-    border-top: 1px solid var(--line);
-    margin-top: 20px;
-    padding-top: 20px;
   }
   .games {
     gap: 16px;
@@ -1132,26 +964,6 @@ body:has(.active .regional[data-view='jet']) .toast {
   .identity:before {
     margin: 0;
   }
-  .heading {
-    margin: 23px 0 18px;
-    gap: 10px;
-  }
-  .heading h1 {
-    font-size: clamp(22px, 5.9vw, 32px);
-  }
-  .heading .rays {
-    display: none;
-  }
-  .heading .code {
-    padding: 0 10px;
-    gap: 6px;
-    height: 38px;
-    font-size: 13px;
-    border-radius: 10px;
-  }
-  .heading .code svg {
-    width: 16px;
-  }
   .games {
     grid-template-columns: 1fr;
   }
@@ -1181,37 +993,6 @@ body:has(.active .regional[data-view='jet']) .toast {
     margin-top: 9px;
     font-size: 14px;
   }
-  .console {
-    margin-top: 16px;
-    border-radius: 17px;
-  }
-  .sectionTitle {
-    font-size: 18px;
-  }
-  .meName {
-    font-size: 14px;
-    max-width: 12ch;
-  }
-  .crew > .row {
-    gap: 9px;
-  }
-  .crew .stack > span:nth-child(n + 3),
-  .crew .stack > b,
-  .onlineList button:nth-child(n + 3) {
-    display: none;
-  }
-  .onlineList button > span:not(.avatar) {
-    max-width: 10ch;
-  }
-  .crew .soft {
-    font-size: 14px;
-  }
-  .crew .quiet {
-    max-width: 15ch;
-  }
-  .crew .soft svg {
-    display: none;
-  }
   .home footer button {
     gap: 5px;
     font-size: 12px;
@@ -1230,9 +1011,6 @@ body:has(.active .regional[data-view='jet']) .toast {
   }
 }
 @media (max-width: 375px) {
-  .heading .code svg {
-    display: none;
-  }
   .posterButtons .glass {
     padding: 0 9px;
     font-size: 14px !important;
@@ -1253,17 +1031,4 @@ body:has(.active .regional[data-view='jet']) .toast {
 .reduced *:before {
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
-}
-
-.lobbyBots {
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 10px 14px;
-  background: #ffffff08;
-  border: 1px solid #ffffff18;
-  border-radius: 14px;
-}
-.lobbyBots select {
-  width: auto;
-  max-width: 100%;
 }

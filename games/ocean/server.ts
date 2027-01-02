@@ -1,6 +1,5 @@
 import type { GameContext } from '../../packages/game-sdk'
 import { match } from '../common/net'
-import { rules } from './data'
 import { Sim } from './sim'
 import { captureCreature } from './save'
 
@@ -43,7 +42,6 @@ export default (ctx: GameContext) =>
           nextSave = sim.time + 60
           saveAll()
         }
-        if (sim.over !== undefined && sim.time - sim.over > rules.board) r.end(sim.scores())
       },
       view: (id) => sim.view(id),
       scores: () => sim.scores(),

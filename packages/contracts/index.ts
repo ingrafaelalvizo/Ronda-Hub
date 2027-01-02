@@ -28,13 +28,11 @@ export interface Member extends Player {
   ready: boolean
   waiting: boolean
 }
-export interface Vote {
-  id: string
+// What the party leader has on the table. browser: the leader's own tab runs the simulation.
+export interface Choice {
   game: string
   options: GameOptions
-  proposer: string
-  until: number
-  votes: Record<string, boolean>
+  browser: boolean
 }
 export interface Party {
   id: string
@@ -42,12 +40,17 @@ export interface Party {
   members: Member[]
   code: string
   expires: number
-  vote?: Vote
+  privacy: Privacy
+  pick?: Choice
+  ideas: Record<string, string> // member id to the game they would like next
+  requests: Player[]
+  live?: { game: string; phase: Phase; count: number; spectate: boolean } // where the others are playing
+  last?: { game: string; options: GameOptions; results: (Score & { name: string })[] }
 }
 export interface PublicRoom {
   id: string
   host: Player
-  game: string
+  game?: string // a party may still be choosing
   phase: Phase
   count: number
   max: number
@@ -65,6 +68,7 @@ export interface Room {
   code: string
   expires: number
   requests: Player[]
+  watching: Record<string, string> // spectator id to the player they follow
   matchId?: string
   results?: Score[]
   startedAt?: number
@@ -133,12 +137,17 @@ export type HubAction =
   | { type: 'start' } // start from lobby or rematch from finished
   | { type: 'end' } // leader ends round
   | { type: 'leave' } // leave room only
-  | { type: 'party' } // create group
+  | { type: 'party'; game?: string; options?: GameOptions; privacy?: Privacy; peerHosted?: boolean }
+  | { type: 'open'; privacy: Privacy } // who may walk into the party
+  | { type: 'pick'; game: string; options?: GameOptions; peerHosted?: boolean } // leader puts a game on the table
+  | { type: 'suggest'; game: string } // members, the same game again takes it back
+  | { type: 'launch' } // leader starts the picked game with everybody
+  | { type: 'gather' } // leader ends the game and brings everybody back to the party
+  | { type: 'rejoin' } // enter the game the party is playing
+  | { type: 'watch'; id: string } // spectators choose whose view they follow
   | { type: 'leaveParty' }
   | { type: 'transfer'; target: 'room' | 'party'; id: string }
   | { type: 'kick'; target: 'room' | 'party'; id: string; reason: string }
-  | { type: 'propose'; game: string; options?: GameOptions }
-  | { type: 'vote'; voteId: string; yes: boolean } // strict majority, tie stays
   | { type: 'quick'; index: number }
 
 // JSON WebSocket /ws. game payload is private to the active module.
@@ -152,7 +161,8 @@ export type ClientMessage =
 export type ServerMessage =
   | { type: 'state'; state: HubState }
   | { type: 'peer'; roomId: string; from: string; data: string }
-  | { type: 'view'; matchId: string; state: unknown }
+  // `eyes` is the player whose view a spectator gets. Without it the view is the receiver's own.
+  | { type: 'view'; matchId: string; state: unknown; eyes?: string }
   | { type: 'pong'; time: number; now: number }
   | { type: 'game'; matchId: string; data: unknown }
   | { type: 'error' | 'notice'; message: string }

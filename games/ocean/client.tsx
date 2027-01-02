@@ -2,7 +2,6 @@ import { useCallback, useEffect, useReducer, useRef, useState, type CSSPropertie
 import {
   Anchor,
   ArrowUp,
-  Clock3,
   Droplet,
   Eye,
   EyeOff,
@@ -22,13 +21,12 @@ import {
   Skull,
   Snowflake,
   Sun,
-  Trophy,
   Utensils,
   Zap,
 } from 'lucide-react'
 import type { GameProps } from '../../packages/game-sdk'
 import { Stage, type World } from '../common/stage'
-import { Bar, Btn, Coach, Feed, Hud, Key, Modal, Prompts, Scores, Slot, useFeed } from '../common/ui'
+import { Bar, Btn, Coach, Feed, Hud, Key, Modal, Prompts, Slot, useFeed } from '../common/ui'
 import {
   attackOf,
   filterFeeder,
@@ -96,13 +94,7 @@ export default function Client(p: GameProps) {
         {ready &&
           g &&
           v.board &&
-          (v.over ? (
-            <Results v={v} id={p.me.id} />
-          ) : v.me ? (
-            <Play p={p} v={v} g={g} />
-          ) : (
-            <Pick p={p} v={v} g={g} draw={draw} />
-          ))}
+          (v.me ? <Play p={p} v={v} g={g} /> : <Pick p={p} v={v} g={g} draw={draw} />)}
       </Hud>
     </div>
   )
@@ -238,11 +230,6 @@ function Creature({ p, v, g }: { p: GameProps; v: Full; g: Game }) {
         />
       </div>
       <Slot at="top" className="oc-top">
-        {v.left >= 0 && (
-          <span className={'oc-time' + (v.left < 60 ? ' is-late' : '')}>
-            <Clock3 size={15} /> {clock(v.left)}
-          </span>
-        )}
         {(g.smelling && b.g < 1) || g.age(g.arrival.t) < 3 ? (
           <Trail g={g} v={v} />
         ) : (
@@ -977,39 +964,6 @@ function Atlas({ g, v, give }: { g: Game; v: Full; give: () => void }) {
           </Btn>
         </li>
       </ul>
-    </div>
-  )
-}
-
-function Results({ v, id }: { v: Full; id: string }) {
-  const rows = [...v.board].sort((a, b) => b.points - a.points)
-  const me = rows.find((r) => r.id === id)
-  return (
-    <div className="oc-end">
-      <h1>
-        <Trophy size={34} /> {rows.length > 1 ? `${rows[0].name} ruled the ocean` : 'The tide turns'}
-      </h1>
-      {me && (
-        <p>
-          {me.kind === 'human'
-            ? `Photographed ${me.recorded ?? 0} species.`
-            : `You grew to ${Math.round(me.peak * 100)}%.`}{' '}
-          Kills: {me.kills}. Meals: {me.ate}. Longest life: {clock(me.longest)}.
-        </p>
-      )}
-      <Scores
-        ranked={rows.length > 1}
-        rows={rows.map((r) => ({
-          id: r.id,
-          name: r.name,
-          value: r.points,
-          sub:
-            r.kind === 'human'
-              ? `Investigator · ${r.recorded ?? 0} species photographed`
-              : `${species[r.kind].name}, ${Math.round(r.peak * 100)}% grown`,
-          me: r.id === id,
-        }))}
-      />
     </div>
   )
 }

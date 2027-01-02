@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { writeFile, mkdir } from 'node:fs/promises'
+import { createParty, leave, play, tab } from './hub'
 test('load, cache and repeated game transitions', async ({ page: p }) => {
   const cdp = await p.context().newCDPSession(p)
   await cdp.send('Network.enable')
@@ -47,7 +48,7 @@ test('load, cache and repeated game transitions', async ({ page: p }) => {
     bytes = 0
     const begin = performance.now()
     await p.goto('/')
-    await button('Invite').waitFor()
+    await button('Join with code').waitFor()
     const interactive = performance.now() - begin
     await p.evaluate(async () => {
       await document.fonts.ready
@@ -65,20 +66,15 @@ test('load, cache and repeated game transitions', async ({ page: p }) => {
       bytes,
     })
   }
-  await p.locator('.sectionTitle').first().click()
-  await button('Create party').click()
-  await p.getByTestId('invite-code').waitFor()
-  await button('Close').click()
+  await createParty(p)
+  await button('Leave party').click()
+  await tab(p, 'Games')
   const launches = process.env.EXTENDED_METRICS ? 20 : 10
   for (let i = 0; i < launches; i++) {
     const fps = i % 2 === 1
     bytes = 0
     const begin = performance.now()
-    await p
-      .locator(fps ? '[data-game=fifth-line]' : '[data-game=studio16]')
-      .getByText('Play', { exact: true })
-      .click()
-    await button(fps ? 'Practice solo' : 'Start game').click()
+    await play(p, fps ? 'fifth-line' : 'studio16')
     await p.locator(fps ? '.qc-ammo' : '.s16-room').waitFor()
     const interactive = performance.now() - begin
     if (!fps) {
@@ -88,9 +84,7 @@ test('load, cache and repeated game transitions', async ({ page: p }) => {
     }
     await p.waitForTimeout(500)
     const playBytes = bytes
-    await button('Leave').click()
-    await button('Leave for home').click()
-    await p.locator('.home').waitFor()
+    await leave(p)
     await p.waitForTimeout(260)
     await cdp.send('HeapProfiler.collectGarbage')
     const m = Object.fromEntries(

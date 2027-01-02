@@ -1,4 +1,18 @@
 import type { Manifest } from '../../packages/game-sdk'
+// Newcomers watch until the next round of these. Every other game takes them in right away.
+const fixedRounds = [
+  'hackathon',
+  'costa',
+  'mareas',
+  'pacto',
+  'aleta',
+  'blackjack',
+  'poker',
+  'roulette',
+  'plinko',
+  'borough',
+  'spectrum',
+]
 export function game(
   id: string,
   name: string,
@@ -34,8 +48,8 @@ export function game(
     cover: '/covers/' + id + '.webp',
     settings,
     practice,
-    lateJoin: !['borough', 'spectrum', 'pacto', 'aleta', 'costa'].includes(id),
-    spectator: false,
+    lateJoin: !fixedRounds.includes(id),
+    spectator: fixedRounds.includes(id),
     capabilities: [...tags.split(' '), ...(practice ? ['practice'] : [])],
     defaults: Object.fromEntries(settings.map((s) => [s.key, s.choices[0].value])),
     validate: (o) =>

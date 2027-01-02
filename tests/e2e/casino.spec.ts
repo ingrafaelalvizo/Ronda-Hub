@@ -1,16 +1,14 @@
 import { test, expect, type Page } from '@playwright/test'
 import { color } from '../../games/roulette/rules'
+import { button, createParty, joinByCode, launch, leave, party, setup } from './hub'
 
-const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 async function play(p: Page, id: string) {
   await p.goto('/')
   await button(p, 'Gambling').click()
-  await p
-    .locator('[data-game=' + id + ']')
-    .getByText('Play', { exact: true })
-    .click()
-  await expect(p.getByRole('dialog').getByLabel('Match')).toHaveCount(0)
-  await button(p, 'Practice solo').click()
+  const dialog = await setup(p, id)
+  await expect(dialog.getByRole('radio', { name: /^Just me/ })).toHaveAttribute('aria-checked', 'true')
+  await expect(dialog.getByLabel('Match')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Play', exact: true }).click()
   await expect(p.locator('.cs-game, .bj-table')).toBeVisible()
 }
 test('Roulette accepts chip drags, outside bets and a wheel flick, then pays the matching pocket', async ({
@@ -55,8 +53,8 @@ test('Plinko settles two bursts and accepts more drops at the same table', async
   await page.screenshot({ path: test.info().outputPath('plinko.png') })
   await button(page, 'Leave').click()
   await expect(button(page, 'End round for everyone')).toHaveCount(0)
-  await button(page, 'Leave for home').click()
-  await expect(page.locator('.home')).toBeVisible()
+  await button(page, 'Close').click()
+  await leave(page)
 })
 test('Blackjack offers another deal and only the player leaves the table', async ({ page }) => {
   await play(page, 'blackjack')
@@ -70,19 +68,14 @@ test('Blackjack offers another deal and only the player leaves the table', async
   await expect(button(page, 'Deal $50')).toBeEnabled()
   await button(page, 'Leave').click()
   await expect(button(page, 'End round for everyone')).toHaveCount(0)
-  await button(page, 'Leave for home').click()
-  await expect(page.locator('.home')).toBeVisible()
+  await button(page, 'Close').click()
+  await leave(page)
 })
 async function startPoker(a: Page, b: Page) {
-  await a.goto('/')
-  await button(a, 'Invite').click()
-  const code = await a.getByTestId('invite-code').innerText()
-  await button(a, 'Close').click()
-  await b.goto('/#/join/' + code + '/party')
-  await button(b, 'Join').click()
-  await expect(a.locator('.group .sectionTitle b')).toHaveText('2')
-  await a.locator('[data-game=poker]').getByText('Play', { exact: true }).click()
-  await button(a, 'Start game').click()
+  await Promise.all([a.goto('/'), b.goto('/')])
+  await joinByCode(b, await createParty(a))
+  await party(a, 2)
+  await launch(a, 'poker')
   for (const p of [a, b]) await expect(p.locator('.pk-seat .bj-back')).toHaveCount(2)
 }
 test('an all-in settles before the next hand revives a busted player automatically', async ({
@@ -136,13 +129,12 @@ test('Poker keeps private cards hidden and deals a full heads-up showdown', asyn
     await expect(b.locator('.pk-top')).toContainText('Hand 2')
     await button(b, 'Fold').click()
     await expect(a.locator('.pk-street')).toContainText('You')
-    await button(a, 'Switch game').click()
-    await a.getByRole('dialog').getByText('Plinko', { exact: true }).click()
-    await button(a, 'Suggest to party').click()
-    await button(b, 'Yes').click()
+    await button(a, 'Change game').click()
+    await button(a, 'Back to the party with everyone').click()
+    await launch(a, 'plinko')
     for (const p of [a, b]) await expect(p.locator('.pl-room')).toBeVisible()
     await button(a, 'Leave').click()
-    await button(a, 'Leave for home').click()
+    await button(a, 'Leave alone').click()
     await button(b, 'Drop 1 · $50').click()
     await expect(b.locator('.pl-info')).toContainText('1 ball dropped')
   } finally {
@@ -150,7 +142,7 @@ test('Poker keeps private cards hidden and deals a full heads-up showdown', asyn
     await b.close()
   }
 })
-test('a late poker guest joins next hand and plays on with bots when the host leaves', async ({
+test('a late poker guest watches one hand, then plays on with bots when the host leaves', async ({
   browser,
   baseURL,
 }) => {
@@ -158,26 +150,24 @@ test('a late poker guest joins next hand and plays on with bots when the host le
     b = await browser.newPage({ baseURL })
   try {
     await Promise.all([a.goto('/'), b.goto('/')])
-    await a.locator('[data-game=poker]').getByText('Create room', { exact: true }).click()
-    await a.getByRole('dialog').getByRole('button', { name: 'Create room', exact: true }).click()
-    await button(a, 'Invite friends').click()
-    const code = await a.getByTestId('invite-code').innerText()
-    await button(a, 'Close').click()
+    const code = await createParty(a, 'poker')
     await button(a, 'Start game').click()
     await expect(a.locator('.pk-actions')).toBeVisible()
-    await button(b, 'Join with code').click()
-    await b.getByLabel('Invite code').fill(code)
-    await button(b, 'Join').click()
-    await expect(b.locator('.pk-name')).toContainText('Joining next hand')
-    await expect(b.locator('.pk-self .bj-card')).toHaveCount(0)
+    await joinByCode(b, code)
+    await expect(b.locator('.spectating')).toContainText('You get a seat when this round ends')
+    // Watching must never reveal the cards of the player at the table.
+    await expect(a.locator('.pk-self .bj-card')).toHaveCount(2)
+    await expect(a.locator('.pk-self .bj-back')).toHaveCount(0)
+    await expect(b.locator('.pk-self .bj-back')).toHaveCount(2)
     await button(a, 'Fold').click()
     await expect(button(a, 'Next hand')).toBeVisible({ timeout: 45000 })
     await button(a, 'Next hand').click()
+    await expect(b.locator('.spectating')).toHaveCount(0)
     await expect(b.locator('.pk-self .bj-card')).toHaveCount(2)
     await expect(b.locator('.pk-seat')).toHaveCount(1)
     await button(a, 'Leave').click()
     await expect(button(a, 'End round for everyone')).toHaveCount(0)
-    await button(a, 'Leave for home').click()
+    await button(a, 'Leave alone').click()
     await button(b, 'Next hand').click()
     await expect(b.locator('.pk-seat')).toHaveCount(3)
     await expect(b.locator('.pk-top')).toContainText('Hand 3')

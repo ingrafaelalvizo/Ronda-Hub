@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
-const click = (p: Page, name: string) => button(p, name).click()
+import { button, click, gather, launch, party, play, stepOut } from './hub'
 async function photo(p: Page, id: string) {
   await p.evaluate(async () => {
     await Promise.all([...document.images].map((img) => img.decode()))
@@ -14,18 +13,11 @@ async function join(p: Page, name: string, avatar: number, code?: string) {
     await p.goto('/')
     await click(p, 'Join with code')
     await p.getByLabel('Invite code').fill(code)
-    await p.getByLabel('Also join the room').check()
   }
   await p.getByLabel('Your nickname').fill(name)
   await click(p, 'Avatar ' + avatar)
   await click(p, 'Join')
   await expect(p.locator('.s16')).toBeVisible()
-}
-async function propose(p: Page, b: Page, game: string) {
-  await click(p, 'Switch game')
-  await p.getByRole('dialog').getByText(game, { exact: true }).click()
-  await click(p, 'Suggest to party')
-  await click(b, 'Yes')
 }
 test('three guests record, export, reconnect and switch games together', async ({ browser, baseURL }) => {
   const pages = await Promise.all(
@@ -42,13 +34,11 @@ test('three guests record, export, reconnect and switch games together', async (
   const [a, b, c] = pages
   try {
     await a.goto('/')
-    await a.locator('[data-game=studio16]').getByText('Play', { exact: true }).click()
-    await click(a, 'Start game')
+    await play(a, 'studio16', 'friends')
     await expect(a.locator('.s16')).toBeVisible()
     await click(a, 'Invite')
-    await a.getByLabel('Include party invite').check()
     const code = await a.getByTestId('invite-code').innerText()
-    await click(a, 'Copy link')
+    await click(a, 'Copy invite link')
     const url = await a.evaluate(() => navigator.clipboard.readText())
     expect(url).toBe(baseURL + '/#/join/' + code + '/party')
     await click(a, 'Close')
@@ -90,7 +80,8 @@ test('three guests record, export, reconnect and switch games together', async (
     const pcm = new Int16Array(buffer.buffer, buffer.byteOffset + 44, (buffer.length - 44) / 2)
     expect(pcm.some((n) => Math.abs(n) > 400)).toBe(true)
     console.log('Eight notes, stereo mix, seconds', seconds)
-    await propose(a, b, 'Fifth Line')
+    await gather(a)
+    await launch(a, 'fifth-line')
     for (const p of pages) await expect(p.locator('.qc-ammo b')).toHaveText('5')
     await a.bringToFront()
     await click(a, 'Click to play')
@@ -105,24 +96,24 @@ test('three guests record, export, reconnect and switch games together', async (
     console.log('Took shot in multiplayer')
     if (process.env.LONG_MATCH) {
       await expect(a.getByText('Round complete')).toBeVisible({ timeout: 198000 })
-    } else {
-      await click(a, 'Leave')
-      await click(a, 'End round for everyone')
-    }
-    await expect(button(a, 'Rematch')).toBeVisible()
-    await photo(a, 'results')
-    await propose(a, b, 'Studio 16')
+      await expect(button(a, 'Play again')).toBeVisible()
+      await photo(a, 'results')
+      await click(a, 'Pick another game')
+    } else await gather(a)
+    await a.locator('.lastRound summary').click()
+    await expect(a.locator('.lastRound')).toContainText('Last round · Fifth Line')
+    for (const name of ['Luna', 'River']) await expect(a.locator('.lastRound')).toContainText(name)
+    await launch(a, 'studio16')
     for (const p of pages) {
       await expect(p.locator('.s16')).toBeVisible()
       await click(p, 'Edit')
       await expect(p.locator('.s16-lanes button i')).toHaveCount(8)
       expect(await p.evaluate(() => document.pointerLockElement === null)).toBe(true)
-      await click(p, 'Leave')
-      await click(p, 'Leave for home')
     }
-    await expect(a.locator('.group')).toContainText('3')
-    await a.locator('[data-game=studio16]').getByText('Play', { exact: true }).click()
-    await click(a, 'Start game')
+    for (const p of [b, c]) await stepOut(p)
+    await gather(a)
+    await party(a, 3)
+    await launch(a, 'studio16')
     await click(a, 'Edit')
     await expect(a.locator('.s16-lanes button i')).toHaveCount(8)
     expect(errors).toEqual([])

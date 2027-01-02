@@ -3,21 +3,20 @@ import { createRoot } from 'react-dom/client'
 import {
   Bell,
   ChevronDown,
+  ChevronLeft,
+  Eye,
   ChevronRight,
   CircleHelp,
   Clock3,
-  Compass,
   Crown,
   DoorOpen,
   Gamepad2,
   Heart,
+  Laugh,
   Menu,
   MessageCircle,
-  Minus,
   Music2,
   Play,
-  Plus,
-  Settings2,
   Settings,
   Ticket,
   UserPlus,
@@ -28,7 +27,6 @@ import {
   ArrowLeft,
   Monitor,
   Earth,
-  Lock,
   LoaderCircle,
   WifiOff,
   Trophy,
@@ -46,6 +44,7 @@ import {
   Disc3,
   Pyramid,
   Mic,
+  Mountain,
   Layers,
   Code2,
   Castle,
@@ -60,10 +59,12 @@ import { dayNumber, featuredFirst } from '../../packages/contracts/rotation'
 import type { GameProps, Manifest } from '../../packages/game-sdk'
 import { useHub } from './network'
 import { Avatar, Icon, Modal } from './ui'
-import { HostConnection, Panels, Vote, type Panel, type UI } from './panels'
+import { GameActions, HostConnection, Panels, type Panel, type Tab, type UI } from './panels'
+import { PartyView } from './party'
+import { playsAlone } from './setup'
 import { pendingCarry } from './account'
 import { signInLink } from './signin'
-import { GoalBar, Guide, roomLabels } from './goals/guide'
+import { GoalBar, Guide } from './goals/guide'
 import '@fontsource-variable/outfit'
 import '@fontsource-variable/space-grotesk'
 import '@fontsource/press-start-2p/latin-400.css'
@@ -73,6 +74,7 @@ import './style.css'
 import './catalog.css'
 import './goals/guide.css'
 import './signin.css'
+import './party.css'
 
 const modules = import.meta.glob<{ default: ComponentType<GameProps> }>([
   '../../games/*/client.tsx',
@@ -103,11 +105,6 @@ class GameBoundary extends Component<{ children: ReactNode; exit: () => void }, 
     )
   }
 }
-const tabs = [
-  { name: 'Discover', icon: Compass },
-  { name: 'Favorites', icon: Heart },
-  { name: 'Friends', icon: Users },
-] as const
 const mark = (
   <span className="brand">
     <img src="/ronda.svg" alt="" />
@@ -139,8 +136,9 @@ export function BrandTitle({ game }: { game: Manifest }) {
 }
 const genres = [
   { name: 'All', ids: [] },
-  { name: 'Openworld', ids: ['ocean', 'beyonders', 'galaxykeepers', 'vuelo'] },
-  { name: 'Horror', ids: ['galaxykeepers', 'aleta'] },
+  { name: 'Openworld', ids: ['cavern', 'ocean', 'beyonders', 'galaxykeepers', 'vuelo'] },
+  { name: 'Horror', ids: ['cavern', 'galaxykeepers', 'aleta'] },
+  { name: 'Silly', ids: ['buddy', 'hospital', 'mechanic', 'mareas'] },
   { name: 'Art', ids: ['studio16', 'tinta', 'cabina'] },
   { name: 'Gambling', ids: ['poker', 'roulette', 'plinko', 'blackjack'] },
   {
@@ -161,7 +159,9 @@ const glyphs: Record<string, typeof Gamepad2> = {
   costa: CarFront,
   mechanic: Wrench,
   ocean: Fish,
+  cavern: Mountain,
   hospital: HeartPulse,
+  buddy: Laugh,
   galaxykeepers: Rocket,
   beyonders: Orbit,
   pulso: CircuitBoard,
@@ -186,14 +186,12 @@ const normalize = (s: string) =>
     .replace(/[\u0300-\u036f]/g, '')
 function Poster({ game, ui, featured = false }: { game: Manifest; ui: UI; featured?: boolean }) {
   const {
-    state: { me, party },
+    state: { me },
     send,
     open,
   } = ui
   const saved = me.favorites.includes(game.id)
   const Badge = glyphs[game.id] ?? Gamepad2
-  const propose = party && party.leader !== me.id
-  const incompatible = (party?.members.length || 1) > game.max
   return (
     <article className="poster" data-game={game.id} aria-label={game.name}>
       <img
@@ -223,10 +221,11 @@ function Poster({ game, ui, featured = false }: { game: Manifest; ui: UI; featur
       </div>
       <div className="posterFoot">
         <BrandTitle game={game} />
+        {featured && <p>{game.en.description}</p>}
         <div className="meta">
           <span>
             <Users />
-            {game.min}–{game.max} players
+            {game.max === 1 ? '1 player' : game.min + '–' + game.max + ' players'}
           </span>
           <i />
           <span>
@@ -235,164 +234,89 @@ function Poster({ game, ui, featured = false }: { game: Manifest; ui: UI; featur
           </span>
         </div>
         <div className="row posterButtons">
-          <button
-            className="primary"
-            disabled={incompatible}
-            onClick={() => open(propose ? 'proposal' : 'setup', game.id)}
-          >
-            <Play fill="currentColor" />
-            {incompatible ? 'Party too large' : propose ? 'Suggest' : 'Play'}
-          </button>
-          <button className="glass" onClick={() => open('options', game.id)}>
-            <Settings2 />
-            Create room
-          </button>
+          <GameActions ui={ui} game={game} />
         </div>
       </div>
     </article>
   )
 }
-function Console({ ui }: { ui: UI }) {
+// Friends who can be joined right now.
+function FriendsOnline({ ui }: { ui: UI }) {
   const {
-    state: { me, party, friends },
+    state: { friends, party },
     open,
     send,
   } = ui
-  const [collapsed, toggle] = useState(false)
-  const members = party?.members ?? [me]
-  const online = friends.filter((f) => !['offline', 'away'].includes(f.presence))
-  const target =
-    !ui.state.room &&
-    (online.find((f) => f.action === 'join') ?? online.find((f) => f.action === 'ask' || f.action === 'wait'))
-  const visibleFriends = target ? [target, ...online.filter((f) => f !== target)] : online
+  const online = friends
+    .filter((f) => !['offline', 'away'].includes(f.presence))
+    .sort((a, b) => Number(!!b.action) - Number(!!a.action))
+  if (!online.length) return null
+  const verbs = { join: 'Join', ask: 'Ask to join', wait: 'Watch', full: 'Full' }
   return (
-    <section className={'console' + (collapsed ? ' mini' : '')} aria-label="Social">
-      <div className="group">
-        <div className="spread">
-          <button className="sectionTitle" onClick={() => open('party')}>
-            <Users />
-            Your party <b>{members.length}</b>
+    <section className="onlineStrip" aria-label="Friends online">
+      {online.slice(0, 6).map((f) => (
+        <div key={f.id}>
+          <button className="row" aria-label={f.name} onClick={() => open('friend', f.id)}>
+            <Avatar user={f} size={34} online />
+            <span>
+              {f.name}
+              <small>{getGame(f.game || '')?.name || 'Online'}</small>
+            </span>
           </button>
-          <Icon label={collapsed ? 'Expand party' : 'Collapse party'} onClick={() => toggle(!collapsed)}>
-            {collapsed ? <Plus /> : <Minus />}
-          </Icon>
-        </div>
-        {!collapsed && (
-          <div className="spread crew">
-            <div className="row">
-              <button
-                className="stack"
-                aria-label={party ? 'Party members' : 'My avatar'}
-                onClick={() => open(party ? 'party' : 'profile')}
-              >
-                {members.slice(0, 5).map((p) => (
-                  <span key={p.id}>
-                    <Avatar user={p} size={46} />
-                    {(party?.leader ?? me.id) === p.id && <Crown />}
-                  </span>
-                ))}
-                {members.length > 5 && <b>+{members.length - 5}</b>}
-              </button>
-              {members.length === 1 ? (
-                <button className="meName" onClick={() => open('profile')}>
-                  {me.name} <small>(You)</small>
-                </button>
-              ) : (
-                <button className="soft compact" onClick={() => open('party')}>
-                  View party
-                </button>
-              )}
-            </div>
+          {f.action && !party && (
             <button
-              className="soft"
-              onClick={() => {
-                if (!party) send({ type: 'party' })
-                open('invite', 'party')
-              }}
+              className="soft compact"
+              disabled={f.action === 'full'}
+              onClick={() => send({ type: 'access', id: f.id })}
             >
-              <UserPlus />
-              Invite
+              {verbs[f.action]}
             </button>
-          </div>
-        )}
-      </div>
-      <div className="onlinePanel">
-        <div className="spread">
-          <button className="sectionTitle" onClick={() => open('friends')}>
-            <i />
-            Friends online <b>{online.length}</b>
-          </button>
-          <Icon label="Show friends" onClick={() => open('friends')}>
-            <ChevronRight />
-          </Icon>
+          )}
         </div>
-        {!collapsed && (
-          <div className="spread crew">
-            {online.length ? (
-              <div className="row onlineList">
-                {visibleFriends.slice(0, 3).map((f) => (
-                  <button
-                    className="row"
-                    key={f.id}
-                    title={f.name}
-                    aria-label={f.name}
-                    onClick={() => open('friend', f.id)}
-                  >
-                    <Avatar user={f} online />
-                    <span>
-                      {f.name}
-                      <small>{getGame(f.game || '')?.name || 'Online'}</small>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <span className="quiet">No friends online</span>
-            )}
-            {target ? (
-              <button
-                className="soft"
-                title={'Room of ' + target.name}
-                onClick={() => send({ type: 'access', id: target.id })}
-              >
-                {target.action === 'join'
-                  ? 'Join'
-                  : target.action === 'ask'
-                    ? 'Request access'
-                    : 'Wait for round'}
-              </button>
-            ) : (
-              <button className="soft" onClick={() => open('friends')}>
-                <UserPlus />
-                {online.length ? 'Add' : 'Add friends'}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+      ))}
     </section>
+  )
+}
+function PartyBar({ ui }: { ui: UI }) {
+  const {
+    state: { party },
+    go,
+  } = ui
+  if (!party) return null
+  const game = getGame(party.live?.game ?? party.pick?.game ?? '')
+  return (
+    <button className="partyBar" onClick={() => go('party')}>
+      <span className="stack">
+        {party.members.slice(0, 5).map((p) => (
+          <span key={p.id}>
+            <Avatar user={p} size={34} />
+          </span>
+        ))}
+      </span>
+      <span>
+        Your party
+        <small>{game ? (party.live ? 'Playing ' : 'Up next: ') + game.name : 'No game picked yet'}</small>
+      </span>
+      <b>
+        Open party <ChevronRight />
+      </b>
+    </button>
   )
 }
 function Home({ ui }: { ui: UI }) {
   const {
     state: { me, rooms, party },
     open,
-    send,
+    tab,
+    go,
   } = ui
-  const [tab, select] = useState(0)
   const [query, search] = useState('')
-  const [genre, filter] = useState(0)
+  const [genre, filter] = useState('All')
   const [size, setSize] = useState('all')
-  const [duration, setDuration] = useState('all')
   const reset = () => {
     search('')
-    filter(0)
+    filter('All')
     setSize('all')
-    setDuration('all')
-  }
-  const choose = (n: number) => {
-    reset()
-    select(n)
   }
   const count = party?.members.length ?? 1
   const [day, setDay] = useState(() => dayNumber())
@@ -405,9 +329,10 @@ function Home({ ui }: { ui: UI }) {
       document.removeEventListener('visibilitychange', sync)
     }
   }, [])
+  const favorites = genre === 'Favorites'
+  const ids = genres.find((g) => g.name === genre)?.ids ?? []
   const listed = games
-    .filter((g) => !tab || me.favorites.includes(g.id))
-    .filter((g) => !genre || genres[genre].ids.includes(g.id))
+    .filter((g) => (favorites ? me.favorites.includes(g.id) : !ids.length || ids.includes(g.id)))
     .filter((g) =>
       normalize(
         [
@@ -423,52 +348,44 @@ function Home({ ui }: { ui: UI }) {
     .filter(
       (g) =>
         size === 'all' ||
-        (size === 'solo' && (g.min === 1 || g.practice)) ||
-        (size === 'fit' && g.max >= count && (g.min <= count || (count === 1 && g.practice))) ||
-        (size === 'coop' && g.capabilities.includes('collaboration')) ||
-        (size === 'vs' && g.capabilities.includes('competitive')) ||
+        (size === 'solo' && playsAlone(g)) ||
+        (size === 'fit' && g.max >= count) ||
         (size === 'six' && g.max >= 6),
     )
-    .filter(
-      (g) =>
-        duration === 'all' ||
-        (duration === 'free'
-          ? g.en.duration === 'Free play'
-          : duration === 'short'
-            ? parseInt(g.en.duration) <= 3
-            : parseInt(g.en.duration) > 3),
-    )
-    .sort((a, b) => {
-      const fit = Number(a.max < count) - Number(b.max < count)
-      const ids = genres[genre].ids
-      return fit || ids.indexOf(a.id) - ids.indexOf(b.id)
-    })
-  const showcase = !tab && !query && !genre && size === 'all' && duration === 'all'
+    .sort((a, b) => Number(a.max < count) - Number(b.max < count) || ids.indexOf(a.id) - ids.indexOf(b.id))
+  const showcase = genre === 'All' && !query && size === 'all'
   const ordered = showcase ? featuredFirst(listed, day) : listed
   return (
     <div className="home">
       <header>
         <div className="wrap nav">
-          <button onClick={() => choose(0)} aria-label="Home">
+          <button onClick={() => go('games')} aria-label="Home">
             {mark}
           </button>
           <nav>
-            {tabs.map(({ name, icon: Glyph }, i) => (
-              <button
-                key={name}
-                aria-current={tab === i ? 'page' : undefined}
-                onClick={() => (i === 2 ? open('friends') : choose(i))}
-              >
-                <Glyph />
-                {name}
-              </button>
-            ))}
+            <button aria-current={tab === 'games' ? 'page' : undefined} onClick={() => go('games')}>
+              <Gamepad2 />
+              Games
+            </button>
+            <button aria-current={tab === 'party' ? 'page' : undefined} onClick={() => go('party')}>
+              <Users />
+              Party
+              {party && <b data-testid="party-size">{party.members.length}</b>}
+            </button>
+            <button onClick={() => open('friends')}>
+              <Heart />
+              Friends
+            </button>
           </nav>
           <div className="actions row">
+            <button className="soft code" onClick={() => open('join')}>
+              <Ticket />
+              Join with code
+            </button>
+            <Notifications ui={ui} />
             <Icon label="Settings" onClick={() => open('settings')}>
               <Settings />
             </Icon>
-            <Notifications ui={ui} />
             {ui.state.googleSignIn && !me.registered && (
               <div className="accountButtons">
                 <button className="soft" onClick={() => open('account', 'signin')}>
@@ -487,127 +404,109 @@ function Home({ ui }: { ui: UI }) {
           </div>
         </div>
       </header>
-      <main className="wrap">
-        <div className="heading spread">
-          <h1>
-            {tab ? 'Favorites' : 'What should we play?'}
-            {!tab && (
-              <svg viewBox="0 0 36 36" className="rays" fill="none">
-                <path
-                  d="M5 14L9 3 M14 20L28 10 M19 29L31 28"
-                  stroke="currentColor"
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                />
-              </svg>
-            )}
-          </h1>
-          <div className="find">
-            <Search />
-            <input
-              type="search"
-              aria-label="Search games"
-              placeholder="Search games"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-            {query && (
-              <Icon label="Clear search" onClick={() => search('')}>
-                <X />
-              </Icon>
-            )}
+      {tab === 'party' ? (
+        <main className="wrap">
+          <PartyView ui={ui} />
+        </main>
+      ) : (
+        <main className="wrap">
+          {showcase && (
+            <section className="games featured" aria-label="Featured today">
+              <Poster game={ordered[0]} ui={ui} featured />
+            </section>
+          )}
+          <FriendsOnline ui={ui} />
+          <div className="peripherals">
+            <Monitor />
+            Use a keyboard and mouse to play.
           </div>
-          <button className="soft code" onClick={() => open('join')}>
-            <Ticket />
-            Join with code
-          </button>
-        </div>
-        <div className="peripherals">
-          <Monitor />
-          Use a keyboard and mouse to play.
-        </div>
-        <div className="filters" aria-label="Filter games">
-          {genres.map((g, i) => (
-            <button key={g.name} aria-pressed={genre === i} onClick={() => filter(i)}>
-              {g.name}
-            </button>
-          ))}
-          <select aria-label="Players" value={size} onChange={(e) => setSize(e.target.value)}>
-            <option value="all">Players</option>
-            <option value="solo">Solo</option>
-            <option value="fit">Fits my party ({count})</option>
-            <option value="six">6 or more</option>
-            <option value="coop">Cooperative</option>
-            <option value="vs">Competitive</option>
-          </select>
-          <select aria-label="Duration" value={duration} onChange={(e) => setDuration(e.target.value)}>
-            <option value="all">Duration</option>
-            <option value="short">1–3 min</option>
-            <option value="long">4+ min</option>
-            <option value="free">Free play</option>
-          </select>
-        </div>
-        {showcase && (
-          <section className="games featured" aria-label="Featured today">
-            {ordered.slice(0, 2).map((game) => (
-              <Poster key={game.id} game={game} ui={ui} featured />
-            ))}
-          </section>
-        )}
-        <Console ui={ui} />
-        {!!listed.length && (
-          <section className="more">
-            <h2>
-              {showcase ? 'More games' : genre && !query ? genres[genre].name : 'Results'}{' '}
-              <small>{showcase ? listed.length - 2 : listed.length}</small>
-            </h2>
-            <div className="games shelf">
-              {ordered.slice(showcase ? 2 : 0).map((game) => (
+          <div className="browse">
+            <div className="find">
+              <Search />
+              <input
+                type="search"
+                aria-label="Search games"
+                placeholder="Search games"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              {query && (
+                <Icon label="Clear search" onClick={() => search('')}>
+                  <X />
+                </Icon>
+              )}
+            </div>
+            <div className="filters" aria-label="Filter games">
+              {genres.map((g) => (
+                <button key={g.name} aria-pressed={genre === g.name} onClick={() => filter(g.name)}>
+                  {g.name}
+                </button>
+              ))}
+              <button
+                aria-label="Favorites"
+                title="Favorites"
+                aria-pressed={favorites}
+                onClick={() => filter('Favorites')}
+              >
+                <Heart />
+              </button>
+            </div>
+            <select aria-label="Players" value={size} onChange={(e) => setSize(e.target.value)}>
+              <option value="all">Any group</option>
+              <option value="solo">Playable alone</option>
+              <option value="fit">Fits my party ({count})</option>
+              <option value="six">6 or more</option>
+            </select>
+          </div>
+          {listed.length ? (
+            <section className="games shelf" aria-label="Games">
+              {ordered.slice(showcase ? 1 : 0).map((game) => (
                 <Poster key={game.id} game={game} ui={ui} />
               ))}
+            </section>
+          ) : (
+            <div className="empty">
+              {favorites && !me.favorites.some(getGame) ? (
+                <>
+                  <Heart size={40} />
+                  <h2>Save your favorites</h2>
+                  <p>Tap the heart on a game to save it here.</p>
+                </>
+              ) : (
+                <>
+                  <Search size={34} />
+                  <h2>No matches</h2>
+                </>
+              )}
+              <button className="primary" onClick={reset}>
+                Show all games
+              </button>
             </div>
-          </section>
-        )}
-        {!listed.length && (
-          <div className="empty">
-            {tab && !me.favorites.some(getGame) ? (
-              <>
-                <Heart size={40} />
-                <h2>Save your favorites</h2>
-                <p>Tap the heart on a game to save it here.</p>
-                <button className="primary" onClick={() => choose(0)}>
-                  Discover games
-                </button>
-              </>
-            ) : (
-              <>
-                <Search size={34} />
-                <h2>No matches</h2>
-                <button className="primary" onClick={reset}>
-                  Clear filters
-                </button>
-              </>
-            )}
-          </div>
-        )}
-        <footer className="spread">
-          <button onClick={() => open('browse')}>
-            <Earth />
-            Public rooms{rooms.length > 0 ? ' (' + rooms.length + ')' : ''}
-            <ChevronRight />
-          </button>
-          <button onClick={() => open('recent')}>
-            <Clock3 />
-            Recently played
-            <ChevronRight />
-          </button>
-        </footer>
-      </main>
+          )}
+          <footer className="spread">
+            <button onClick={() => open('browse')}>
+              <Earth />
+              Open games{rooms.length > 0 ? ' (' + rooms.length + ')' : ''}
+              <ChevronRight />
+            </button>
+            <button onClick={() => open('recent')}>
+              <Clock3 />
+              Recently played
+              <ChevronRight />
+            </button>
+          </footer>
+          <PartyBar ui={ui} />
+        </main>
+      )}
     </div>
   )
 }
 function Notifications({ ui: { open, state } }: { ui: UI }) {
-  const total = state.invitations.length + state.incoming.length + (state.room?.requests.length ?? 0)
+  const total =
+    state.invitations.length +
+    state.incoming.length +
+    (state.room?.requests.length ?? 0) +
+    (state.party?.requests.length ?? 0)
   return (
     <Icon label="Notifications" onClick={() => open('activity')}>
       <Bell />
@@ -615,6 +514,7 @@ function Notifications({ ui: { open, state } }: { ui: UI }) {
     </Icon>
   )
 }
+// Between rounds: who won, and one clear next step.
 function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
   const {
     state: { me, room: r, party },
@@ -622,20 +522,11 @@ function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
     send,
   } = ui
   if (!r) return null
-  const waiting = r.phase === 'playing',
-    final = r.phase === 'finished',
+  const final = r.phase === 'finished',
     host = r.leader === me.id,
-    ready = !!r.members.find((m) => m.id === me.id)?.ready
+    owner = party?.leader === me.id,
+    boss = r.members.find((m) => m.id === (party?.leader ?? r.leader))?.name ?? 'the owner'
   const [min] = game.limits(r.options)
-  const botKey =
-    game.id === 'hackathon'
-      ? 'chairs'
-      : game.id === 'hospital'
-        ? 'staff'
-        : game.id === 'distrito' && r.options.mode !== 'practice'
-          ? 'fill'
-          : ''
-  const botSetting = game.settings.find((s) => s.key === botKey)
   const blackjack = game.id === 'blackjack'
   const casino = game.capabilities.includes('casino')
   const awarded = game.id === 'distrito' || game.id === 'pacto' || game.id === 'hackathon'
@@ -644,12 +535,13 @@ function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
   const top = Math.max(...(r.results || []).map((s) => s.points))
   function total(points: number) {
     if (game.id === 'hackathon') return points + (points === 1 ? ' file' : ' files')
+    if (game.id === 'cavern') return points + ' m'
     if (casino) return '$' + points.toLocaleString('en-US')
     if (game.id === 'pacto' && r?.options.win === 'standing') {
       const count = Math.floor(points / 10000)
       return count + (count === 1 ? ' land' : ' lands')
     }
-    return points
+    return points.toLocaleString('en-US')
   }
   const tied = (r.results || []).filter((s) => s.points === top).length > 1
   return (
@@ -659,66 +551,11 @@ function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
         <div>
           <BrandTitle game={game} />
           <p>{game.en.description}</p>
-          <div className="meta">
-            <span>
-              <Monitor />
-              Keyboard and mouse
-            </span>
-            <i />
-            <span>
-              <Clock3 />
-              {game.en.duration}
-            </span>
-          </div>
         </div>
       </div>
       <div className="lobbyPanel">
-        <div className="spread">
-          <h1>{waiting ? 'Next round' : final ? 'Round complete' : 'Lobby'}</h1>
-          {host && !waiting && !ui.local && (
-            <Icon label="Room settings" onClick={() => open('options', r.game)}>
-              <Settings2 />
-            </Icon>
-          )}
-        </div>
-        <div className="row">
-          <Lock />
-          {ui.local
-            ? 'On this device'
-            : { friends: 'Friends only', private: 'Invite only', public: 'Public' }[r.privacy]}{' '}
-          <span className="quiet">·</span> {r.members.length} of {r.max} players
-        </div>
-        {!!r.peerHost && !waiting && !final && (host || ui.route?.choice === undefined) && (
-          <HostConnection ui={ui} />
-        )}
-        {waiting && (
-          <p role="status">
-            You’re in the room. This round is already underway. Your seat is saved for the next round.
-          </p>
-        )}
-        {botSetting && !waiting && !final && (
-          <div className="spread lobbyBots">
-            <label htmlFor="room-bots">{game.id === 'hospital' ? 'Nurse support' : 'Team setup'}</label>
-            {host ? (
-              <select
-                id="room-bots"
-                value={String(r.options[botKey])}
-                onChange={(e) => {
-                  const options = { ...r.options, [botKey]: e.target.value }
-                  send({ type: 'options', options, max: Math.max(r.max, game.limits(options)[0]) })
-                }}
-              >
-                {botSetting.choices.map((c) => (
-                  <option value={String(c.value)} key={String(c.value)}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <strong>{botSetting.choices.find((c) => c.value === r.options[botKey])?.label}</strong>
-            )}
-          </div>
-        )}
+        <h1>{final ? 'Round complete' : 'Ready to play'}</h1>
+        {!!r.peerHost && <HostConnection ui={ui} />}
         {final &&
           ranked &&
           (awarded
@@ -756,68 +593,77 @@ function Lounge({ ui, game }: { ui: UI; game: Manifest }) {
                     <Avatar user={m} online={m.online} />
                     {m.name}
                     {m.id === r.leader && <Crown color="#f4c361" />}
-                    {r.peerHost === me.id && m.id !== me.id && m.online && !m.waiting && (
-                      <small>{ui.route?.direct.includes(m.id) ? 'Direct' : 'Relay'}</small>
-                    )}
                   </div>
-                  <small>
-                    {!m.online
-                      ? 'Reconnecting'
-                      : waiting
-                        ? m.waiting
-                          ? 'Next round'
-                          : 'Playing'
-                        : m.ready
-                          ? 'Ready'
-                          : 'In room'}
-                  </small>
                 </div>
               ))}
         </div>
         <Guide ui={ui} game={game.id} options={r.options} recap={final} />
-        <div className="row wrapline">
-          {roomLabels(game, r.options).map((label, i) => (
-            <span className="tag" key={i}>
-              {label}
-            </span>
-          ))}
-        </div>
-        {!final && r.max > r.members.length && (
-          <button className="soft" onClick={() => open('invite', 'room')}>
+        {host ? (
+          <button
+            className="primary big"
+            disabled={r.members.length < min}
+            onClick={() =>
+              ui.local ? ui.replay?.() : send(owner && party.pick ? { type: 'launch' } : { type: 'start' })
+            }
+          >
+            <Play fill="currentColor" />
+            {r.members.length < min ? 'Needs ' + min + ' players' : final ? 'Play again' : 'Start game'}
+          </button>
+        ) : (
+          <p role="status">Waiting for {boss} to pick what comes next.</p>
+        )}
+        {owner ? (
+          <button className="soft big" onClick={() => send({ type: 'gather' })}>
+            <Gamepad2 />
+            Pick another game
+          </button>
+        ) : (
+          <button className="link" onClick={() => send({ type: 'leave' })}>
+            <ArrowLeft />
+            {party ? 'Back to the party' : 'Back to games'}
+          </button>
+        )}
+        {!party && !ui.local && game.max > 1 && (
+          <button className="link" onClick={() => invite(ui)}>
             <UserPlus /> Invite friends
           </button>
         )}
-        {waiting ? null : host ? (
-          <button
-            className="primary"
-            disabled={r.members.length < min}
-            onClick={() => (final ? open('setup', game.id) : send({ type: 'start' }))}
-          >
-            <Play fill="currentColor" />
-            {r.members.length < min ? 'Requires ' + min + ' players' : final ? 'Rematch' : 'Start game'}
-          </button>
-        ) : final ? (
-          <p>Waiting for the host to start a rematch.</p>
-        ) : (
-          <button className="primary" onClick={() => send({ type: 'ready', value: !ready })}>
-            {ready ? 'Not ready' : 'Ready up'}
-          </button>
-        )}
-        {game.practice && r.members.length === 1 && min > 1 && host && !final && (
-          <button className="soft" onClick={() => open('setup', game.id)}>
-            Practice solo
-          </button>
-        )}
-        {party && (
-          <button className="soft" onClick={() => open('switch')}>
-            Pick another game
-          </button>
-        )}
-        <button className="link" onClick={() => send({ type: 'leave' })}>
-          <ArrowLeft />
-          Back to home
-        </button>
       </div>
+    </div>
+  )
+}
+// Inviting from inside a game turns the group into a party, so that it stays together afterwards.
+function invite(ui: UI) {
+  const { room, party, me } = ui.state
+  if (!party && room?.leader === me.id) ui.send({ type: 'party' })
+  ui.open('invite')
+}
+// A spectator looks over somebody's shoulder until the next round.
+function Spectating({ ui }: { ui: UI }) {
+  const { room: r, me } = ui.state
+  const playing = r!.members.filter((m) => !m.waiting)
+  const at = playing.findIndex((m) => m.id === r!.watching[me.id])
+  const step = (by: number) =>
+    ui.send({ type: 'watch', id: playing[(at + by + playing.length) % playing.length].id })
+  if (at < 0) return null
+  const casino = getGame(r!.game)?.capabilities.includes('casino')
+  return (
+    <div className="spectating" role="status">
+      {playing.length > 1 && (
+        <Icon label="Previous player" onClick={() => step(-1)}>
+          <ChevronLeft />
+        </Icon>
+      )}
+      <Eye />
+      <span>
+        Watching <b>{playing[at].name}</b>
+        <small>{casino ? 'You get a seat when this round ends' : 'You play from the next round'}</small>
+      </span>
+      {playing.length > 1 && (
+        <Icon label="Next player" onClick={() => step(1)}>
+          <ChevronRight />
+        </Icon>
+      )}
     </div>
   )
 }
@@ -842,14 +688,17 @@ function Active({ ui }: { ui: UI }) {
   const game = getGame(r.game)!,
     Client = clients.get(game.id)!
   const waiting = r.members.some((m) => m.id === me.id && m.waiting)
-  const full = r.phase === 'playing' && !waiting
+  const playing = r.phase === 'playing'
+  // The client of a spectator shows the game as the followed player sees it, without controls.
+  const eyes = waiting ? r.members.find((m) => m.id === r.watching[me.id]) : me
   const route = ui.route
-  const chooseRoute = full && !!r.peerHost && r.peerHost !== me.id && route?.choice === undefined && !panel
+  const chooseRoute = playing && !!r.peerHost && r.peerHost !== me.id && route?.choice === undefined && !panel
+  const owner = party?.leader === me.id && !route?.detached
   return (
     <div className="active">
       <div className="gamebar spread">
         <div className="row">
-          <Icon label="Room menu" onClick={() => open('menu')}>
+          <Icon label="Game menu" onClick={() => open('menu')}>
             <Menu />
           </Icon>
           <strong>{game.name}</strong>
@@ -884,20 +733,20 @@ function Active({ ui }: { ui: UI }) {
               {route.ping !== undefined && !route.detached && ' · ' + route.ping + ' ms'}
             </button>
           )}
-          {r.max > 1 && !route?.detached && (
-            <button className="barBtn" onClick={() => open('invite', 'room')}>
+          {!ui.local && game.max > 1 && !route?.detached && (
+            <button className="barBtn" onClick={() => invite(ui)}>
               <UserPlus />
               Invite
             </button>
           )}
-          {party && !route?.detached && (
-            <button className="barBtn" onClick={() => open('switch')}>
+          {owner && (
+            <button className="barBtn" onClick={() => open('change')}>
               <Gamepad2 />
-              Switch game
+              Change game
             </button>
           )}
         </div>
-        {!waiting && <GoalBar key={r.matchId ?? r.id} ui={ui} />}
+        {playing && waiting ? <Spectating ui={ui} /> : <GoalBar key={r.matchId ?? r.id} ui={ui} />}
         <div className="row">
           {!route && ping > 130 && <small>{ping} ms</small>}
           {!ui.local && !route?.detached && (
@@ -923,15 +772,16 @@ function Active({ ui }: { ui: UI }) {
           </button>
         </div>
       </div>
-      {full ? (
-        <GameBoundary key={r.matchId} exit={() => send({ type: 'leave' })}>
+      {playing ? (
+        <GameBoundary key={r.matchId + (eyes?.id ?? '')} exit={() => send({ type: 'leave' })}>
           <Suspense fallback={<Loading message={'Loading ' + game.name + '…'} />}>
-            {snapshot !== undefined ? (
+            {snapshot !== undefined && eyes ? (
               <Client
                 state={snapshot}
-                send={action}
-                me={me}
-                players={r.members}
+                send={waiting ? ignore : action}
+                me={eyes}
+                spectating={waiting}
+                players={r.members.filter((m) => !m.waiting)}
                 friendIds={ui.state.friends.map((f) => f.id)}
                 mutedIds={[...ui.state.muted, ...ui.state.blocked.map((p) => p.id)]}
                 reportPending={ui.reportPending}
@@ -945,11 +795,11 @@ function Active({ ui }: { ui: UI }) {
                 notify={notify}
                 subscribe={subscribe}
                 volume={volume}
-                paused={!!panel || !!status || chooseRoute}
+                paused={waiting || !!panel || !!status || chooseRoute}
                 reducedMotion={reduced}
               />
             ) : (
-              <Loading message="Syncing room…" />
+              <Loading message="Syncing game…" />
             )}
           </Suspense>
         </GameBoundary>
@@ -964,6 +814,7 @@ function Active({ ui }: { ui: UI }) {
     </div>
   )
 }
+const ignore = () => {}
 function Loading({ message }: { message: string }) {
   return (
     <div className="loading">
@@ -1003,6 +854,12 @@ function App() {
     settings({ volume, reduced: v })
   }
   const room = hub.state?.room
+  const party = hub.state?.party
+  const [tab, go] = useState<Tab>('games')
+  // Joining a party, or coming back from its game, leads to the party tab.
+  useEffect(() => {
+    if (party?.id) go('party')
+  }, [party?.id, room?.id])
   const account = hub.state?.me.cloud
   useEffect(() => {
     if (account && !room && pendingCarry()) open('carry')
@@ -1040,6 +897,8 @@ function App() {
     panel,
     open,
     close,
+    tab,
+    go,
     volume,
     reduced,
     setVolume,
@@ -1051,7 +910,6 @@ function App() {
     <>
       {room ? <Active ui={ui} /> : <Home ui={ui} />}
       {panel && <Panels key={panel.name + panel.value} ui={ui} />}
-      {hub.state.party?.vote && <Vote ui={ui} />}
       {hub.status && (
         <div className="reconnect row">
           <WifiOff />

@@ -8,11 +8,13 @@ export const factories = {
   mechanic: () => import('../../games/mechanic/server'),
   vuelo: () => import('../../games/vuelo/server'),
   ocean: () => import('../../games/ocean/server'),
+  cavern: () => import('../../games/cavern/server'),
   'fifth-line': () => import('../../games/fifth-line/server'),
   distrito: () => import('../../games/distrito/server'),
   aleta: () => import('../../games/aleta/server'),
   cielo: () => import('../../games/cielo/server'),
   mareas: () => import('../../games/mareas/server'),
+  buddy: () => import('../../games/buddy/server'),
 } satisfies Record<SoloGame, () => Promise<{ default: (ctx: GameContext) => GameServer }>>
 
 // Reuse the authoritative game logic. Only the single player's view crosses the worker boundary.

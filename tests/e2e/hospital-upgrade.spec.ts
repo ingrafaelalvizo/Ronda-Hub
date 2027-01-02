@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test'
+import { play } from './hub'
 
 test('Code Blue players can handle, drop, re-grab and toss the welcome cart toys', async ({ page }) => {
   await page.goto('/')
-  await page.locator('[data-game="hospital"]').getByText('Play', { exact: true }).click()
-  await page.getByRole('button', { name: 'Start game', exact: true }).click()
+  await play(page, 'hospital')
   await page.getByRole('button', { name: 'Main Surgeon', exact: true }).click({ timeout: 35000 })
   const prompt = page.locator('.cb-object')
   await expect(prompt).toContainText('Grab Dr. Quack', { timeout: 35000 })

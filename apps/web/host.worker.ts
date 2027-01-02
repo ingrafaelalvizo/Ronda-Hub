@@ -40,7 +40,8 @@ self.onmessage = async ({ data }: MessageEvent<HostRequest>) => {
       if (loading) {
         loading.players = data.players
         loading.saves = { ...loading.saves, ...data.saves }
-      } else engine?.players(data.players, data.saves)
+        loading.watching = data.watching
+      } else engine?.players(data.players, data.saves, data.watching)
     } else if (data.type === 'action') engine?.action(data.id, data.data)
     else if (data.type === 'received') engine?.received(data.id)
     else if (data.type === 'refresh') engine?.refresh(data.id)

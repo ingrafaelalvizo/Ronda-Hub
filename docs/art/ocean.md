@@ -86,7 +86,7 @@ Look for solitary octopuses, small fish and crabs among the tropical coral. Dive
 
 ## Settings
 
-Session of 10, 20 or 40 minutes, or endless. Wild animals can be calm, normal or fierce. Players hunting players can be turned off. When enabled, friendly fire applies to friends too. A cyan star marks a friend’s name, and their map marker is cyan. The bite and pin prompts also warn when the target is a friend. Score combines best growth, kills, meals, time alive and escapes.
+Sessions have no time limit. The ocean stays open until everyone leaves. Wild animals can be calm, normal or fierce. Players hunting players can be turned off. When enabled, friendly fire applies to friends too. A cyan star marks a friend’s name, and their map marker is cyan. The bite and pin prompts also warn when the target is a friend. Score combines best growth, kills, meals, time alive and escapes.
 
 ## Under the hood
 

@@ -23,8 +23,10 @@ import poker from '../../games/poker/manifest'
 import roulette from '../../games/roulette/manifest'
 import plinko from '../../games/plinko/manifest'
 import ocean from '../../games/ocean/manifest'
+import cavern from '../../games/cavern/manifest'
 import mechanic from '../../games/mechanic/manifest'
 import hospital from '../../games/hospital/manifest'
+import buddy from '../../games/buddy/manifest'
 import type { Manifest } from '../game-sdk'
 export function catalog(items: Manifest[]) {
   const ids = new Set<string>()
@@ -47,11 +49,13 @@ export function catalog(items: Manifest[]) {
 }
 export const games: Manifest[] = catalog([
   studio16,
+  cavern,
   ocean,
   beyonders,
   galaxykeepers,
   mechanic,
   hospital,
+  buddy,
   quinta,
   tinta,
   vuelo,

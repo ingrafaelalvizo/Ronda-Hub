@@ -812,7 +812,6 @@ export const rules = {
   mite: 0.12, // and ignores attackers shorter than this share of it
   rage: 9, // seconds a wounded animal keeps after its attacker
   thrash: 26, // struggle points needed to tear free
-  board: 12, // seconds of results before the match closes
 }
 // Pause after a bite at an animal. Large jaws take longer to close and open again.
 export const biteWait = (k: Kind, g: number) => rules.biteWait + Math.min(12, lengthOf(k, g)) * 0.035

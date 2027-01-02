@@ -103,6 +103,23 @@ it('uses the current roster after loading, including late joins, removals and re
   engine.leave()
 })
 
+it('shows a spectator the game of the player they follow, without a say in it', async () => {
+  const { engine, replies, views } = await play('mareas')
+  const last = () => replies.filter((m) => m.type === 'view' && m.id === late.id).at(-1)
+  engine.players([owner, guest], {}, { [late.id]: guest.id })
+  expect(last()).toMatchObject({ eyes: guest.id })
+  expect(views(late.id).at(-1)).toEqual(views(guest.id)[0])
+  engine.received(late.id)
+  engine.action(late.id, { type: 'putt', aim: 0, power: 0.5 })
+  engine.players([owner, guest], {}, { [late.id]: owner.id })
+  expect(last()).toMatchObject({ eyes: owner.id })
+  engine.received(late.id)
+  // With a seat of their own the view is theirs again.
+  engine.players([owner, guest, late])
+  expect(last()).not.toHaveProperty('eyes')
+  engine.leave()
+})
+
 it('gives every player their own progress and keeps it private, even when a new guest joins', async () => {
   const save = {
     kind: 'fish',

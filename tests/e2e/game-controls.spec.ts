@@ -1,12 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
+import { button, createParty, joinByCode, party, play, setup } from './hub'
 
 async function start(page: Page, id: string) {
   await page.goto('/')
-  await page
-    .locator('[data-game="' + id + '"]')
-    .getByText('Play', { exact: true })
-    .click()
-  await page.getByRole('button', { name: 'Start game', exact: true }).click()
+  await play(page, id)
 }
 
 test('Ocean tracking stays on after releasing Q and using free look and the map', async ({ page }) => {
@@ -112,37 +109,36 @@ test('Code Blue shows a pointer in the ward and an aim marker during mouse look'
   await expect(canvas).toHaveCSS('cursor', 'default')
 })
 
-test('hosts change bot policy while friends wait in the lobby', async ({ browser, baseURL }) => {
+test('the owner changes bot policy while friends wait in the party', async ({ browser, baseURL }) => {
   const host = await browser.newPage({ baseURL }),
     friend = await browser.newPage({ baseURL })
-  const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
   try {
     await Promise.all([host.goto('/'), friend.goto('/')])
-    for (const [game, value, mode] of [
-      ['distrito', '6', 'Fill to 6 with bots'],
-      ['hackathon', '4', 'Fill to 4 with bots'],
-      ['hospital', '2', 'Two nurse bots'],
+    for (const [game, label, value, mode] of [
+      ['distrito', 'Players', '6', 'Fill to 6 with bots'],
+      ['hackathon', 'Players, with bots filling in', '4', 'Fill to 4 with bots'],
+      ['hospital', 'AI nurses', '2', 'Two nurse bots'],
     ]) {
-      await host
-        .locator('[data-game="' + game + '"]')
-        .getByText('Create room', { exact: true })
-        .click()
-      await host.getByRole('dialog').getByRole('button', { name: 'Create room', exact: true }).click()
-      await host.locator('#room-bots').selectOption('0')
-      if (game !== 'hospital') await expect(button(host, 'Requires 2 players')).toBeDisabled()
-      await button(host, 'Invite friends').click()
-      const code = await host.getByTestId('invite-code').innerText()
-      await button(host, 'Close').click()
-      await button(friend, 'Join with code').click()
-      await friend.getByLabel('Invite code').fill(code)
-      await button(friend, 'Join').click()
-      await expect(friend.locator('.lobbyBots')).toContainText('Players only')
-      await expect(friend.locator('#room-bots')).toHaveCount(0)
+      const code = await createParty(host, game)
+      const bots = host.locator('.tableSetup').getByRole('combobox', { name: label, exact: true })
+      await bots.selectOption('0')
+      const status = host.locator('.table').getByRole('status')
+      if (game !== 'hospital') {
+        await expect(status).toContainText('Needs 1 more player')
+        await expect(button(host, 'Start game')).toBeDisabled()
+      }
+      await joinByCode(friend, code)
+      await party(host, 2)
+      const shown = friend.locator('.tableSetup')
+      await expect(shown).toContainText(label + ' Players only')
+      await expect(shown.locator('select')).toHaveCount(0)
       await expect(button(host, 'Start game')).toBeEnabled()
-      await host.locator('#room-bots').selectOption(value)
-      await expect(friend.locator('.lobbyBots')).toContainText(mode)
-      await button(friend, 'Back to home').click()
-      await button(host, 'Back to home').click()
+      await bots.selectOption(value)
+      await expect(shown).toContainText(mode)
+      for (const p of [friend, host]) {
+        await button(p, 'Leave party').click()
+        await p.getByRole('navigation').getByRole('button', { name: 'Games' }).click()
+      }
     }
   } finally {
     await Promise.all([friend.close(), host.close()])
@@ -151,38 +147,32 @@ test('hosts change bot policy while friends wait in the lobby', async ({ browser
 
 test('Very hard concert uses a pointer chart on a filtered song', async ({ page }) => {
   await page.goto('/')
-  await page.locator('[data-game=studio16]').getByText('Play', { exact: true }).click()
-  await page
+  const dialog = await setup(page, 'studio16')
+  await dialog
     .locator('select')
     .filter({ has: page.locator('option[value=concert]') })
     .selectOption('concert')
-  const button = (name: string) => page.getByRole('button', { name, exact: true })
-  await button('Start game').click()
-  await button('Very hard').click()
+  await dialog.getByRole('button', { name: 'Play', exact: true }).click()
+  await button(page, 'Very hard').click()
   await page.getByLabel('Filter by genre').selectOption('Hip-hop')
   await page.locator('.lc-vote').filter({ hasText: 'Stairwell Cipher' }).last().click()
-  await button('Start Stairwell Cipher').click()
+  await button(page, 'Start Stairwell Cipher').click()
   await expect(page.locator('.lc-orbit')).toBeVisible()
   await expect(page.locator('.lc-target').first()).toBeVisible()
 })
-test('a friend joining a fixed-roster round sees their waiting seat', async ({ browser, baseURL }) => {
+test('a friend joining a fixed-roster round watches it and sees who plays', async ({ browser, baseURL }) => {
   const host = await browser.newPage({ baseURL }),
     guest = await browser.newPage({ baseURL })
-  const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
   try {
     await Promise.all([host.goto('/'), guest.goto('/')])
-    await host.locator('[data-game=costa]').getByText('Create room', { exact: true }).click()
-    await host.getByRole('dialog').getByRole('button', { name: 'Create room', exact: true }).click()
-    await button(host, 'Invite friends').click()
-    const code = await host.getByTestId('invite-code').innerText()
-    await button(host, 'Close').click()
+    const code = await createParty(host, 'costa')
     await button(host, 'Start game').click()
-    await button(guest, 'Join with code').click()
-    await guest.getByLabel('Invite code').fill(code)
-    await button(guest, 'Join').click()
-    await expect(guest.locator('.lobbyPanel')).toContainText('Your seat is saved')
-    await expect(guest.locator('.lobbyPanel')).toContainText('Playing')
-    await expect(button(guest, 'Ready up')).toHaveCount(0)
+    await joinByCode(guest, code)
+    await expect(guest.locator('.spectating')).toContainText('You play from the next round')
+    await expect(guest.locator('.tach')).toBeVisible({ timeout: 30000 })
+    await expect(button(guest, 'I’m ready')).toHaveCount(0)
+    await guest.locator('.gamebar').getByRole('button', { name: '2/8' }).click()
+    await expect(guest.getByRole('dialog').getByText('Watching', { exact: true })).toHaveCount(1)
   } finally {
     await Promise.all([guest.close(), host.close()])
   }
