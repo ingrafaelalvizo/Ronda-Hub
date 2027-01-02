@@ -18,5 +18,10 @@ const db = new PGlite({
 })
 const store = new Store(mkdtempSync(join(tmpdir(), 'ronda-')), db)
 await store.init()
-const { server } = service(store, await firebaseProfiles({ hosted: true }), { hosted: true })
+// A problem with accounts must not take the whole site down. Everyone can still play as a guest.
+const profiles = await firebaseProfiles({ hosted: true }).catch((err) => {
+  console.error('Accounts are off because they failed to start.', err)
+  return undefined
+})
+const { server } = service(store, profiles, { hosted: true })
 export default server

@@ -1,5 +1,6 @@
 // Run after the Vercel build. No external requests, accounts or persistent databases.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { randomBytes } from 'node:crypto'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
@@ -16,6 +17,19 @@ for (const name of ['pglite.data', 'pglite.wasm']) {
   assert.equal(realpathSync(asset), join(realpathSync('.'), asset), 'Linked package path: ' + name)
   assert.ok(statSync(asset).size > 0)
 }
+
+// Vercel's loader refuses require() of an ES module, which Node allows. Accounts must load without it.
+const strict = spawnSync(
+  process.execPath,
+  [
+    '--no-experimental-require-module',
+    '--input-type=module',
+    '-e',
+    "await import('firebase-admin/app'); await import('firebase-admin/auth')",
+  ],
+  { encoding: 'utf8' },
+)
+assert.equal(strict.status, 0, 'Accounts cannot start on Vercel: ' + strict.stderr)
 
 process.env.RONDA_FIREBASE_ENABLED = '0'
 process.env.RONDA_GUEST_SECRET = randomBytes(32).toString('hex')

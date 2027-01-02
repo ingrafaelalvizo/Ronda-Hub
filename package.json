@@ -5,7 +5,10 @@
   "type": "module",
   "packageManager": "pnpm@10.32.1",
   "pnpm": {
-    "onlyBuiltDependencies": ["esbuild", "sharp"]
+    "onlyBuiltDependencies": ["esbuild", "sharp"],
+    "overrides": {
+      "firebase-admin>jwks-rsa": "3.2.2"
+    }
   },
   "engines": {
     "node": ">=22.15"
