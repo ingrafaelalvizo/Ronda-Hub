@@ -43,10 +43,10 @@ import {
   type Vehicle,
 } from './data'
 import { Crews } from './crews'
-import { decks } from './decks'
+import { decks, survey } from './decks'
 import { Field, deckTerrain, groundTerrain, type Actor, type Car } from './field'
 import { ahead, back, facing, lead, rollTime, unit, type Quat } from './flight'
-import { ground, type Ground, type Town } from './ground'
+import { ground, prepare, type Ground, type Town } from './ground'
 import { firstJob, homeOf, makeJob, type Job } from './jobs'
 import { cleanLook, presetsFor } from './look'
 import { needs } from './needs'
@@ -97,6 +97,7 @@ type Player = {
   tp: number
   ship?: string // the ship this player stands in or flies
   own?: string
+  rode?: string // the last ship this player was aboard
   seat?: string
   energy: number
   hot: number // gun heat
@@ -108,7 +109,7 @@ type Player = {
   usedAt: [number, number]
   block: boolean
   swingAt: number
-  hold?: { key: string; t: number; need: number }
+  hold?: { key: string; t: number; need: number; miss: number }
   beam?: { to: Place; t: number; moved: boolean; x: number; z: number; yaw: number }
   captives: Captive[]
   heat: Map<Side, number>
@@ -202,10 +203,10 @@ export class Sim {
   private itemN = 0
   readonly crews = new Crews({
     name: (id) => this.players.get(id)?.name ?? 'Somebody',
-    allied: (a, b) => {
+    ready: (a, b) => {
       const p = this.players.get(a),
         q = this.players.get(b)
-      return !!p?.profile && !!q?.profile && this.allied(p, q)
+      return !!p?.profile && !!q?.profile
     },
     note: (id, text, tone) => this.note(id, text, tone),
   })
@@ -298,6 +299,30 @@ export class Sim {
   sectorOf(ship: Ship): PlanetId {
     for (const s of this.skies.values()) if (s.ships.has(ship.id)) return s.id
     return 'solace'
+  }
+  // Heavy work is done in small bites before anybody needs it. A long tick is a stutter for the whole game.
+  private ahead() {
+    for (const place of this.fields.keys()) {
+      const [kind, id] = place.split(':'),
+        deck =
+          kind === 'station'
+            ? (id as StationId)
+            : kind === 'ship'
+              ? hulls[this.shipOf(id)?.hull ?? 'talon'].deck
+              : undefined
+      if (deck && !survey(decks[deck], 3)) return
+    }
+    for (const s of this.sectors()) if (!prepare(s, 3)) return
+  }
+  // Worlds somebody is near or on the way to.
+  private sectors() {
+    const out = new Set<PlanetId>()
+    for (const p of this.players.values()) {
+      const to = this.shipOf(p.ship)?.jump?.to
+      if (to) out.add(to)
+      if (p.profile) out.add(this.sectorFor(p))
+    }
+    return out
   }
   sectorFor(p: Player): PlanetId {
     const [kind, id] = p.place.split(':')
@@ -566,9 +591,14 @@ export class Sim {
       ? true
       : (a.side === 'pirate' && b.side === 'free') || (b.side === 'pirate' && a.side === 'free')
   }
+  // Sharing a crew is a truce, whatever side everybody picked.
+  private mates(a: string, b: string) {
+    return !!this.crews.of(a)?.members.includes(b)
+  }
   rival(a: string, b: string) {
     if (a === b || this.options.rivalry === 'off') return false
     if (this.options.rivalry === 'full') return true
+    if (this.mates(a, b)) return false
     return this.players.get(a)?.profile?.faction !== this.players.get(b)?.profile?.faction
   }
   hostile(a: Actor, b: Actor): boolean {
@@ -623,6 +653,9 @@ export class Sim {
       old.name = name
       return
     }
+    // A friend arrives: whoever is here opens a crew for them.
+    const host = [...this.players.values()].find((p) => p.profile)
+    if (host && !this.crews.list.size) this.crews.make(host.id, '')
     const actor = { player: true } as Actor,
       own = this.hooks.loadPilot?.(id) as Kept | undefined
     if (own && typeof own === 'object' && own.faction in factions && own.role in roles)
@@ -721,12 +754,16 @@ export class Sim {
     this.berth(p)
     this.home(p)
     if (d.crew) this.crews.join(p.id, str(d.crew))
+    // With company around, the first one in opens a crew, so the others only have to step aboard.
+    else if (this.players.size > 1 && !this.crews.list.size) this.crews.make(p.id, '')
     this.broadcastLook(p)
     this.hooks.emit({ type: 'note', text: `${p.name} joined the ${factions[faction].name}`, tone: 'info' })
     this.persist(p)
   }
   private allied(a: Player, b: Player) {
-    return a.profile?.faction === b.profile?.faction || this.options.rivalry === 'off'
+    return (
+      a.profile?.faction === b.profile?.faction || this.options.rivalry === 'off' || this.mates(a.id, b.id)
+    )
   }
   // A friend's ship is open to their crew, and to everybody on their side when there is no closed crew.
   private welcome(p: Player, owner: Player) {
@@ -841,6 +878,7 @@ export class Sim {
       at = d?.spots.find((v) => v.kind === (pilot ? 'pilot' : 'exit')) ?? d?.spawn[0]
     const spawn = d?.spawn[this.players.size % (d.spawn.length || 1)]
     const use = pilot ? at : (spawn ?? at)
+    p.rode = s.id
     this.put(p, 'ship:' + s.id, use?.x ?? 0, use?.z ?? 0, use?.yaw ?? 0)
     if (pilot || !d) this.sit(p, 'pilot')
     if (s.owner === p.id && !s.docked) s.parked = false
@@ -945,7 +983,7 @@ export class Sim {
   }
   private crewOf(p: Player) {
     return [...this.players.values()].filter(
-      (q) => q.profile && q.place === p.place && q.profile.faction === p.profile!.faction,
+      (q) => q.profile && q.place === p.place && (q === p || this.allied(p, q)),
     )
   }
   // ---- Jobs ----
@@ -976,7 +1014,20 @@ export class Sim {
         list.push(j)
     }
   }
+  // Whoever shares a crew with somebody of that side works on its missions too.
+  private helps(p: Player, f: Faction) {
+    return (
+      p.profile?.faction === f ||
+      !!this.crews.of(p.id)?.members.some((id) => this.players.get(id)?.profile?.faction === f)
+    )
+  }
   private advance(f: Faction, k: string, data?: string, n = 1) {
+    const sides = new Set<Faction>([f])
+    for (const p of this.players.values())
+      if (p.profile && p.profile.faction !== f && this.helps(p, f)) sides.add(p.profile.faction)
+    for (const s of sides) this.step(s, k, data, n)
+  }
+  private step(f: Faction, k: string, data?: string, n = 1) {
     for (const j of [...this.jobs[f]]) {
       const s = j.steps[j.now]
       if (!s || s.k !== k || (s.data && s.data !== data)) continue
@@ -989,7 +1040,7 @@ export class Sim {
       } else {
         this.jobs[f] = this.jobs[f].filter((o) => o !== j)
         for (const p of this.players.values())
-          if (p.profile?.faction === f) {
+          if (p.profile && this.helps(p, f)) {
             this.pay(p, j.pay, j.title, j.xp)
             p.profile.stats.jobs = (p.profile.stats.jobs ?? 0) + 1
             if (p.track === j.id) p.track = this.jobs[f][0]?.id
@@ -1008,7 +1059,7 @@ export class Sim {
         sky &&
         [...this.players.values()].some(
           (p) =>
-            p.profile?.faction === f &&
+            this.helps(p, f) &&
             p.place.startsWith('ship') &&
             this.sectorFor(p) === j.planet &&
             !this.shipOf(p.ship)?.jump,
@@ -1402,6 +1453,7 @@ export class Sim {
           p.hold = {
             key,
             t: 0,
+            miss: 0,
             need: isForce(p.profile.role) && key.startsWith('spot:vault') ? need * 0.7 : need,
           }
         return
@@ -1484,12 +1536,7 @@ export class Sim {
           s = q && this.shipOf(q.own)
         if (!q?.profile || q === p || !s || !hulls[s.hull].deck) return
         if (!this.welcome(p, q)) return this.note(p.id, 'Ask to join their crew first', 'info')
-        if (s.jump) return this.note(p.id, 'Wait until their jump is over', 'info')
-        if (!this.calm(p)) return this.note(p.id, 'Not while you are under fire', 'bad')
-        const mine = this.shipOf(p.own)
-        if (mine && p.ship === mine.id) mine.parked = true
-        this.note(q.id, `${p.name} beams aboard your ship`, 'info')
-        return this.beamTo(p, 'ship:' + s.id)
+        return this.visit(p, s)
       }
       case 'emote': {
         const e = (['wave', 'cheer', 'dance', 'hail'] as const).find((v) => v === d.e)
@@ -1726,6 +1773,23 @@ export class Sim {
     a.drawn = false
     p.block = false
     p.tp++
+  }
+  // The ship you would like to be on: the captain's in a crew, otherwise your own while it is away from you.
+  private ride(p: Player): Ship | undefined {
+    const c = this.crews.of(p.id),
+      s = this.shipOf(c && c.captain !== p.id ? this.players.get(c.captain)?.own : p.own)
+    if (!s || s.id === p.ship || s.dying || !hulls[s.hull].deck) return
+    if (s.owner === p.id && s.docked) return
+    return s
+  }
+  // Beam aboard a ship, wherever it is.
+  private visit(p: Player, s: Ship) {
+    if (s.jump) return this.note(p.id, 'Wait until the jump is over', 'info')
+    if (!this.calm(p)) return this.note(p.id, 'Not while you are under fire', 'bad')
+    const mine = this.shipOf(p.own)
+    if (mine && p.ship === mine.id) mine.parked = true
+    if (s.owner && s.owner !== p.id) this.note(s.owner, `${p.name} beams aboard your ship`, 'info')
+    return this.beamTo(p, 'ship:' + s.id)
   }
   // Down the ramp of a ship that stands in a hangar.
   private disembark(p: Player, s: Ship) {
@@ -2084,8 +2148,13 @@ export class Sim {
         owner = o?.owner ? this.players.get(o.owner) : undefined
       if (!o?.docked || !pad || !owner || !this.welcome(p, owner)) return
       if (!hulls[o.hull].deck && owner !== p) return
-      return Math.hypot(pad.board.x - a.x, pad.board.z - a.z) < 4.5 ? 0.6 : undefined
+      return Math.hypot(pad.board.x - a.x, pad.board.z - a.z) < 7 ? 0.5 : undefined
     }
+    if (kind === 'join') {
+      const c = this.crews.list.get(id)
+      return c && !c.members.includes(p.id) && !c.asks.includes(p.id) ? 0.5 : undefined
+    }
+    if (kind === 'ride') return this.ride(p) && this.calm(p) && !p.beam ? 1.5 : undefined
     if (kind === 'spot') {
       const o = this.spots(p.place).find((v) => v.id === id)
       if (
@@ -2169,6 +2238,11 @@ export class Sim {
       if (o) this.aboard(p, o)
       return
     }
+    if (kind === 'join') return this.crews.join(p.id, id)
+    if (kind === 'ride') {
+      const o = this.ride(p)
+      return o && this.visit(p, o)
+    }
     if (kind === 'item') {
       const f = this.fields.get(p.place),
         o = f?.items.get(id)
@@ -2238,7 +2312,13 @@ export class Sim {
       return
     }
     if (kind === 'beamup') {
-      const own = this.shipOf(p.own)
+      // Back to the ship that brought you, which may be the captain's.
+      const back = this.shipOf(p.rode),
+        host = back?.owner ? this.players.get(back.owner) : undefined,
+        own =
+          back && host && !back.dying && hulls[back.hull].deck && this.welcome(p, host)
+            ? back
+            : this.shipOf(p.own)
       if (!own) return
       const f = this.field(p.place)
       let n = 0
@@ -2348,8 +2428,7 @@ export class Sim {
           if (!own) return
           const st = p.place.slice(8) as StationId
           if (own.berth?.st === st && own.docked) return this.aboard(p, own)
-          if ([...this.players.values()].some((q) => q.ship === own.id))
-            return this.note(p.id, 'Your crew is flying your ship right now', 'info')
+          if ([...this.players.values()].some((q) => q.ship === own.id)) return this.visit(p, own)
           this.dockShip(own, st)
           return this.note(p.id, `${own.name} is landing on pad ${own.berth!.pad + 1}`, 'good')
         }
@@ -2636,6 +2715,7 @@ export class Sim {
   tick(dt: number) {
     this.time += dt
     this.beat++
+    this.ahead()
     for (const p of this.players.values()) this.living(p, dt)
     for (const [id, s] of this.skies) {
       const used = [...this.players.values()].some((p) => p.ship && s.ships.has(p.ship))
@@ -2699,8 +2779,12 @@ export class Sim {
         }
       }
     if (p.hold) {
-      if (this.offer(p, p.hold.key) === undefined) p.hold = undefined
-      else {
+      // A step too far or a late packet does not cost the whole hold.
+      if (this.offer(p, p.hold.key) === undefined) {
+        p.hold.miss += dt
+        if (p.hold.miss > 0.45) p.hold = undefined
+      } else {
+        p.hold.miss = 0
         p.hold.t += dt
         if (f && p.hold.key.startsWith('actor:')) {
           const o = f.actors.get(p.hold.key.slice(6))

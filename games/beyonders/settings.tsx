@@ -121,7 +121,8 @@ const groups: [string, Line[]][] = [
       'sit',
       'view',
       'beam',
-      ['1 2 3 4', 'Wave, cheer, dance, salute'],
+      ['1', 'Take your weapon out or hide it'],
+      ['2 3 4 5', 'Wave, cheer, dance, salute'],
     ],
   ],
   [

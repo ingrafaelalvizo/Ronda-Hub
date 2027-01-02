@@ -1,9 +1,26 @@
 import type { Score } from '../../packages/game-sdk'
 import { clamp, num } from '../common/net'
 import { Cave, deck, dice, mix, roomFind, stratumOf, type Haunt, type Link, type V } from './cave'
-import { airAt, B, finds, items, itemIds, limits, metres, minerals, mineralIds, pages, type Find, type Hand, type Item, type Mineral, type Opts } from './data'
+import {
+  airAt,
+  B,
+  finds,
+  items,
+  itemIds,
+  limits,
+  metres,
+  minerals,
+  mineralIds,
+  pages,
+  sights,
+  type Find,
+  type Hand,
+  type Item,
+  type Mineral,
+  type Opts,
+} from './data'
 import { look, type Near, type Target, type Thing } from './focus'
-import { body, bridgeAt, step, type Body, type Dyn, type Move } from './walk'
+import { body, bridgeAt, sheetAt, step, type Body, type Dyn, type Move } from './walk'
 
 export type Stack = { k: Item; n: number; bad: boolean; ok: boolean; left?: number }
 type Act = { k: string; id: string | number; t: number; of: number }
@@ -66,13 +83,24 @@ export type Mob = {
   rand: () => number
 }
 type Swarm = { link: Link; at: number; on: boolean; rest: number; length: number }
-export type Mark = [id: number, x: number, y: number, z: number, nx: number, ny: number, nz: number, turn: number, who: number]
+export type Mark = [
+  id: number,
+  x: number,
+  y: number,
+  z: number,
+  nx: number,
+  ny: number,
+  nz: number,
+  turn: number,
+  who: number,
+]
 type Emit = (e: unknown, to?: string) => void
 
 const r1 = (v: number) => Math.round(v * 10) / 10
 const r2 = (v: number) => Math.round(v * 100) / 100
 const r3 = (v: number) => Math.round(v * 1000) / 1000
-const far = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+const far = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) =>
+  Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 
 export class Sim {
   cave: Cave
@@ -82,6 +110,7 @@ export class Sim {
   gone = new Set<number>()
   ropes = new Map<number, Rope>()
   sound = new Set<number>()
+  seen = new Set<number>() // recorded fossils and animals
   stress = new Map<number, number>()
   things: Thing[] = []
   private speeds = new Map<number, V>()
@@ -118,7 +147,11 @@ export class Sim {
     this.nextQuake = 100 + this.rand() * 50
     const d = saved as { version?: number; depth?: number; worth?: number; trips?: number } | undefined
     const ok = d && typeof d === 'object' && d.version === 1
-    this.record = { depth: ok ? num(d.depth, 0, 1e6) : 0, worth: ok ? num(d.worth, 0, 1e9) : 0, trips: ok ? num(d.trips, 0, 1e9) : 0 }
+    this.record = {
+      depth: ok ? num(d.depth, 0, 1e6) : 0,
+      worth: ok ? num(d.worth, 0, 1e9) : 0,
+      trips: ok ? num(d.trips, 0, 1e9) : 0,
+    }
     this.open(0)
   }
   // Prepare everything that lives in the strata around n.
@@ -133,7 +166,17 @@ export class Sim {
         }
       for (const h of haunts) {
         const rand = dice(mix(this.seed, h.id))
-        const m: Mob = { ...h, n: [0, 1, 0], f: [1, 0, 0], mood: 'lurk', t: rand() * 4, hp: h.kind === 'matriarch' ? 26 : h.kind === 'centipede' ? 14 : 8 * h.size, cool: 4, struck: false, rand }
+        const m: Mob = {
+          ...h,
+          n: [0, 1, 0],
+          f: [1, 0, 0],
+          mood: 'lurk',
+          t: rand() * 4,
+          hp: h.kind === 'matriarch' ? 26 : h.kind === 'centipede' ? 14 : 8 * h.size,
+          cool: 4,
+          struck: false,
+          rand,
+        }
         if (h.kind === 'matriarch') m.size *= 2.1
         if (h.kind === 'spider' || h.kind === 'matriarch' || h.kind === 'centipede') {
           // Start on the ceiling, or high on a wall
@@ -174,28 +217,85 @@ export class Sim {
       old.queue = []
       old.seen = old.ack = 0
       old.name = name
+      // The place they left may be solid rock by now.
+      const friend = this.living.find((c) => c !== old)
+      if (friend && old.st !== 'dead' && this.buried(old.b))
+        old.b = { ...body(...friend.safe), yaw: old.b.yaw }
       return
     }
     const i = this.joined++
     const friend = this.living.sort((a, b) => a.b.y - b.b.y)[0]
     const a = i * 1.35,
-      r = this.cave.strata[0].rooms[0]
-    const spot: V = friend && this.time > 20 ? friend.safe : this.settle(r.x - 1.2 + Math.cos(a) * 2, r.y, r.z - 1.2 + Math.sin(a) * 2)
+      r = this.cave.strata[this.cave.low].rooms[0]
+    const spot: V =
+      friend && (this.time > 20 || this.cave.low)
+        ? friend.safe
+        : this.settle(r.x - 1.2 + Math.cos(a) * 2, r.y, r.z - 1.2 + Math.sin(a) * 2)
     const c: Caver = {
-      id, name, i, b: body(...spot), queue: [], last: { mx: 0, my: 0, yaw: this.outlook(spot), pitch: 0, b: 0 }, ack: 0, seen: 0, credit: 0,
-      hp: 100, breath: limits.breath, st: 'up', left: 0, cause: '', lamp: true, dark: false, mask: false, hand: 'pick', bag: [], ore: {},
-      swing: 0, hits: 0, held: 0, boom: 0, cold: 0, quiet: 9, safe: spot, deep: 0, worth: 0, saves: 0, swarmed: 0, gone: false, hurtAt: -9,
+      id,
+      name,
+      i,
+      b: body(...spot),
+      queue: [],
+      last: { mx: 0, my: 0, yaw: this.outlook(spot), pitch: 0, b: 0 },
+      ack: 0,
+      seen: 0,
+      credit: 0,
+      hp: 100,
+      breath: limits.breath,
+      st: 'up',
+      left: 0,
+      cause: '',
+      lamp: true,
+      dark: false,
+      mask: false,
+      hand: 'pick',
+      bag: [],
+      ore: {},
+      swing: 0,
+      hits: 0,
+      held: 0,
+      boom: 0,
+      cold: 0,
+      quiet: 9,
+      safe: spot,
+      deep: 0,
+      worth: 0,
+      saves: 0,
+      swarmed: 0,
+      gone: false,
+      hurtAt: -9,
     }
     c.b.yaw = c.last.yaw
     this.equip(c)
     this.all.set(id, c)
     this.open(this.cave.stratumAt(c.b.y))
   }
+  private buried(b: { x: number; y: number; z: number }) {
+    return this.cave.field(b.x, b.y + 0.7, b.z) < 0
+  }
   private equip(c: Caver) {
     const kit: [Item, number][] =
       this.opts.kit === 'light'
-        ? [['pick', 1], ['knife', 1], ['rope', 1], ['glow', 3], ['battery', 1]]
-        : [['pick', 1], ['knife', 1], ['rope', 3], ['flare', 3], ['glow', 6], ['medkit', 1], ['battery', 2], ['mask', 1], ['filter', 1], ['ration', 2]]
+        ? [
+            ['pick', 1],
+            ['knife', 1],
+            ['rope', 1],
+            ['glow', 3],
+            ['battery', 1],
+          ]
+        : [
+            ['pick', 1],
+            ['knife', 1],
+            ['rope', 3],
+            ['flare', 3],
+            ['glow', 6],
+            ['medkit', 1],
+            ['battery', 2],
+            ['mask', 1],
+            ['filter', 1],
+            ['ration', 2],
+          ]
     c.bag = []
     for (const [k, n] of kit) this.give(c, k, n)
   }
@@ -261,10 +361,20 @@ export class Sim {
     if (a.type === 'move') {
       if (!Array.isArray(a.s)) return
       for (const q of a.s.slice(0, 12)) {
-        if (!Array.isArray(q) || !Number.isSafeInteger(q[0]) || q[0] <= c.seen || q[0] > c.seen + 1e6) continue
+        if (!Array.isArray(q) || !Number.isSafeInteger(q[0]) || q[0] <= c.seen || q[0] > c.seen + 1e6)
+          continue
         c.seen = q[0]
         if (c.queue.length < 30)
-          c.queue.push([q[0], { mx: num(q[1]), my: num(q[2]), yaw: num(q[3], -1e5, 1e5), pitch: num(q[4], -1.5, 1.5), b: Math.floor(num(q[5], 0, 63)) }])
+          c.queue.push([
+            q[0],
+            {
+              mx: num(q[1]),
+              my: num(q[2]),
+              yaw: num(q[3], -1e5, 1e5),
+              pitch: num(q[4], -1.5, 1.5),
+              b: Math.floor(num(q[5], 0, 63)),
+            },
+          ])
       }
       return
     }
@@ -322,7 +432,8 @@ export class Sim {
         return
       case 'test': {
         const s = k && this.stack(c, k)
-        if (s && items[s.k].gear && (!s.ok || s.bad) && c.act?.k !== 'check') c.act = { k: 'check', id: s.k, t: 0, of: s.ok ? 2.4 : 1.3 }
+        if (s && items[s.k].gear && (!s.ok || s.bad) && c.act?.k !== 'check')
+          c.act = { k: 'check', id: s.k, t: 0, of: s.ok ? 2.4 : 1.3 }
         return
       }
       case 'drop': {
@@ -345,9 +456,23 @@ export class Sim {
         const eye = this.eye(c),
           t = this.cave.ray(...eye.p, ...eye.d, 3.2, true)
         if (t === Infinity || this.marks.length > 120) return
-        const p: V = [eye.p[0] + eye.d[0] * (t - 0.04), eye.p[1] + eye.d[1] * (t - 0.04), eye.p[2] + eye.d[2] * (t - 0.04)],
+        const p: V = [
+            eye.p[0] + eye.d[0] * (t - 0.04),
+            eye.p[1] + eye.d[1] * (t - 0.04),
+            eye.p[2] + eye.d[2] * (t - 0.04),
+          ],
           n = this.cave.normal(...p)
-        this.marks.push([this.next++, r2(p[0]), r2(p[1]), r2(p[2]), r2(n[0]), r2(n[1]), r2(n[2]), r2(c.b.yaw), c.i])
+        this.marks.push([
+          this.next++,
+          r2(p[0]),
+          r2(p[1]),
+          r2(p[2]),
+          r2(n[0]),
+          r2(n[1]),
+          r2(n[2]),
+          r2(c.b.yaw),
+          c.i,
+        ])
         this.at('chalk', { x: p[0], y: p[1], z: p[2] })
         return
       }
@@ -361,11 +486,24 @@ export class Sim {
   }
   private eye(c: Caver): { p: V; d: V } {
     const q = Math.cos(c.b.pitch)
-    return { p: [c.b.x, c.b.y + c.b.h - 0.14, c.b.z], d: [-Math.sin(c.b.yaw) * q, Math.sin(c.b.pitch), -Math.cos(c.b.yaw) * q] }
+    return {
+      p: [c.b.x, c.b.y + c.b.h - 0.14, c.b.z],
+      d: [-Math.sin(c.b.yaw) * q, Math.sin(c.b.pitch), -Math.cos(c.b.yaw) * q],
+    }
   }
   private toss(c: Caver, k: Thing['k'], item: string | undefined, speed: number, n = 1) {
     const e = this.eye(c)
-    const t: Thing = { id: this.next++, k, item, n, x: e.p[0] + e.d[0] * 0.3, y: e.p[1] - 0.1 + e.d[1] * 0.3, z: e.p[2] + e.d[2] * 0.3, v: 0, t: 0 }
+    const t: Thing = {
+      id: this.next++,
+      k,
+      item,
+      n,
+      x: e.p[0] + e.d[0] * 0.3,
+      y: e.p[1] - 0.1 + e.d[1] * 0.3,
+      z: e.p[2] + e.d[2] * 0.3,
+      v: 0,
+      t: 0,
+    }
     this.things.push(t)
     this.speeds.set(t.id, [e.d[0] * speed + c.b.vx, e.d[1] * speed + 1.6, e.d[2] * speed + c.b.vz])
     if (this.things.length > 70) {
@@ -376,9 +514,19 @@ export class Sim {
   }
   near(c: Caver): Near {
     return {
-      cave: this.cave, gone: this.gone, moved: this.dyn.moved, broken: this.dyn.broken, ropes: this.ropes, sound: this.sound,
-      others: this.living.filter((o) => o !== c).map((o) => ({ id: o.id, name: o.name, st: o.st, x: o.b.x, y: o.b.y, z: o.b.z, h: o.b.h })),
-      things: this.things, hand: c.hand, has: (i) => !!this.stack(c, i),
+      cave: this.cave,
+      gone: this.gone,
+      moved: this.dyn.moved,
+      broken: this.dyn.broken,
+      ropes: this.ropes,
+      sound: this.sound,
+      seen: this.seen,
+      others: this.living
+        .filter((o) => o !== c)
+        .map((o) => ({ id: o.id, name: o.name, st: o.st, x: o.b.x, y: o.b.y, z: o.b.z, h: o.b.h })),
+      things: this.things,
+      hand: c.hand,
+      has: (i) => !!this.stack(c, i),
     }
   }
 
@@ -413,7 +561,8 @@ export class Sim {
     c.boom = 0
     c.b.on = 0
     this.at('dead', c.b, { who: c.id, name: c.name, cause })
-    for (const o of this.all.values()) if (far(o.b, c.b) >= 90) this.emit({ type: 'lost', name: c.name, cause }, o.id)
+    for (const o of this.all.values())
+      if (far(o.b, c.b) >= 90) this.emit({ type: 'lost', name: c.name, cause }, o.id)
     // The pack stays with the body
     for (const s of c.bag.slice(0, 9)) {
       const t = this.toss(c, 'item', s.k, 1.5, s.n)
@@ -459,8 +608,10 @@ export class Sim {
       const t = clamp(bridgeAt(e, x, z) ?? -1, -1, 1)
       if (t >= 0 && Math.abs(deck(e, t) - y) < 4) this.collapse(e.id)
     }
+    for (const e of this.cave.sheets.values())
+      if (Math.abs(e.y - y) < 5 && Math.hypot(e.x - x, e.z - z) < e.r + 4) this.shatter(e.id)
     const s = this.cave.stratumAt(y)
-    for (let i = Math.max(0, s - 1); i <= s + 1; i++)
+    for (let i = Math.max(this.cave.low, s - 1); i <= s + 1; i++)
       for (const o of this.cave.dress(i).props) {
         if (Math.hypot(o.x - x, o.y - y, o.z - z) > 3.2 || this.gone.has(o.id)) continue
         if (o.kind === 'ore') {
@@ -474,7 +625,17 @@ export class Sim {
     }
   }
   private drop(k: Thing['k'], item: string, p: { x: number; y: number; z: number; n?: V }, n = 1) {
-    const t: Thing = { id: this.next++, k, item, n, x: p.x + (p.n?.[0] ?? 0) * 0.3, y: p.y + (p.n?.[1] ?? 0) * 0.3 + 0.1, z: p.z + (p.n?.[2] ?? 0) * 0.3, v: 0, t: 0 }
+    const t: Thing = {
+      id: this.next++,
+      k,
+      item,
+      n,
+      x: p.x + (p.n?.[0] ?? 0) * 0.3,
+      y: p.y + (p.n?.[1] ?? 0) * 0.3 + 0.1,
+      z: p.z + (p.n?.[2] ?? 0) * 0.3,
+      v: 0,
+      t: 0,
+    }
     this.things.push(t)
     this.speeds.set(t.id, [(p.n?.[0] ?? 0) * 1.5, 1.5, (p.n?.[2] ?? 0) * 1.5])
   }
@@ -483,6 +644,74 @@ export class Sim {
     if (!e || this.dyn.broken.has(id)) return
     this.dyn.broken.add(id)
     this.at('bridge', { x: (e.a[0] + e.b[0]) / 2, y: e.a[1], z: (e.a[2] + e.b[2]) / 2 }, { id })
+  }
+  private shatter(id: number) {
+    const e = this.cave.sheets.get(id)
+    if (!e || this.dyn.broken.has(id)) return
+    this.dyn.broken.add(id)
+    this.stress.delete(id)
+    this.at('ice', e, { id, r: r1(e.r) })
+    if (e.kind === 'lake')
+      for (const c of this.living)
+        if (Math.hypot(c.b.x - e.x, c.b.z - e.z) < e.r && Math.abs(c.b.y - e.y) < 0.5) {
+          // The cold takes the breath away.
+          c.breath *= 0.55
+          c.cold += 5
+        }
+    // The crack runs up the walls and shakes icicles loose.
+    for (const c of this.living) if (far(c.b, e) < e.r + 3 && this.rand() < 0.7) this.loosen(c, 0.9)
+  }
+  // Weight on the ice. Four times a second, for everyone.
+  private thin() {
+    for (const e of this.cave.sheets.values()) {
+      if (this.dyn.broken.has(e.id) || !this.awake.has(e.s)) continue
+      let push = 0,
+        who: Caver | undefined,
+        count = 0
+      for (const c of this.living) {
+        if (sheetAt(this.cave, this.dyn, c.b) === e) {
+          const v = Math.hypot(c.b.vx, c.b.vz)
+          // Lying flat spreads the weight. Standing still on a crack does not save anyone.
+          push +=
+            (c.b.h < 1.2 ? 0.012 : v > 3.6 ? 0.2 : v > 0.5 ? 0.07 : 0.035) * (0.75 + this.weight(c) / 60)
+          who ??= c
+          count++
+        } else if (
+          c.b.swim &&
+          c.b.y < e.y - 0.3 &&
+          c.b.y + c.b.h > e.y - 0.3 &&
+          Math.hypot(c.b.x - e.x, c.b.z - e.z) < e.r
+        ) {
+          // Hammering at the lid from below
+          push += 0.3
+          who ??= c
+        }
+      }
+      const was = this.stress.get(e.id) ?? 0
+      if (!who) {
+        // Cracks never heal. The ice only stops moving.
+        continue
+      }
+      // Ice is never the same twice: most steps do nothing, some do far too much.
+      const luck = this.rand() < 0.16 ? 1 + this.rand() * 2.6 : 0.5 + this.rand() * 0.6
+      this.strain(
+        e.id,
+        (push * luck * (count > 1 ? 1.5 : 1) * (this.quake > 0 ? 3 : 1) * this.risk) / e.thick / 2.1,
+        who.b,
+        was,
+      )
+    }
+  }
+  private strain(
+    id: number,
+    by: number,
+    p: { x: number; y: number; z: number },
+    was = this.stress.get(id) ?? 0,
+  ) {
+    const now = was + by
+    this.stress.set(id, now)
+    if (now >= 1) return this.shatter(id)
+    if (Math.floor(now * 5) > Math.floor(was * 5)) this.at('crack', p, { id, p: r2(now) })
   }
   private snap(id: number) {
     const d = this.cave.drops.get(id)
@@ -538,7 +767,16 @@ export class Sim {
         m.b &= ~(B.use | B.hit | B.test)
       }
       const on = c.b.on
-      step(c.b, c.act && c.act.k !== 'mine' && c.act.k !== 'check' && c.act.k !== 'battery' ? { ...m, mx: m.mx * 0.15, my: m.my * 0.15, b: m.b & ~(B.jump | B.run) } : m, dt, this.cave, this.dyn, c.st === 'down')
+      step(
+        c.b,
+        c.act && c.act.k !== 'mine' && c.act.k !== 'check' && c.act.k !== 'battery'
+          ? { ...m, mx: m.mx * 0.15, my: m.my * 0.15, b: m.b & ~(B.jump | B.run) }
+          : m,
+        dt,
+        this.cave,
+        this.dyn,
+        c.st === 'down',
+      )
       if (on && !c.b.on) c.b.air = 0
       if (c.b.hit) {
         this.landed(c, c.b.hit)
@@ -615,6 +853,8 @@ export class Sim {
   }
   private landed(c: Caver, v: number) {
     this.at('land', c.b, { v: r1(v), who: c.id })
+    const ice = sheetAt(this.cave, this.dyn, c.b)
+    if (ice) this.strain(ice.id, (v * 0.03) / ice.thick, c.b)
     if (v < 9.2) return
     const n = (v - 9.2) ** 1.35 * 5.4
     if (v > 27 && c.st === 'up') {
@@ -658,12 +898,17 @@ export class Sim {
       const held = c.hand !== 'hands' ? this.stack(c, c.hand) : undefined
       const gear = !rope && held && items[held.k].gear && (!held.ok || held.bad) ? held : undefined
       if (!rope && !gear) {
-        if (fresh & B.test) this.tell(c, held && items[held.k].gear ? 'Tested. It is fine' : 'Nothing to test here')
+        if (fresh & B.test)
+          this.tell(c, held && items[held.k].gear ? 'Tested. It is fine' : 'Nothing to test here')
         c.act = undefined
         return
       }
       const key = rope ? rope.id : gear!.k
-      const known = rope ? (rope.kind === 'climb' ? this.ropes.get(rope.id as number)?.tested : false) : gear!.ok
+      const known = rope
+        ? rope.kind === 'climb'
+          ? this.ropes.get(rope.id as number)?.tested
+          : false
+        : gear!.ok
       if (c.act?.k !== 'test' || c.act.id !== key) c.act = { k: 'test', id: key, t: 0, of: known ? 2.4 : 1.3 }
       c.act.t += dt
       if (c.act.t < c.act.of) return
@@ -674,14 +919,26 @@ export class Sim {
         this.sound.add(e.id)
         const risky = e.rot > 0.45
         this.at('tested', c.b, { ok: !risky })
-        return this.tell(c, risky ? 'The planks are rotten. Hold C and cross one at a time' : e.gap ? 'The wood is sound, but there is a hole. Run and jump' : 'The bridge is sound', risky ? 'bad' : 'good')
+        return this.tell(
+          c,
+          risky
+            ? 'The planks are rotten. Hold C and cross one at a time'
+            : e.gap
+              ? 'The wood is sound, but there is a hole. Run and jump'
+              : 'The bridge is sound',
+          risky ? 'bad' : 'good',
+        )
       }
       const r = this.ropes.get(rope!.id as number)
       if (!r) return
       if (!r.tested) {
         r.tested = true
         this.at('tested', c.b, { ok: !r.bad })
-        this.tell(c, r.bad ? 'The knot slips! Hold T again to tie it properly' : 'The rope holds', r.bad ? 'bad' : 'good')
+        this.tell(
+          c,
+          r.bad ? 'The knot slips! Hold T again to tie it properly' : 'The rope holds',
+          r.bad ? 'bad' : 'good',
+        )
       } else {
         r.bad = false
         this.at('tested', c.b, { ok: true })
@@ -771,7 +1028,9 @@ export class Sim {
     c.b.energy = Math.max(0, c.b.energy - 0.015)
     const e = this.eye(c)
     const mob = this.mobs
-      .filter((o) => this.awake.has(stratumOf(o.id)) && o.mood !== 'dead' && o.kind !== 'bats' && o.kind !== 'olm')
+      .filter(
+        (o) => this.awake.has(stratumOf(o.id)) && o.mood !== 'dead' && o.kind !== 'bats' && o.kind !== 'olm',
+      )
       .map((o) => {
         const v: V = [o.x - e.p[0], o.y - e.p[1], o.z - e.p[2]],
           d = Math.hypot(...v)
@@ -806,7 +1065,22 @@ export class Sim {
         this.at('snapped', c.b, { who: c.id })
         this.tell(c, 'The pickaxe head came off! Hold T to fix it', 'bad')
       }
-    } else if (this.cave.ray(...e.p, ...e.d, 1.9, true) !== Infinity) this.at('clink', { x: e.p[0] + e.d[0] * 1.6, y: e.p[1] + e.d[1] * 1.6, z: e.p[2] + e.d[2] * 1.6 })
+    } else if (this.chop(c, e.p, e.d)) return
+    else if (this.cave.ray(...e.p, ...e.d, 1.9, true) !== Infinity)
+      this.at('clink', { x: e.p[0] + e.d[0] * 1.6, y: e.p[1] + e.d[1] * 1.6, z: e.p[2] + e.d[2] * 1.6 })
+  }
+  // A pickaxe opens ice, also the ice you stand on.
+  private chop(c: Caver, p: V, d: V) {
+    for (const e of this.cave.sheets.values()) {
+      if (this.dyn.broken.has(e.id) || Math.abs(d[1]) < 0.05) continue
+      const t = (e.y - p[1]) / d[1]
+      if (t < 0 || t > 2.3 || Math.hypot(p[0] + d[0] * t - e.x, p[2] + d[2] * t - e.z) > e.r) continue
+      const at = { x: p[0] + d[0] * t, y: e.y, z: p[2] + d[2] * t }
+      this.at('clink', at, { ice: 1 })
+      this.strain(e.id, 0.14 + this.rand() * 0.16, at)
+      return true
+    }
+    return false
   }
   private checked(c: Caver, s?: Stack) {
     if (!s) return
@@ -814,7 +1088,13 @@ export class Sim {
     if (!s.ok) {
       s.ok = true
       this.at('tested', c.b, { ok: !s.bad })
-      this.tell(c, s.bad ? `${name}: ${gear!.charAt(0).toLowerCase() + gear!.slice(1)}. Hold T again to fix it` : `${name}: works`, s.bad ? 'bad' : 'good')
+      this.tell(
+        c,
+        s.bad
+          ? `${name}: ${gear!.charAt(0).toLowerCase() + gear!.slice(1)}. Hold T again to fix it`
+          : `${name}: works`,
+        s.bad ? 'bad' : 'good',
+      )
     } else if (s.bad) {
       s.bad = false
       this.at('tested', c.b, { ok: true })
@@ -828,7 +1108,8 @@ export class Sim {
     this.worth += v
     this.emit({ type: 'got', m, v, n }, c.id)
     const kg = this.weight(c)
-    if (kg > limits.carry && kg - minerals[m].weight * n <= limits.carry) this.tell(c, 'Your pack is too heavy. Drop something with Tab', 'bad')
+    if (kg > limits.carry && kg - minerals[m].weight * n <= limits.carry)
+      this.tell(c, 'Your pack is too heavy. Drop something with Tab', 'bad')
   }
   private use(c: Caver, t: Target) {
     switch (t.kind) {
@@ -852,6 +1133,17 @@ export class Sim {
         if (!k) return this.tell(c, 'Nothing but bones')
         this.give(c, k)
         return this.emit({ type: 'found', k, n: 1 }, c.id)
+      }
+      case 'sight': {
+        const k = t.prop.sight!,
+          first = !this.found.has(k)
+        this.seen.add(t.id)
+        this.at(t.photo ? 'photo' : 'brushed', t.prop, { id: t.id, k })
+        if (first) return this.discover(k, c)
+        const v = Math.round(finds[k][2] * 0.25)
+        this.worth += v
+        c.worth += v
+        return this.emit({ type: 'got', m: k, v, n: 1 }, c.id)
       }
       case 'page':
         this.gone.add(t.id)
@@ -894,7 +1186,12 @@ export class Sim {
       case 'rope': {
         const s = this.stack(c, 'rope')
         if (!s || this.ropes.has(t.id)) return
-        this.ropes.set(t.id, { bad: s.bad || this.rand() < 0.14 * this.risk, tested: false, mine: true, age: 0 })
+        this.ropes.set(t.id, {
+          bad: s.bad || this.rand() < 0.14 * this.risk,
+          tested: false,
+          mine: true,
+          age: 0,
+        })
         this.dyn.ropes.add(t.id)
         this.spend(c, 'rope')
         this.at('rope', t, { id: t.id })
@@ -958,10 +1255,14 @@ export class Sim {
       }
     }
     this.open(low)
+    this.thin()
+    this.close()
     // Old wood
     for (const e of this.cave.bridges.values()) {
       if (this.dyn.broken.has(e.id)) continue
-      const on = this.living.filter((c) => c.b.ground && Math.abs(c.b.y - e.a[1]) < 2 && bridgeAt(e, c.b.x, c.b.z) !== undefined)
+      const on = this.living.filter(
+        (c) => c.b.ground && Math.abs(c.b.y - e.a[1]) < 2 && bridgeAt(e, c.b.x, c.b.z) !== undefined,
+      )
       if (!on.length) {
         const s = this.stress.get(e.id)
         if (s) this.stress.set(e.id, Math.max(0, s - 0.05))
@@ -972,12 +1273,47 @@ export class Sim {
         const v = Math.hypot(c.b.vx, c.b.vz)
         push += c.b.h < 1.2 ? 0.02 : v > 3.6 ? 0.3 : v > 0.5 ? 0.11 : 0.03
       }
-      push *= (on.length > 1 ? 1.6 : 1) * (this.quake > 0 ? 3 : 1) * Math.max(0, e.rot - 0.3) * 1.5 * this.risk
+      push *=
+        (on.length > 1 ? 1.6 : 1) * (this.quake > 0 ? 3 : 1) * Math.max(0, e.rot - 0.3) * 1.5 * this.risk
       const was = this.stress.get(e.id) ?? 0,
         now = was + push
       this.stress.set(e.id, now)
       if (Math.floor(now * 4) > Math.floor(was * 4)) this.at('creak', on[0].b, { loud: now })
       if (now > 1) this.collapse(e.id)
+    }
+  }
+  // Once everybody is far enough down, the way up falls in behind the last caver. There is always some room to turn back.
+  private closing = 0
+  private close() {
+    if (!this.living.length) return
+    const last = Math.min(...this.living.map((c) => this.cave.stratumAt(c.b.y)))
+    if (this.closing) {
+      if (this.time < this.closing) return
+      this.closing = 0
+      if (last - 2 <= this.cave.low) return
+      const n = last - 2,
+        gate = this.cave.strata[n].rooms[0]
+      this.cave.forget(n)
+      const old = (id: number) => stratumOf(id) < n
+      this.mobs = this.mobs.filter((m) => !old(m.id))
+      for (const k of this.swarms.keys()) if (old(k)) this.swarms.delete(k)
+      for (const k of [...this.ropes.keys()])
+        if (!this.cave.drops.has(k)) {
+          this.ropes.delete(k)
+          this.dyn.ropes.delete(k)
+        }
+      for (const set of [this.gone, this.seen, this.sound, this.dyn.broken, this.dyn.moved])
+        for (const k of set) if (old(k)) set.delete(k)
+      for (const map of [this.stress, this.ores]) for (const k of map.keys()) if (old(k)) map.delete(k)
+      this.things = this.things.filter((t) => this.cave.field(t.x, t.y, t.z) > -0.5)
+      for (const k of this.speeds.keys()) if (!this.things.some((t) => t.id === k)) this.speeds.delete(k)
+      this.marks = this.marks.filter((m) => this.cave.field(m[1], m[2], m[3]) > -0.5)
+      for (const c of this.all.values())
+        this.emit({ type: 'sealed', n, y: r1(gate.y + gate.ry), gap: r1(gate.y + gate.ry - c.b.y) }, c.id)
+    } else if (last - this.cave.low >= 5) {
+      // The groan comes first.
+      this.closing = this.time + 3
+      for (const c of this.all.values()) this.emit({ type: 'groan' }, c.id)
     }
   }
   private return(room: number, c: Caver) {
@@ -1012,7 +1348,8 @@ export class Sim {
       this.warn -= dt
       if (this.warn <= 0) {
         this.quake = 3.6 + this.power * 3
-        for (const c of this.all.values()) this.emit({ type: 'quake', p: r2(this.power), t: r1(this.quake) }, c.id)
+        for (const c of this.all.values())
+          this.emit({ type: 'quake', p: r2(this.power), t: r1(this.quake) }, c.id)
       }
     } else if (this.quake > 0) {
       this.quake -= dt
@@ -1045,7 +1382,16 @@ export class Sim {
       const r = this.rocks[i]
       if ((r.t -= dt) > 0) continue
       this.rocks.splice(i, 1)
-      const t: Thing = { id: this.next++, k: 'rock', x: r.x, y: r.y - 0.4, z: r.z, v: 0, t: 0, n: 0.25 + this.rand() * 0.4 }
+      const t: Thing = {
+        id: this.next++,
+        k: 'rock',
+        x: r.x,
+        y: r.y - 0.4,
+        z: r.z,
+        v: 0,
+        t: 0,
+        n: 0.25 + this.rand() * 0.4,
+      }
       this.things.push(t)
       this.speeds.set(t.id, [0, -1, 0])
     }
@@ -1115,7 +1461,12 @@ export class Sim {
         this.blast(t.x, t.y, t.z)
         return
       }
-      if ((t.k === 'rock' && t.t > 7) || (t.k === 'flare' && t.t > (t.v ? 50 : 6)) || (t.k === 'glow' && t.t > 900) || t.y < this.cave.strata[this.ready].last.floor - 80) {
+      if (
+        (t.k === 'rock' && t.t > 7) ||
+        (t.k === 'flare' && t.t > (t.v ? 50 : 6)) ||
+        (t.k === 'glow' && t.t > 900) ||
+        t.y < this.cave.strata[this.ready].last.floor - 80
+      ) {
         this.things.splice(i, 1)
         this.speeds.delete(t.id)
       }
@@ -1132,7 +1483,14 @@ export class Sim {
       if (!link?.swarm) continue
       let s = this.swarms.get(link.id)
       if (!s) {
-        const length = link.path.reduce((l, p, i) => (i ? l + Math.hypot(p[0] - link.path[i - 1][0], p[1] - link.path[i - 1][1], p[2] - link.path[i - 1][2]) : 0), 0)
+        const length = link.path.reduce(
+          (l, p, i) =>
+            i
+              ? l +
+                Math.hypot(p[0] - link.path[i - 1][0], p[1] - link.path[i - 1][1], p[2] - link.path[i - 1][2])
+              : 0,
+          0,
+        )
         this.swarms.set(link.id, (s = { link, at: length * 0.5, on: false, rest: 0, length }))
       }
       const u = this.along(link, c.b)
@@ -1145,7 +1503,9 @@ export class Sim {
     for (const s of this.swarms.values()) {
       s.rest -= dt
       if (!s.on) continue
-      const inside = this.living.filter((c) => this.cave.where(c.b.x, c.b.y + 0.4, c.b.z).link === s.link).map((c) => ({ c, u: this.along(s.link, c.b) }))
+      const inside = this.living
+        .filter((c) => this.cave.where(c.b.x, c.b.y + 0.4, c.b.z).link === s.link)
+        .map((c) => ({ c, u: this.along(s.link, c.b) }))
       const p = this.point(s.link, s.at)
       if (!inside.length || this.bright(...p, 5)) {
         s.on = false
@@ -1154,7 +1514,8 @@ export class Sim {
       }
       const prey = inside.reduce((a, b) => (Math.abs(b.u - s.at) < Math.abs(a.u - s.at) ? b : a))
       s.at += clamp(prey.u - s.at, -1, 1) * 1.2 * Math.sqrt(this.risk) * dt
-      for (const { c, u } of inside) if (Math.abs(u - s.at) < 1.5) this.hurt(c, dt * 6.5 * this.risk, 'The swarm')
+      for (const { c, u } of inside)
+        if (Math.abs(u - s.at) < 1.5) this.hurt(c, dt * 6.5 * this.risk, 'The swarm')
     }
   }
   private along(l: Link, p: { x: number; y: number; z: number }) {
@@ -1239,12 +1600,19 @@ export class Sim {
     const r = this.cave.rooms.get(m.room)!,
       a = m.rand() * 6.28,
       d = 0.5 + m.rand() * 0.6
-    return [r.x + Math.cos(a) * r.rx * d, r.y + r.ry * lift * (m.rand() * 1.6 - 0.6), r.z + Math.sin(a) * r.rz * d]
+    return [
+      r.x + Math.cos(a) * r.rx * d,
+      r.y + r.ry * lift * (m.rand() * 1.6 - 0.6),
+      r.z + Math.sin(a) * r.rz * d,
+    ]
   }
   private mob(m: Mob, dt: number) {
     m.t += dt
     const r = this.cave.rooms.get(m.room)!
-    const here = this.living.filter((c) => Math.hypot((c.b.x - r.x) / (r.rx + 3), (c.b.y - r.y) / (r.ry + 4), (c.b.z - r.z) / (r.rz + 3)) < 1)
+    const here = this.living.filter(
+      (c) =>
+        Math.hypot((c.b.x - r.x) / (r.rx + 3), (c.b.y - r.y) / (r.ry + 4), (c.b.z - r.z) / (r.rz + 3)) < 1,
+    )
     if (m.kind === 'olm') {
       const p = r.pool
       if (!p) return
@@ -1272,7 +1640,18 @@ export class Sim {
       const e = this.eye(c).d
       return (v[0] * e[0] + v[1] * e[1] + v[2] * e[2]) / d > 0.86
     }
-    for (const c of here) if (far(m, c.b) < 13 && sees(c)) this.discover(m.kind === 'centipede' ? 'centipede' : m.kind === 'cricket' ? 'cricket' : m.kind === 'matriarch' ? 'matriarch' : 'spider', c)
+    for (const c of here)
+      if (far(m, c.b) < 13 && sees(c))
+        this.discover(
+          m.kind === 'centipede'
+            ? 'centipede'
+            : m.kind === 'cricket'
+              ? 'cricket'
+              : m.kind === 'matriarch'
+                ? 'matriarch'
+                : 'spider',
+          c,
+        )
     if (m.kind === 'cricket') {
       const near = here.find((c) => far(m, c.b) < 3.2)
       if (near && m.mood !== 'flee') {
@@ -1296,7 +1675,9 @@ export class Sim {
     }
     if (m.kind === 'centipede') {
       // It never stops walking. Loud cavers bend its path.
-      const loud = here.filter((c) => c.quiet < 0.8 && c.st === 'up').sort((a, b) => far(m, a.b) - far(m, b.b))[0]
+      const loud = here
+        .filter((c) => c.quiet < 0.8 && c.st === 'up')
+        .sort((a, b) => far(m, a.b) - far(m, b.b))[0]
       if (!m.to || m.t > 7 || Math.hypot(m.to[0] - m.x, m.to[1] - m.y, m.to[2] - m.z) < 2) {
         m.to = this.wander(m, 0.8)
         m.t = 0
@@ -1424,7 +1805,16 @@ export class Sim {
   }
   private bite(m: Mob, c: Caver, n: number) {
     this.at('bite', c.b, { who: c.id, s: r1(m.size) })
-    this.hurt(c, n * Math.sqrt(this.risk), m.kind === 'centipede' ? 'A giant centipede' : m.kind === 'matriarch' ? 'The matriarch' : 'A cave spider', m)
+    this.hurt(
+      c,
+      n * Math.sqrt(this.risk),
+      m.kind === 'centipede'
+        ? 'A giant centipede'
+        : m.kind === 'matriarch'
+          ? 'The matriarch'
+          : 'A cave spider',
+      m,
+    )
     const l = Math.hypot(c.b.x - m.x, c.b.z - m.z) || 1
     c.b.vx += ((c.b.x - m.x) / l) * 5
     c.b.vz += ((c.b.z - m.z) / l) * 5
@@ -1443,7 +1833,16 @@ export class Sim {
       near = (i: number) => Math.abs(stratumOf(i) - s) <= 2,
       b = c.b
     const close = (p: { x: number; y: number; z: number }, d: number) => far(p, f.b) < d
-    type Loose = [id: number, k: Thing['k'], item: string, n: number, x: number, y: number, z: number, v: number]
+    type Loose = [
+      id: number,
+      k: Thing['k'],
+      item: string,
+      n: number,
+      x: number,
+      y: number,
+      z: number,
+      v: number,
+    ]
     type Triple = [number, number, number]
     return {
       t: r2(this.time),
@@ -1452,41 +1851,152 @@ export class Sim {
       best: Math.round(this.record.depth),
       worth: this.worth,
       found: [...this.found.keys()],
+      low: this.cave.low,
+      seen: [...this.seen].filter(near),
+      cracks: [...this.stress]
+        .filter(([i]) => near(i) && this.cave.sheets.has(i))
+        .map(([i, k]) => [i, r2(k)] as [number, number]),
       quake: this.quake > 0 ? r2(this.power) : 0,
       over: !!this.over,
       me: {
-        b: { ...b, x: r3(b.x), y: r3(b.y), z: r3(b.z), vx: r3(b.vx), vy: r3(b.vy), vz: r3(b.vz), h: r3(b.h), yaw: r3(b.yaw), pitch: r3(b.pitch), energy: r3(b.energy), stun: r2(b.stun), air: r3(b.air), load: r3(b.load) },
-        ack: c.ack, hp: r1(c.hp), breath: r1(c.breath), st: c.st, left: r1(c.left), cause: c.cause, lamp: c.lamp && !c.dark, dark: c.dark, mask: c.mask,
-        air: r2(this.air(c)), hand: c.hand, bag: c.bag.map((q) => ({ ...q, bad: q.ok && q.bad, left: q.left === undefined ? undefined : Math.round(q.left) })),
-        ore: c.ore, kg: r1(this.weight(c)), act: c.act && { k: c.act.k, p: r2(c.act.t / c.act.of) }, boom: r1(c.boom), deep: Math.round(c.deep), worth: c.worth, i: c.i, watch: f.id,
+        b: {
+          ...b,
+          x: r3(b.x),
+          y: r3(b.y),
+          z: r3(b.z),
+          vx: r3(b.vx),
+          vy: r3(b.vy),
+          vz: r3(b.vz),
+          h: r3(b.h),
+          yaw: r3(b.yaw),
+          pitch: r3(b.pitch),
+          energy: r3(b.energy),
+          stun: r2(b.stun),
+          air: r3(b.air),
+          load: r3(b.load),
+        },
+        ack: c.ack,
+        hp: r1(c.hp),
+        breath: r1(c.breath),
+        st: c.st,
+        left: r1(c.left),
+        cause: c.cause,
+        lamp: c.lamp && !c.dark,
+        dark: c.dark,
+        mask: c.mask,
+        air: r2(this.air(c)),
+        hand: c.hand,
+        bag: c.bag.map((q) => ({
+          ...q,
+          bad: q.ok && q.bad,
+          left: q.left === undefined ? undefined : Math.round(q.left),
+        })),
+        ore: c.ore,
+        kg: r1(this.weight(c)),
+        act: c.act && { k: c.act.k, p: r2(c.act.t / c.act.of) },
+        boom: r1(c.boom),
+        deep: Math.round(c.deep),
+        worth: c.worth,
+        i: c.i,
+        watch: f.id,
       },
       a: [...this.all.values()]
         .filter((o) => o !== c && !o.gone)
         .map((o) => ({
-          id: o.id, name: o.name, i: o.i, st: o.st, x: r2(o.b.x), y: r2(o.b.y), z: r2(o.b.z), yaw: r2(o.b.yaw), pitch: r2(o.b.pitch), h: r2(o.b.h), on: o.b.on, swim: o.b.swim, air: o.b.air > 0.2 ? 1 : 0,
-          hand: o.hand, lamp: o.lamp && !o.dark ? 1 : 0, mask: o.mask ? 1 : 0, hits: o.hits, hp: Math.round(o.hp), left: Math.ceil(o.left), stun: o.b.stun > 0 ? 1 : 0, act: o.act?.k, boom: o.boom > 0 ? 1 : 0,
-          deep: Math.round(o.deep), worth: o.worth, saves: o.saves, cause: o.cause,
+          id: o.id,
+          name: o.name,
+          i: o.i,
+          st: o.st,
+          x: r2(o.b.x),
+          y: r2(o.b.y),
+          z: r2(o.b.z),
+          yaw: r2(o.b.yaw),
+          pitch: r2(o.b.pitch),
+          h: r2(o.b.h),
+          on: o.b.on,
+          swim: o.b.swim,
+          air: o.b.air > 0.2 ? 1 : 0,
+          hand: o.hand,
+          lamp: o.lamp && !o.dark ? 1 : 0,
+          mask: o.mask ? 1 : 0,
+          hits: o.hits,
+          hp: Math.round(o.hp),
+          left: Math.ceil(o.left),
+          stun: o.b.stun > 0 ? 1 : 0,
+          act: o.act?.k,
+          boom: o.boom > 0 ? 1 : 0,
+          deep: Math.round(o.deep),
+          worth: o.worth,
+          saves: o.saves,
+          cause: o.cause,
         })),
-      things: this.things.filter((t) => close(t, t.k === 'glow' || t.k === 'flare' ? 70 : 45)).map((t) => [t.id, t.k, t.item ?? '', t.n ?? 1, r2(t.x), r2(t.y), r2(t.z), t.k === 'dynamite' ? r1(t.v) : t.v] as Loose),
-      mobs: this.mobs.filter((m) => this.awake.has(stratumOf(m.id)) && close(m, 60) && m.kind !== 'bats').map((m) => [m.id, m.kind, r2(m.size), r2(m.x), r2(m.y), r2(m.z), ...m.n.map(r2), ...m.f.map(r2), m.mood]),
+      things: this.things
+        .filter((t) => close(t, t.k === 'glow' || t.k === 'flare' ? 70 : 45))
+        .map(
+          (t) =>
+            [
+              t.id,
+              t.k,
+              t.item ?? '',
+              t.n ?? 1,
+              r2(t.x),
+              r2(t.y),
+              r2(t.z),
+              t.k === 'dynamite' ? r1(t.v) : t.v,
+            ] as Loose,
+        ),
+      mobs: this.mobs
+        .filter((m) => this.awake.has(stratumOf(m.id)) && close(m, 60) && m.kind !== 'bats')
+        .map((m) => [
+          m.id,
+          m.kind,
+          r2(m.size),
+          r2(m.x),
+          r2(m.y),
+          r2(m.z),
+          ...m.n.map(r2),
+          ...m.f.map(r2),
+          m.mood,
+        ]),
       swarms: [...this.swarms.values()].filter((w) => w.on).map((w) => [w.link.id, r2(w.at)]),
-      ropes: [...this.ropes].filter(([i]) => near(i)).map(([i, r]) => [i, r.tested ? (r.bad ? 2 : 1) : 0, r.mine ? 1 : 0] as Triple),
+      ropes: [...this.ropes]
+        .filter(([i]) => near(i))
+        .map(([i, r]) => [i, r.tested ? (r.bad ? 2 : 1) : 0, r.mine ? 1 : 0] as Triple),
       gone: [...this.gone].filter(near),
       moved: [...this.dyn.moved].filter(near),
       broken: [...this.dyn.broken].filter(near),
-      sound: [...this.sound].filter(near).map((i) => [i, (this.cave.bridges.get(i)?.rot ?? 0) > 0.45 ? 1 : 0]),
+      sound: [...this.sound]
+        .filter(near)
+        .map((i) => [i, (this.cave.bridges.get(i)?.rot ?? 0) > 0.45 ? 1 : 0]),
       marks: this.marks.filter((m) => Math.abs(m[2] - f.b.y) < 50),
       craters: this.cave.craters.map((k) => [k.x, k.y, k.z, k.r]),
       end: this.over
-        ? { in: Math.max(0, Math.ceil(15 - (this.time - this.over.at))), record: this.deep > this.record.depth, all: this.scores().map((q) => ({ ...q, cause: this.all.get(q.id)?.cause, saves: this.all.get(q.id)?.saves })) }
+        ? {
+            in: Math.max(0, Math.ceil(15 - (this.time - this.over.at))),
+            record: this.deep > this.record.depth,
+            all: this.scores().map((q) => ({
+              ...q,
+              cause: this.all.get(q.id)?.cause,
+              saves: this.all.get(q.id)?.saves,
+            })),
+          }
         : undefined,
     }
   }
   scores(): Score[] {
-    return [...this.all.values()].map((c) => ({ id: c.id, points: metres(-c.deep), detail: `$${c.worth.toLocaleString('en-US')} found` }))
+    return [...this.all.values()].map((c) => ({
+      id: c.id,
+      points: metres(-c.deep),
+      detail: `$${c.worth.toLocaleString('en-US')} found`,
+    }))
   }
   doc() {
-    return { version: 1, depth: Math.max(this.record.depth, Math.round(this.deep)), worth: Math.max(this.record.worth, this.worth), trips: this.record.trips + 1 }
+    return {
+      version: 1,
+      depth: Math.max(this.record.depth, Math.round(this.deep)),
+      worth: Math.max(this.record.worth, this.worth),
+      trips: this.record.trips + 1,
+    }
   }
 }
 export type View = ReturnType<Sim['view']>

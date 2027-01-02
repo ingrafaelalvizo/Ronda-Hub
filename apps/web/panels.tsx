@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   Copy,
   Crown,
@@ -257,19 +257,7 @@ function Activity({ ui }: { ui: UI }) {
           </Icon>
         </PlayerLine>
       ))}
-      {incoming.map((p) => (
-        <PlayerLine p={p} key={p.id} sub="Friend request">
-          <button
-            className="soft compact"
-            onClick={() => send({ type: 'social', id: p.id, action: 'accept' })}
-          >
-            Accept
-          </button>
-          <Icon label="Decline" onClick={() => send({ type: 'social', id: p.id, action: 'reject' })}>
-            <X />
-          </Icon>
-        </PlayerLine>
-      ))}
+      <Requests ui={ui} />
       {invitations.map((i) => (
         <PlayerLine
           p={i.from}
@@ -287,20 +275,147 @@ function Activity({ ui }: { ui: UI }) {
     </>
   )
 }
+function Requests({ ui }: { ui: UI }) {
+  return ui.state.incoming.map((p) => (
+    <PlayerLine p={p} key={p.id} sub="Friend request">
+      <button
+        className="soft compact"
+        onClick={() => ui.send({ type: 'social', id: p.id, action: 'accept' })}
+      >
+        Accept
+      </button>
+      <Icon label="Decline" onClick={() => ui.send({ type: 'social', id: p.id, action: 'reject' })}>
+        <X />
+      </Icon>
+    </PlayerLine>
+  ))
+}
 function Friends({ ui }: { ui: UI }) {
+  const { friends, incoming } = ui.state
+  const [tab, choose] = useState<'all' | 'add'>(
+    ui.panel?.value === 'add' || (!friends.length && !incoming.length) ? 'add' : 'all',
+  )
+  const id = useId(),
+    bar = useRef<HTMLDivElement>(null)
+  const swap = (e: KeyboardEvent) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+    e.preventDefault()
+    const next = e.key === 'Home' ? 'all' : e.key === 'End' ? 'add' : tab === 'all' ? 'add' : 'all'
+    choose(next)
+    bar.current?.querySelector<HTMLButtonElement>(`[data-tab=${next}]`)?.focus()
+  }
+  return (
+    <>
+      <div className="tabs" role="tablist" aria-label="Friends" ref={bar} onKeyDown={swap}>
+        {(['all', 'add'] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            id={id + t}
+            data-tab={t}
+            aria-selected={tab === t}
+            aria-controls={id + 'panel'}
+            tabIndex={tab === t ? 0 : -1}
+            onClick={() => choose(t)}
+          >
+            {t === 'all' ? `My friends (${friends.length})` : 'Add friends'}
+          </button>
+        ))}
+      </div>
+      <div className="friendTab" role="tabpanel" id={id + 'panel'} aria-labelledby={id + tab}>
+        {tab === 'all' ? <FriendList ui={ui} add={() => choose('add')} /> : <AddFriends ui={ui} />}
+      </div>
+    </>
+  )
+}
+// Everybody you know, the ones you can play with first.
+function FriendList({ ui, add }: { ui: UI; add: () => void }) {
   const {
-    state: { friends, me, incoming, outgoing, blocked },
+    state: { friends, party, room, incoming },
+    send,
+    open,
+  } = ui
+  const [find, search] = useState('')
+  const want = find.trim().toLowerCase(),
+    list = friends
+      .filter((f) => (f.name + ' ' + f.handle).toLowerCase().includes(want))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  const groups = [
+    ['Playing now', list.filter((f) => f.presence !== 'offline' && f.game)],
+    ['Online', list.filter((f) => f.presence !== 'offline' && !f.game)],
+    ['Offline', list.filter((f) => f.presence === 'offline')],
+  ] as const
+  return (
+    <>
+      <Requests ui={ui} />
+      {!friends.length && !incoming.length && (
+        <>
+          <p>You have no friends here yet.</p>
+          <button className="primary" onClick={add}>
+            <UserPlus />
+            Add a friend
+          </button>
+        </>
+      )}
+      {friends.length > 7 && (
+        <input
+          aria-label="Search friends"
+          placeholder="Search your friends"
+          value={find}
+          onChange={(e) => search(e.target.value)}
+        />
+      )}
+      {!!friends.length && !list.length && <p>Nobody matches “{find.trim()}”.</p>}
+      {groups.map(
+        ([name, people]) =>
+          !!people.length && (
+            <section className="friendGroup" key={name} aria-label={name}>
+              <h3>
+                {name} <small>{people.length}</small>
+              </h3>
+              {people.map((f) => (
+                <div className="spread line" key={f.id}>
+                  <button className="row" onClick={() => open('friend', f.id)}>
+                    <Avatar user={f} online={f.presence !== 'offline'} />
+                    <span>
+                      {f.name}
+                      <small>
+                        {presence[f.presence]} {getGame(f.game || '')?.name}
+                      </small>
+                    </span>
+                  </button>
+                  <div className="row">
+                    <Access f={f} ui={ui} />
+                    {(party || room) &&
+                      f.presence !== 'offline' &&
+                      ![...(party?.members ?? []), ...(room?.members ?? [])].some((m) => m.id === f.id) && (
+                        <button className="soft compact" onClick={() => send({ type: 'invite', target: party ? 'party' : 'room', id: f.id })}>
+                          Invite
+                        </button>
+                      )}
+                    <Icon label={'Profile of ' + f.name} onClick={() => open('friend', f.id)}>
+                      <ChevronRight />
+                    </Icon>
+                  </div>
+                </div>
+              ))}
+            </section>
+          ),
+      )}
+    </>
+  )
+}
+function AddFriends({ ui }: { ui: UI }) {
+  const {
+    state: { me, outgoing, blocked },
     send,
     notify,
-    open,
   } = ui
   const [handle, change] = useState('')
   return (
     <>
-      <button className="soft" onClick={() => copy(me.handle, notify)}>
-        My ID · @{me.handle}
-        <Copy />
-      </button>
+      <p>Enter a friend’s ID, or send them yours. You can also add players from a room.</p>
       <form
         className="row"
         onSubmit={(e) => {
@@ -322,38 +437,16 @@ function Friends({ ui }: { ui: UI }) {
           Add
         </button>
       </form>
-      {!!incoming.length && (
-        <button className="link" onClick={() => open('activity')}>
-          View requests ({incoming.length})
-        </button>
-      )}
-      {!friends.length && !outgoing.length && (
-        <p>Copy your ID to share it, or enter a friend’s ID. You can also add players from a room.</p>
-      )}
-      {friends.map((f) => (
-        <div className="spread line" key={f.id}>
-          <button className="row" onClick={() => open('friend', f.id)}>
-            <Avatar user={f} online={f.presence !== 'offline'} />
-            <span>
-              {f.name}
-              <small>
-                {presence[f.presence]} {getGame(f.game || '')?.name}
-              </small>
-            </span>
-          </button>
-          <div className="row">
-            <Access f={f} ui={ui} />
-            <Icon label={'Profile of ' + f.name} onClick={() => open('friend', f.id)}>
-              <ChevronRight />
-            </Icon>
-          </div>
-        </div>
-      ))}
+      <button className="soft" onClick={() => copy(me.handle, notify)}>
+        My ID · @{me.handle}
+        <Copy />
+      </button>
+      <Requests ui={ui} />
       {outgoing.map((p) => (
         <PlayerLine key={p.id} p={p} sub="Request sent" />
       ))}
       {blocked.map((p) => (
-        <PlayerLine key={p.id} p={p}>
+        <PlayerLine key={p.id} p={p} sub="Blocked">
           <button
             className="soft compact"
             onClick={() => send({ type: 'social', id: p.id, action: 'unblock' })}
@@ -424,7 +517,7 @@ function Invite({ ui }: { ui: UI }) {
           </PlayerLine>
         ))}
       {!friends.length && (
-        <button className="link" onClick={() => open('friends')}>
+        <button className="link" onClick={() => open('friends', 'add')}>
           <UserPlus />
           Add friends
         </button>

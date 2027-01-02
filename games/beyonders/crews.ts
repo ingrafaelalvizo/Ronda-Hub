@@ -11,7 +11,7 @@ export type Crew = {
 }
 export type CrewHooks = {
   name: (player: string) => string
-  allied: (a: string, b: string) => boolean
+  ready: (a: string, b: string) => boolean // both are in the game
   note: (player: string, text: string, tone?: 'good' | 'bad' | 'info') => void
 }
 export const crewSize = 6
@@ -38,8 +38,7 @@ export class Crews {
   join(player: string, id: string) {
     const c = this.list.get(id)
     if (!c || c.members.includes(player)) return
-    if (!this.hooks.allied(player, c.captain))
-      return this.hooks.note(player, 'They fight for another side', 'bad')
+    if (!this.hooks.ready(player, c.captain)) return
     if (c.members.length >= crewSize) return this.hooks.note(player, 'That crew is full', 'bad')
     if (c.open) return this.admit(c, player)
     if (c.asks.includes(player)) return
@@ -51,7 +50,7 @@ export class Crews {
     const c = this.of(captain)
     if (!c || c.captain !== captain || !c.asks.includes(player)) return
     c.asks = c.asks.filter((p) => p !== player)
-    if (ok && c.members.length < crewSize && this.hooks.allied(player, captain)) this.admit(c, player)
+    if (ok && c.members.length < crewSize && this.hooks.ready(player, captain)) this.admit(c, player)
     else this.hooks.note(player, `${c.name} turned you down`)
   }
   kick(captain: string, player: string) {

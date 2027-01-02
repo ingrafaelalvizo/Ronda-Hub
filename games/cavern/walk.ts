@@ -25,7 +25,23 @@ export type Body = {
 export type Move = { mx: number; my: number; yaw: number; pitch: number; b: number }
 export type Dyn = { broken: Set<number>; moved: Set<number>; ropes: Set<number>; quake?: boolean }
 export const body = (x: number, y: number, z: number): Body => ({
-  x, y, z, vx: 0, vy: 0, vz: 0, h: 1.72, yaw: 0, pitch: 0, ground: 0, swim: 0, on: 0, energy: 1, stun: 0, load: 1, hit: 0, air: 0,
+  x,
+  y,
+  z,
+  vx: 0,
+  vy: 0,
+  vz: 0,
+  h: 1.72,
+  yaw: 0,
+  pitch: 0,
+  ground: 0,
+  swim: 0,
+  on: 0,
+  energy: 1,
+  stun: 0,
+  load: 1,
+  hit: 0,
+  air: 0,
 })
 export const tall = 1.72
 const low = 0.6
@@ -36,7 +52,11 @@ const headroom = (c: Cave, x: number, y: number, z: number, max: number) => {
   return max
 }
 export function step(b: Body, m: Move, dt: number, c: Cave, d: Dyn, limp = false) {
-  const wasGround = b.ground
+  const wasGround = b.ground,
+    x0 = b.x,
+    yy = b.y,
+    z0 = b.z
+  let rest = false
   b.yaw = m.yaw
   b.pitch = clamp(m.pitch, -1.5, 1.5)
   b.stun = Math.max(0, b.stun - dt)
@@ -134,10 +154,35 @@ export function step(b: Body, m: Move, dt: number, c: Cave, d: Dyn, limp = false
     let speed = crawling ? (run ? 2.15 : 1.35) : b.h < 1.35 ? (run ? 2.6 : 1.9) : run ? 5.4 : 3.1
     speed *= b.load * (1 - wet * 0.42)
     if (limp) speed = 0.32
-    b.energy = clamp(b.energy + dt * (run && push && b.ground ? (crawling ? -0.05 : -0.085) : push ? 0.06 : 0.13), 0, 1)
+    b.energy = clamp(
+      b.energy + dt * (run && push && b.ground ? (crawling ? -0.05 : -0.085) : push ? 0.06 : 0.13),
+      0,
+      1,
+    )
     c.normal(b.x, b.y + 0.15, b.z, n, 0.2)
     const ice = b.ground && !limp && iceAt(c, b)
-    const grip = !b.ground ? 0.1 : ice && depth <= 0 ? (n[1] > 0.84 ? 0.3 : 0.12) : n[1] > 0.55 ? 1 : 0.25
+    // Feet hold on any floor you can stand on. Only ice chutes and steep rock let go.
+    rest =
+      !!b.ground &&
+      !push &&
+      !jump &&
+      b.stun <= 0 &&
+      depth < 0.95 &&
+      n[1] > 0.55 &&
+      !(ice && slope(c, b)) &&
+      Math.hypot(b.vx, b.vz) < 1
+    if (rest) b.vx = b.vz = 0
+    const grip = !b.ground
+      ? 0.1
+      : ice && depth <= 0
+        ? !push && !slope(c, b)
+          ? 0.8
+          : n[1] > 0.84
+            ? 0.3
+            : 0.14
+        : n[1] > 0.55
+          ? 1
+          : 0.25
     const k = 1 - Math.exp(-dt * 13 * grip)
     b.vx += (wx * push * speed - b.vx) * k * (b.ground || push ? 1 : 0.15)
     b.vz += (wz * push * speed - b.vz) * k * (b.ground || push ? 1 : 0.15)
@@ -150,7 +195,8 @@ export function step(b: Body, m: Move, dt: number, c: Cave, d: Dyn, limp = false
       b.vx += n[0] * 9 * dt
       b.vz += n[2] * 9 * dt
     }
-    const flow = b.ground && depth <= 1.2 ? c.current(b.x, b.y + 0.4, b.z) : undefined
+    // Running water drags at moving legs. Planted feet hold.
+    const flow = b.ground && push && depth <= 1.2 ? c.current(b.x, b.y + 0.4, b.z) : undefined
     if (flow && !limp) {
       b.vx += flow[0] * dt * 5
       b.vz += flow[2] * dt * 5
@@ -175,6 +221,7 @@ export function step(b: Body, m: Move, dt: number, c: Cave, d: Dyn, limp = false
     b.y += (b.vy * dt) / slices
     b.z += (b.vz * dt) / slices
     bridges(b, c, d, y0)
+    sheets(b, c, d, y0)
     collide(b, c, d)
   }
   if (!b.ground && wasGround && !b.swim && b.vy <= 0.5) {
@@ -186,6 +233,16 @@ export function step(b: Body, m: Move, dt: number, c: Cave, d: Dyn, limp = false
       collide(b, c, d)
       if (b.ground) b.vy = Math.min(0, b.vy)
     }
+  }
+  if (rest && b.ground) {
+    // Gravity presses a resting body along the slope a hair every step. Put it back where it stood.
+    const r = Math.min(0.3, b.h * 0.47)
+    if (Math.hypot(b.x - x0, b.y - yy, b.z - z0) < 0.05 && c.solid(x0, yy + r, z0) > r - 0.05) {
+      b.x = x0
+      b.y = yy
+      b.z = z0
+    }
+    b.vx = b.vy = b.vz = 0
   }
   if (b.ground) {
     if (b.air > 0.12 && fall < -5) b.hit = Math.max(b.hit, -fall)
@@ -227,7 +284,7 @@ function collide(b: Body, c: Cave, d: Dyn) {
   }
   // Skeletons in the way
   const s = c.stratumAt(b.y)
-  for (let i = Math.max(0, s - 1); i <= s + 1; i++)
+  for (let i = Math.max(c.low, s - 1); i <= s + 1; i++)
     for (const p of c.blocks(i)) {
       if (d.moved.has(p.id)) continue
       const dx = b.x - p.x,
@@ -253,6 +310,26 @@ function bridges(b: Body, c: Cave, d: Dyn, y0: number) {
       b.vy = 0
     }
   }
+}
+// Ice and snow crusts. Solid from above, and a lid from below.
+function sheets(b: Body, c: Cave, d: Dyn, y0: number) {
+  for (const e of c.sheets.values()) {
+    if (Math.abs(e.y - b.y) > 4 || d.broken.has(e.id) || Math.hypot(b.x - e.x, b.z - e.z) > e.r) continue
+    if (b.vy <= 0.01 && y0 > e.y - 0.3 && b.y <= e.y + 0.02) {
+      b.y = e.y
+      b.ground = 1
+      if (b.vy < -5) b.hit = Math.max(b.hit, -b.vy)
+      b.vy = 0
+    } else if (y0 <= e.y - 0.3 && b.y + b.h > e.y - 0.06) {
+      b.y = e.y - 0.06 - b.h
+      b.vy = Math.min(0, b.vy)
+    }
+  }
+}
+// The sheet under a caver's feet.
+export const sheetAt = (c: Cave, d: Dyn, b: { x: number; y: number; z: number }) => {
+  for (const e of c.sheets.values())
+    if (Math.abs(b.y - e.y) < 0.12 && !d.broken.has(e.id) && Math.hypot(b.x - e.x, b.z - e.z) < e.r) return e
 }
 // Position along a bridge, 0..1, for a point above its deck.
 export function bridgeAt(e: { a: V; b: V }, x: number, z: number) {

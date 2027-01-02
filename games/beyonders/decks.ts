@@ -1743,11 +1743,25 @@ export function sightline(d: Deck, a: P, b: P): boolean {
   }
   return true
 }
-type Grid = { x0: number; z0: number; w: number; h: number; cell: number; free: Uint8Array }
+type Grid = { x0: number; z0: number; w: number; h: number; cell: number; free: Uint8Array; rows: number }
 const grids = new Map<DeckId, Grid>()
 export function grid(d: Deck): Grid {
-  const old = grids.get(d.id)
-  if (old) return old
+  survey(d)
+  return grids.get(d.id)!
+}
+// Finds out where one can walk, for a few milliseconds at a time or to the end. Says whether it is done.
+export function survey(d: Deck, ms = Infinity): boolean {
+  const g = grids.get(d.id) ?? chart(d)
+  if (g.rows === g.h) return true
+  const until = performance.now() + ms
+  do {
+    const j = g.rows++
+    for (let i = 0; i < g.w; i++)
+      if (walkable(d, g.x0 + i * g.cell, g.z0 + j * g.cell, 0.38)) g.free[j * g.w + i] = 1
+  } while (g.rows < g.h && performance.now() < until)
+  return g.rows === g.h
+}
+function chart(d: Deck): Grid {
   let x0 = Infinity,
     z0 = Infinity,
     x1 = -Infinity,
@@ -1763,9 +1777,7 @@ export function grid(d: Deck): Grid {
     w = Math.ceil((x1 - x0) / cell) + 1,
     h = Math.ceil((z1 - z0) / cell) + 1,
     free = new Uint8Array(w * h)
-  for (let j = 0; j < h; j++)
-    for (let i = 0; i < w; i++) if (walkable(d, x0 + i * cell, z0 + j * cell, 0.38)) free[j * w + i] = 1
-  const g = { x0, z0, w, h, cell, free }
+  const g = { x0, z0, w, h, cell, free, rows: 0 }
   grids.set(d.id, g)
   return g
 }

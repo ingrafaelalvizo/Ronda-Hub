@@ -14,6 +14,7 @@ import {
   type StationId,
 } from './data'
 import { decks } from './decks'
+import { crewSize } from './crews'
 import type { Crowd } from './crowd'
 import type { Feet } from './feet'
 import type { Fleet } from './fleet'
@@ -167,10 +168,25 @@ export function offers(
     const pads = decks[me.place.slice(8) as StationId].pads
     for (const b of v.bays) {
       const at = pads?.[b.pad]?.board
-      if (at && b.open)
-        consider(at.x, at.z, 4.3, () =>
-          ask('ship:' + b.i, b.o === me.id ? `Board ${b.u}` : `Board ${b.u} with ${b.who}`, 0.6),
-        )
+      if (!at) continue
+      // Your own ship and the captain's win over a neighbour's.
+      const mine = b.o === me.id,
+        crew = v.crews.find((c) => c.captain === b.o),
+        first = mine || (crew && crew.id === me.crewId)
+      consider(
+        at.x,
+        at.z,
+        first ? 6 : 5,
+        () => {
+          if (b.open) return ask('ship:' + b.i, mine ? `Board ${b.u}` : `Board ${b.u} with ${b.who}`, 0.5)
+          if (!hulls[b.k].deck) return ask('', `${b.u} has one seat. Ask ${b.who} for a bigger ship`, 0)
+          if (!crew) return ask('', `${b.who} is on another side. Press P and form a crew`, 0)
+          return crew.members.length >= crewSize
+            ? ask('', `${crew.name} is full`, 0)
+            : ask('join:' + crew.id, crew.open ? `Join ${crew.name}` : `Ask to join ${crew.name}`, 0.5)
+        },
+        first ? -2 : 0,
+      )
     }
   }
   for (const o of v.items)
@@ -232,10 +248,27 @@ export function offers(
       0.3,
     )
   }
+  // A friend's ship that is out there is one key away.
+  if (!best && !hold) {
+    const c = v.crews.find((c) => c.id === me.crewId),
+      ship = c && c.captain !== me.id ? c.ship : me.own,
+      place = me.place.startsWith('station:')
+    if (place && ship && !v.bays.some((b) => b.i === ship))
+      return {
+        ...ask('ride', c && c.captain !== me.id ? `Beam aboard ${c.name}` : 'Beam aboard your ship', 1.5),
+        press: 'H',
+      }
+  }
   if (best && hold?.[0] === best.key) best.on = hold[1]
   else if (hold) {
     const text = best?.key === hold[0] ? best.text : 'Hold on'
-    return { key: hold[0], text, need: 1, on: hold[1] }
+    return {
+      key: hold[0],
+      text: hold[0] === 'ride' ? 'Beaming aboard' : text,
+      need: 1,
+      on: hold[1],
+      press: hold[0] === 'ride' ? 'H' : undefined,
+    }
   }
   return best
 }

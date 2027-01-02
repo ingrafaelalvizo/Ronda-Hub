@@ -22,7 +22,9 @@ A space opera for 1 to 8 players. Pick a side in a galactic war, fly your own sh
 
 ## Crews
 
-Press **P** to start a crew, name it and invite friends. Up to six people share one. Crew members can board each other's ships, take the turrets, or fly their own ship alongside. A leader can keep the crew open or approve each request.
+The first player to arrive in a shared game opens a crew, and friends who come later join it unless they choose to fly alone. Press **P** to rename it, manage it or start another. Up to six people share one, from any side: inside a crew nobody is an enemy, and a finished mission pays everyone.
+
+**Getting aboard.** Hold **E** near the steps of a ship. You may press it early and keep walking. At the ship of a crew you are not in yet, the same press joins the crew and then takes you aboard. When the ship is somewhere else, hold **H** to beam to it. From a planet, **H** takes you back to the ship that brought you. Single seat ships have no room for friends. A leader can keep the crew open or approve each request.
 
 ## Sides and roles
 
@@ -49,7 +51,7 @@ Every side has two free ships and one to save for. Buy and change ships at the s
 | Separatists    | Stiletto    | Scarab | Harrow, a war frigate                                  |
 | Bounty Hunters | Jackal      | Nomad  | Corsair's Luck, a battered saucer with a ring corridor |
 
-Crewed ships have rooms to walk through. One player flies while the others take turrets. Friends can beam aboard from the crew panel (**P**).
+Crewed ships have rooms to walk through. One player flies while the others take turrets. Crew members hold **H** on foot to beam aboard, or use the crew panel (**P**).
 
 Damage shows. Ships smoke, burn and lose parts before they explode. Ion weapons make it easier to leave a ship drifting instead.
 
@@ -70,18 +72,18 @@ Every world has towns, wildlife, vehicles and a few secrets. Space hides signals
 
 ## Keys
 
-| In a ship         |                                | On foot             |                                  |
-| ----------------- | ------------------------------ | ------------------- | -------------------------------- |
-| **W S**           | Throttle                       | **WASD**, **Shift** | Move, run                        |
-| **A D**           | Roll. Tap twice to dodge       | **Space**, **C**    | Jump, crouch                     |
-| **Shift**, **C**  | Boost, drift                   | **Left mouse**      | Attack                           |
-| **Left mouse**    | Fire                           | **Right mouse**     | Aim or block                     |
-| **T**             | Lock a target                  | **Q G**             | Powers                           |
-| **Right mouse**   | Launch a missile               | **R**               | Cool the gun                     |
-| **R**             | Repair                         | **E**               | Use, board, help a friend up     |
-| **Z**             | Autopilot                      | **X**, **B**        | Draw or holster, put weapon down |
-| **H**, hold **E** | Hail. Board, dock or beam down | **N**, **Z**        | Helmet on or off, sit            |
-| **V**, **F**      | Change view, leave the seat    | **V**, hold **H**   | Change view, beam up             |
+| In a ship         |                                | On foot               |                                   |
+| ----------------- | ------------------------------ | --------------------- | --------------------------------- |
+| **W S**           | Throttle                       | **WASD**, **Shift**   | Move, run                         |
+| **A D**           | Roll. Tap twice to dodge       | **Space**, **C**      | Jump, crouch                      |
+| **Shift**, **C**  | Boost, drift                   | **Left mouse**        | Attack                            |
+| **Left mouse**    | Fire                           | **Right mouse**       | Aim or block                      |
+| **T**             | Lock a target                  | **Q G**               | Powers                            |
+| **Right mouse**   | Launch a missile               | **R**                 | Cool the gun                      |
+| **R**             | Repair                         | **E**                 | Use, board, help a friend up      |
+| **Z**             | Autopilot                      | **1** or **X**, **B** | Take out or hide, put weapon down |
+| **H**, hold **E** | Hail. Board, dock or beam down | **N**, **Z**          | Helmet on or off, sit             |
+| **V**, **F**      | Change view, leave the seat    | **V**, hold **H**     | Change view, beam up              |
 
 **M** opens the map of wherever you are, **J** your missions, **I** your gear and stats, **P** the crew, **U** the wardrobe and **F1** the help. The gear button holds the game's own settings: volume, mouse, field of view, crosshair, screen effects and keys.
 

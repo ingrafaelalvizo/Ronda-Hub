@@ -602,8 +602,8 @@ export const Ask = memo(function Ask({ link }: { link: Link }) {
   })
   if (!p) return null
   return (
-    <div ref={ring} className={'by-ask' + (p.need > 0.25 ? ' is-hold' : '')}>
-      <span>
+    <div ref={ring} className={'by-ask' + (p.need > 0.25 ? ' is-hold' : '') + (p.key ? '' : ' is-note')}>
+      <span hidden={!p.key}>
         <svg viewBox="0 0 48 48" aria-hidden>
           <circle cx="24" cy="24" r="21" />
           <circle className="on" cx="24" cy="24" r="21" pathLength="100" transform="rotate(-90 24 24)" />

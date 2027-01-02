@@ -2756,3 +2756,10 @@
     animation: by-where 4.5s both !important;
   }
 }
+.by-ask > span[hidden] {
+  display: none;
+}
+.by-ask.is-note {
+  padding-left: 20px;
+  font-weight: 500;
+}

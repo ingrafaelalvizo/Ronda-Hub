@@ -16,7 +16,7 @@ import {
   type Vehicle,
 } from './data'
 import type { Ground, Town } from './ground'
-import { route, slide } from './decks'
+import { route, survey, slide } from './decks'
 import type { ActName, Fx } from './wire'
 
 export type Terrain = {
@@ -66,7 +66,8 @@ export function deckTerrain(d: Deck): Terrain {
       }
       return max
     },
-    way: (a, b) => route(d, a, b),
+    // Until the deck is surveyed people simply walk straight on.
+    way: (a, b) => (survey(d, 0) ? route(d, a, b) : [b]),
   }
 }
 export const groundTerrain = (g: Ground): Terrain => ({
@@ -1219,6 +1220,8 @@ export class Field {
           Math.hypot(a.path[a.path.length - 1].x - to.x, a.path[a.path.length - 1].z - to.z) > 2.5
         )
           a.path = [...this.terrain.way(a, to)]
+        // No way there: head straight for it instead of searching again every moment.
+        if (!a.path.length) a.path = [{ x: to.x, z: to.z }]
         while (a.path.length > 1 && Math.hypot(a.path[0].x - a.x, a.path[0].z - a.z) < 0.6) a.path.shift()
         if (a.path[0]) goal = a.path[0]
       }

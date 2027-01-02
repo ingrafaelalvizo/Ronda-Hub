@@ -2,11 +2,31 @@
 // The server collides with the field, the client meshes it. Nothing here is random except the seed,
 // so both sides always agree without sending any terrain.
 import { clamp } from '../common/net'
-import { mineralIds, minerals, type Biome, type Find, type Item, type Mineral } from './data'
+import {
+  mineralIds,
+  minerals,
+  sights,
+  type Biome,
+  type Find,
+  type Item,
+  type Mineral,
+  type Sight,
+} from './data'
 
 export type V = [number, number, number]
 export type RoomKind =
-  | 'start' | 'room' | 'hall' | 'lake' | 'chasm' | 'crystal' | 'camp' | 'nest' | 'falls' | 'works' | 'icehall' | 'garden'
+  | 'start'
+  | 'room'
+  | 'hall'
+  | 'lake'
+  | 'chasm'
+  | 'crystal'
+  | 'camp'
+  | 'nest'
+  | 'falls'
+  | 'works'
+  | 'icehall'
+  | 'garden'
 export type LinkKind = 'walk' | 'crawl' | 'shaft' | 'ladder' | 'sump' | 'slide'
 export type Pool = { x: number; z: number; r: number; d: number; level: number }
 export type Room = {
@@ -50,9 +70,20 @@ type Tube = {
   square: boolean
   steep: boolean
   link: number
+  s: number
 }
 // Upright rock: columns, ledges and mesas.
-type Pillar = { x: number; z: number; y0: number; y1: number; r0: number; r1: number; waist: number; rough: number }
+type Pillar = {
+  x: number
+  z: number
+  y0: number
+  y1: number
+  r0: number
+  r1: number
+  waist: number
+  rough: number
+  s: number
+}
 export type Bridge = {
   id: number
   s: number
@@ -76,9 +107,44 @@ export type Drop = {
   fixed?: 'ladder' | 'old' // old ropes were left by someone else
   link: number
 }
+// Frozen water, or a crust of snow over a crevasse. It carries a caver until it does not.
+export type Sheet = {
+  id: number
+  s: number
+  kind: 'lake' | 'crust'
+  x: number
+  z: number
+  y: number
+  r: number
+  thick: number
+  room: number
+}
 export type PropKind =
-  | 'ore' | 'loot' | 'skeleton' | 'page' | 'relic' // can be used
-  | 'tite' | 'mite' | 'icicle' | 'mushroom' | 'web' | 'boulder' | 'frame' | 'rail' | 'cart' | 'lantern' | 'crate' | 'tent' | 'fire' | 'bones' | 'egg' | 'root' | 'helmet' | 'glowworm' | 'shard'
+  | 'ore'
+  | 'loot'
+  | 'skeleton'
+  | 'page'
+  | 'relic'
+  | 'sight' // can be used
+  | 'tite'
+  | 'mite'
+  | 'icicle'
+  | 'mushroom'
+  | 'web'
+  | 'boulder'
+  | 'frame'
+  | 'rail'
+  | 'cart'
+  | 'lantern'
+  | 'crate'
+  | 'tent'
+  | 'fire'
+  | 'bones'
+  | 'egg'
+  | 'root'
+  | 'helmet'
+  | 'glowworm'
+  | 'shard'
 export type Prop = {
   id: number
   s: number
@@ -93,9 +159,19 @@ export type Prop = {
   mineral?: Mineral
   item?: Item
   block?: boolean // a skeleton that fills the passage
+  sight?: Sight // a fossil, a painting or an animal worth a closer look
   link?: number
 }
-export type Haunt = { id: number; s: number; kind: 'spider' | 'matriarch' | 'centipede' | 'cricket' | 'bats' | 'olm'; room: number; x: number; y: number; z: number; size: number }
+export type Haunt = {
+  id: number
+  s: number
+  kind: 'spider' | 'matriarch' | 'centipede' | 'cricket' | 'bats' | 'olm'
+  room: number
+  x: number
+  y: number
+  z: number
+  size: number
+}
 export type Stratum = {
   n: number
   biome: Biome
@@ -103,6 +179,7 @@ export type Stratum = {
   links: Link[]
   bridges: Bridge[]
   drops: Drop[]
+  sheets: Sheet[]
   last: Room
   tubes: number[]
 }
@@ -188,6 +265,8 @@ export class Cave {
   links = new Map<number, Link>()
   bridges = new Map<number, Bridge>()
   drops = new Map<number, Drop>()
+  sheets = new Map<number, Sheet>()
+  low = 0 // strata above this one fell in and are solid rock again
   craters: Crater[] = []
   private tubes: Tube[] = []
   private pillars: Pillar[] = []
@@ -267,7 +346,11 @@ export class Cave {
     const dug = this.dug.get(key(Math.floor(x / G), Math.floor(y / G), Math.floor(z / G)))
     if (dug)
       for (const k of dug)
-        open = smax(open, k.r - Math.hypot(x - k.x, y - k.y, z - k.z) + noise(x * 1.7, y * 1.7, z * 1.7) * 0.35, 0.4)
+        open = smax(
+          open,
+          k.r - Math.hypot(x - k.x, y - k.y, z - k.z) + noise(x * 1.7, y * 1.7, z * 1.7) * 0.35,
+          0.4,
+        )
     return open
   }
   // The field plus stalagmites, posts and boulders.
@@ -295,7 +378,6 @@ export class Cave {
     out[2] = nz / l
     return out
   }
-  // False when a box can only hold solid rock.
   // Grow the cave until it is known well below this height. Someone who joins late starts far down.
   reach(y: number) {
     for (let i = 0; i < 400; i++) {
@@ -305,6 +387,7 @@ export class Cave {
     }
     return this.stratumAt(y)
   }
+  // False when a box can only hold solid rock.
   hollow(x0: number, y0: number, z0: number, size: number) {
     for (let x = Math.floor(x0 / G); x <= Math.floor((x0 + size) / G); x++)
       for (let z = Math.floor(z0 / G); z <= Math.floor((z0 + size) / G); z++)
@@ -334,7 +417,13 @@ export class Cave {
     if (!c) return
     for (const r of c.rooms) {
       const p = r.pool
-      if (p && y < p.level && y > p.level - p.d - 3 && Math.hypot(x - p.x, z - p.z) < p.r * (y > p.level - 0.7 ? 1.25 : 1.06)) return p.level
+      if (
+        p &&
+        y < p.level &&
+        y > p.level - p.d - 3 &&
+        Math.hypot(x - p.x, z - p.z) < p.r * (y > p.level - 0.7 ? 1.25 : 1.06)
+      )
+        return p.level
     }
     for (const t of c.tubes) {
       const l = this.links.get(t.link)
@@ -346,7 +435,11 @@ export class Cave {
     const ax = t.b[0] - t.a[0],
       ay = t.b[1] - t.a[1],
       az = t.b[2] - t.a[2]
-    const u = clamp(((x - t.a[0]) * ax + (y - t.a[1]) * ay + (z - t.a[2]) * az) / (ax * ax + ay * ay + az * az), 0, 1)
+    const u = clamp(
+      ((x - t.a[0]) * ax + (y - t.a[1]) * ay + (z - t.a[2]) * az) / (ax * ax + ay * ay + az * az),
+      0,
+      1,
+    )
     return Math.hypot(x - t.a[0] - ax * u, y - t.a[1] - ay * u, z - t.a[2] - az * u)
   }
   // The passage or chamber around a point.
@@ -385,6 +478,9 @@ export class Cave {
     }
   }
   dig(c: Crater) {
+    // Props keep the places they had before the blast.
+    const s = this.stratumAt(c.y)
+    for (let i = Math.max(this.low, s - 1); i <= s + 1; i++) this.dress(i)
     this.craters.push(c)
     const m = c.r + 1.2
     this.each(c.x - m, c.y - m, c.z - m, c.x + m, c.y + m, c.z + m, (k) => {
@@ -395,7 +491,15 @@ export class Cave {
   }
 
   // -------------------------------------------------------------- index
-  private each(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, f: (k: number) => void) {
+  private each(
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    f: (k: number) => void,
+  ) {
     for (let x = Math.floor(x0 / G); x <= Math.floor(x1 / G); x++)
       for (let z = Math.floor(z0 / G); z <= Math.floor(z1 / G); z++)
         for (let y = Math.floor(y0 / G); y <= Math.floor(y1 / G); y++) f(key(x, y, z))
@@ -410,8 +514,14 @@ export class Cave {
     this.roomList.push(r)
     const m = 3,
       deep = r.pool ? r.pool.d : 0
-    this.each(r.x - r.rx - m, Math.min(r.y - r.ry, r.floor - deep) - m, r.z - r.rz - m, r.x + r.rx + m, r.y + r.ry + m, r.z + r.rz + m, (k) =>
-      this.bin(k).rooms.push(r),
+    this.each(
+      r.x - r.rx - m,
+      Math.min(r.y - r.ry, r.floor - deep) - m,
+      r.z - r.rz - m,
+      r.x + r.rx + m,
+      r.y + r.ry + m,
+      r.z + r.rz + m,
+      (k) => this.bin(k).rooms.push(r),
     )
   }
   private addPillar(p: Pillar) {
@@ -439,22 +549,84 @@ export class Cave {
       const run = Math.hypot(b[0] - a[0], b[2] - a[2]),
         steep = Math.abs(b[1] - a[1]) > run * 1.6
       const t: Tube = {
-        a, b, ra, rb,
+        a,
+        b,
+        ra,
+        rb,
         flat: l.kind === 'sump' ? 1 : l.kind === 'crawl' ? 0.72 : 0.66,
         rough: l.kind === 'crawl' ? 0.14 : Math.min(mine ? 0.28 : 0.6, ra * (mine ? 0.16 : 0.3)),
         square: mine && !steep && l.kind === 'walk',
         steep: steep || l.kind === 'sump',
         link: l.id,
+        s: s.n,
       }
-      this.tubes.push(t)
-      const m = Math.max(ra, rb) + 2.4
-      this.each(
-        Math.min(a[0], b[0]) - m, Math.min(a[1], b[1]) - m, Math.min(a[2], b[2]) - m,
-        Math.max(a[0], b[0]) + m, Math.max(a[1], b[1]) + m, Math.max(a[2], b[2]) + m,
-        (k) => this.bin(k).tubes.push(t),
-      )
+      this.addTube(t)
     }
   }
+  private addTube(t: Tube, plan = true) {
+    const { a, b } = t,
+      m = Math.max(t.ra, t.rb) + 2.4
+    if (plan) this.tubes.push(t) // other passages keep away from it
+    this.each(
+      Math.min(a[0], b[0]) - m,
+      Math.min(a[1], b[1]) - m,
+      Math.min(a[2], b[2]) - m,
+      Math.max(a[0], b[0]) + m,
+      Math.max(a[1], b[1]) + m,
+      Math.max(a[2], b[2]) + m,
+      (k) => this.bin(k).tubes.push(t),
+    )
+  }
+  // The roof comes down above stratum n. Everything up there turns back into solid rock on every computer at once,
+  // and its memory is free again. What is left of the passages up ends in rubble.
+  forget(n: number) {
+    if (n <= this.low) return
+    this.ensure(n + 5)
+    // Props were placed while the rock above was still open, and must be placed the same way everywhere.
+    this.dress(n)
+    const cut = new Set(this.strata[n].links.filter((l) => stratumOf(l.from) < n).map((l) => l.id)),
+      ends = (t: Tube) =>
+        cut.has(t.link) &&
+        !t.steep &&
+        stratumOf(this.links.get(t.link)!.from) < n &&
+        t.a === this.links.get(t.link)!.path[0]
+    for (const [k, c] of this.near) {
+      c.rooms = c.rooms.filter((r) => r.s >= n)
+      c.tubes = c.tubes.filter((t) => t.s >= n && !ends(t))
+      c.pillars = c.pillars.filter((p) => p.s >= n)
+      if (!c.rooms.length && !c.tubes.length) this.near.delete(k)
+    }
+    for (const [k, l] of this.studs) {
+      const left = l.filter((p) => p.s >= n)
+      if (left.length) this.studs.set(k, left)
+      else this.studs.delete(k)
+    }
+    for (const [id, d] of this.drops) if (d.s < n || (d.s === n && cut.has(d.link))) this.drops.delete(id)
+    this.strata[n].drops = this.strata[n].drops.filter((d) => this.drops.has(d.id))
+    for (const map of [this.bridges, this.sheets] as Map<number, { s: number }>[])
+      for (const [id, o] of map) if (o.s < n) map.delete(id)
+    for (let i = this.low; i < n; i++) {
+      this.dressed.delete(i)
+      this.plugs.delete(i)
+    }
+    // Growth looks back at the last few strata, so those lists keep a margin.
+    const old = n - 9
+    this.roomList = this.roomList.filter((r) => r.s >= old)
+    this.tubes = this.tubes.filter((t) => t.s >= old)
+    this.pillars = this.pillars.filter((p) => p.s >= old)
+    for (const map of [this.rooms, this.links] as Map<number, { s: number }>[])
+      for (const [id, o] of map) if (o.s < old) map.delete(id)
+    for (let i = 0; i < old; i++)
+      Object.assign(this.strata[i], { rooms: [], links: [], bridges: [], drops: [], sheets: [] })
+    this.low = n
+    this.rubble = [...cut].map((id) => {
+      const l = this.links.get(id)!
+      return l.kind === 'shaft' || l.kind === 'ladder'
+        ? { at: l.path[0], r: l.r[0], up: true }
+        : { at: l.path[1], r: l.r[1], up: false }
+    })
+  }
+  rubble: { at: V; r: number; up: boolean }[] = []
 
   // -------------------------------------------------------------- growth
   // Terrain of stratum n is final once n + 2 exists.
@@ -463,9 +635,9 @@ export class Cave {
   }
   stratumAt(y: number) {
     // Strata overlap a little. Find the one with the closest chamber.
-    let best = 0,
+    let best = this.low,
       d = Infinity
-    for (let i = this.strata.length - 1; i >= 0; i--) {
+    for (let i = this.strata.length - 1; i >= this.low; i--) {
       const s = this.strata[i]
       for (const r of s.rooms) {
         const e = Math.abs(r.y - y)
@@ -517,13 +689,17 @@ export class Cave {
         for (let j = this.roomList.length - 1; j >= 0 && j > this.roomList.length - 26; j--) {
           const o = this.roomList[j]
           if (o.id === a || o.id === b) continue
-          if (Math.hypot((x - o.x) / (o.rx + r + 1), (y - o.y) / (o.ry + r + 1), (z - o.z) / (o.rz + r + 1)) < 1) return false
+          if (
+            Math.hypot((x - o.x) / (o.rx + r + 1), (y - o.y) / (o.ry + r + 1), (z - o.z) / (o.rz + r + 1)) < 1
+          )
+            return false
         }
         for (let j = this.tubes.length - 1; j >= 0 && j > this.tubes.length - 160; j--) {
           const t = this.tubes[j],
             o = this.links.get(t.link)
           // Passages that share a chamber meet there anyway
-          if (o && [o.from, o.to].some((e) => e === a || e === b) && (i === 1 || i === path.length - 1)) continue
+          if (o && [o.from, o.to].some((e) => e === a || e === b) && (i === 1 || i === path.length - 1))
+            continue
           if (this.along(t, x, y, z) < r + t.ra + 0.8) return false
         }
       }
@@ -533,7 +709,8 @@ export class Cave {
   private doorway(room: Room, x: number, z: number, r: number) {
     for (const l of this.links.values()) {
       if ((l.from !== room.id && l.to !== room.id) || l.kind === 'shaft' || l.kind === 'ladder') continue
-      const [a, b] = l.from === room.id ? [l.path[0], l.path[1]] : [l.path[l.path.length - 1], l.path[l.path.length - 2]]
+      const [a, b] =
+        l.from === room.id ? [l.path[0], l.path[1]] : [l.path[l.path.length - 1], l.path[l.path.length - 2]]
       if (beside(a, b, x, z) < r + 1.5) return true
     }
     return false
@@ -541,22 +718,49 @@ export class Cave {
   private shape(kind: RoomKind, r: () => number, biome: Biome) {
     const span = (a: number, b: number) => a + r() * (b - a)
     const big: Partial<Record<RoomKind, [number, number, number, number]>> = {
-      hall: [14, 21, 8, 13], icehall: [13, 20, 8, 13], lake: [9, 14, 5, 8], chasm: [13, 17, 15, 21],
-      crystal: [5, 7.5, 3.6, 5], camp: [6.5, 8.5, 3.4, 4.2], nest: [9, 12, 6, 8], falls: [8, 11, 7, 11],
-      works: [8, 12, 3.8, 5], garden: [7, 10, 4, 6], room: [4.5, 8, 2.9, 4.6], start: [8.5, 8.5, 6, 6],
+      hall: [14, 21, 8, 13],
+      icehall: [13, 20, 8, 13],
+      lake: [9, 14, 5, 8],
+      chasm: [13, 17, 15, 21],
+      crystal: [5, 7.5, 3.6, 5],
+      camp: [6.5, 8.5, 3.4, 4.2],
+      nest: [9, 12, 6, 8],
+      falls: [8, 11, 7, 11],
+      works: [8, 12, 3.8, 5],
+      garden: [7, 10, 4, 6],
+      room: [4.5, 8, 2.9, 4.6],
+      start: [8.5, 8.5, 6, 6],
     }
     const [a, b, c, d] = big[kind]!
     const rx = span(a, b)
-    return { rx, rz: rx * span(0.82, 1.12), ry: span(c, d), rough: biome === 'mine' && kind === 'works' ? 0.45 : Math.min(1.5, rx * 0.13) }
+    return {
+      rx,
+      rz: rx * span(0.82, 1.12),
+      ry: span(c, d),
+      rough: biome === 'mine' && kind === 'works' ? 0.45 : Math.min(1.5, rx * 0.13),
+    }
   }
   private pickKind(n: number, biome: Biome, r: () => number, side: boolean, used: Set<RoomKind>): RoomKind {
     const deep = n
     const odds: [RoomKind, number][] = side
-      ? [['crystal', 2 + deep * 0.1], ['camp', 1.6], ['nest', deep > 4 ? 1.6 : 0], ['garden', 1.2], ['room', 2], ['lake', 1]]
+      ? [
+          ['crystal', 2 + deep * 0.1],
+          ['camp', 1.6],
+          ['nest', deep > 4 ? 1.6 : 0],
+          ['garden', 1.2],
+          ['room', 2],
+          ['lake', 1],
+        ]
       : [
-          ['room', 3], ['hall', 1.7], ['lake', 1.3], ['chasm', n > 0 ? 1.8 : 0], ['falls', 1.1], ['garden', 0.5],
+          ['room', 3],
+          ['hall', 1.7],
+          ['lake', 1.3],
+          ['chasm', n > 0 ? 1.8 : 0],
+          ['falls', 1.1],
+          ['garden', 0.5],
           ['nest', deep > 5 ? 0.7 : 0],
-          ['works', biome === 'mine' ? 3.4 : 0], ['icehall', biome === 'ice' ? 2.6 : 0],
+          ['works', biome === 'mine' ? 3.4 : 0],
+          ['icehall', biome === 'ice' ? 2.6 : 0],
         ]
     const list = odds.filter(([k]) => k === 'room' || !used.has(k))
     let t = r() * list.reduce((s, o) => s + o[1], 0)
@@ -564,7 +768,16 @@ export class Cave {
     return 'room'
   }
   // Curved path between two chambers that leaves each of them on the level.
-  private route(a: Room, b: Room, r: number, flat: number, bend: number, rand: () => number, ya = a.floor, yb = b.floor): V[] {
+  private route(
+    a: Room,
+    b: Room,
+    r: number,
+    flat: number,
+    bend: number,
+    rand: () => number,
+    ya = a.floor,
+    yb = b.floor,
+  ): V[] {
     const ax = b.x - a.x,
       az = b.z - a.z,
       l = Math.hypot(ax, az) || 1,
@@ -590,25 +803,54 @@ export class Cave {
     for (let i = 1; i < n; i++) {
       const u = i / n,
         s = Math.sin(u * Math.PI) * bend * (rand() * 2 - 1)
-      mid.push([p[0] + (q[0] - p[0]) * u - dz * s, p[1] + (q[1] - p[1]) * u + (rand() - 0.5) * 0.5, p[2] + (q[2] - p[2]) * u + dx * s])
+      mid.push([
+        p[0] + (q[0] - p[0]) * u - dz * s,
+        p[1] + (q[1] - p[1]) * u + (rand() - 0.5) * 0.5,
+        p[2] + (q[2] - p[2]) * u + dx * s,
+      ])
     }
     return [...start, ...mid, ...end]
   }
-  private room(s: Stratum, kind: RoomKind, x: number, floor: number, z: number, form: ReturnType<Cave['shape']>, rand: () => number, side = false): Room {
+  private room(
+    s: Stratum,
+    kind: RoomKind,
+    x: number,
+    floor: number,
+    z: number,
+    form: ReturnType<Cave['shape']>,
+    rand: () => number,
+    side = false,
+  ): Room {
     const sink = kind === 'chasm' ? 0.8 : 0.52
     const r: Room = {
       id: s.n * stride + s.rooms.length,
-      s: s.n, kind, x, z, ...form, floor,
+      s: s.n,
+      kind,
+      x,
+      z,
+      ...form,
+      floor,
       y: floor + form.ry * sink,
       biome: s.biome,
       side,
       gas: s.n > 3 && kind !== 'camp' && kind !== 'start' && rand() < 0.16,
     }
-    if (kind === 'lake' || kind === 'falls' || (kind === 'icehall' && rand() < 0.5) || (kind === 'garden' && rand() < 0.5)) {
+    if (
+      kind === 'lake' ||
+      kind === 'falls' ||
+      (kind === 'icehall' && rand() < 0.5) ||
+      (kind === 'garden' && rand() < 0.5)
+    ) {
       const a = rand() * 6.28,
         o = r.rx * 0.22
       const pr = r.rx * (kind === 'lake' ? 0.68 : 0.46)
-      r.pool = { x: x + Math.cos(a) * o, z: z + Math.sin(a) * o, r: pr, d: kind === 'lake' ? Math.min(3.6, pr * 0.46) : Math.min(2.2, pr * 0.5), level: floor - 0.32 }
+      r.pool = {
+        x: x + Math.cos(a) * o,
+        z: z + Math.sin(a) * o,
+        r: pr,
+        d: kind === 'lake' ? Math.min(3.6, pr * 0.46) : Math.min(2.2, pr * 0.5),
+        level: floor - 0.32,
+      }
     }
     if (kind === 'chasm') {
       // The bottom may hold deep water. Nobody can tell from above.
@@ -616,7 +858,14 @@ export class Cave {
     }
     s.rooms.push(r)
     this.addRoom(r)
-    const pillars = kind === 'hall' ? 3 + Math.floor(rand() * 5) : kind === 'icehall' ? 2 + Math.floor(rand() * 3) : kind === 'nest' ? 2 : 0
+    const pillars =
+      kind === 'hall'
+        ? 3 + Math.floor(rand() * 5)
+        : kind === 'icehall'
+          ? 2 + Math.floor(rand() * 3)
+          : kind === 'nest'
+            ? 2
+            : 0
     for (let i = 0; i < pillars; i++) {
       const a = (i / pillars) * 6.28 + rand(),
         d = r.rx * (0.42 + rand() * 0.28),
@@ -625,25 +874,108 @@ export class Cave {
         pz = z + Math.sin(a) * d * (r.rz / r.rx)
       if (r.pool && Math.hypot(px - r.pool.x, pz - r.pool.z) < r.pool.r + w) continue
       const broken = rand() < 0.3
-      this.later.push({ s: s.n, x: px, z: pz, y0: floor - 2, y1: broken ? floor + 1 + rand() * 3 : r.y + r.ry + 2, r0: w * 1.7, r1: broken ? w * 0.5 : w * 1.5, waist: broken ? 0 : w * 0.85, rough: 0.3 })
+      this.later.push({
+        s: s.n,
+        x: px,
+        z: pz,
+        y0: floor - 2,
+        y1: broken ? floor + 1 + rand() * 3 : r.y + r.ry + 2,
+        r0: w * 1.7,
+        r1: broken ? w * 0.5 : w * 1.5,
+        waist: broken ? 0 : w * 0.85,
+        rough: 0.3,
+      })
     }
     return r
   }
+  private sheet(s: Stratum, room: Room, o: Omit<Sheet, 'id' | 's' | 'room'>) {
+    const e: Sheet = { ...o, id: s.n * stride + 850 + s.sheets.length, s: s.n, room: room.id }
+    s.sheets.push(e)
+    this.sheets.set(e.id, e)
+  }
+  // Snow hides a crevasse in wide frozen chambers, with a ramp at its far end to climb out.
+  private freeze(s: Stratum, r: Room, rand: () => number) {
+    if (r.kind === 'chasm' || r.kind === 'start' || r.rx < 6.5) return
+    const count = r.kind === 'icehall' || r.kind === 'hall' ? 3 : 1
+    for (
+      let i = 0;
+      i < count * 4 && s.sheets.filter((e) => e.room === r.id && e.kind === 'crust').length < count;
+      i++
+    ) {
+      const a = rand() * 6.28,
+        d = r.rx * (0.15 + rand() * 0.45),
+        x = r.x + Math.cos(a) * d,
+        z = r.z + Math.sin(a) * d * (r.rz / r.rx),
+        w = 1.1 + rand() * 0.45,
+        deep = 3 + rand() * 1.4,
+        // The ramp runs towards the middle of the chamber.
+        t = a + Math.PI + (rand() - 0.5) * 1.2,
+        run = deep * 1.9 + 1.5,
+        ex = x + Math.cos(t) * run,
+        ez = z + Math.sin(t) * run
+      if (Math.hypot((ex - r.x) / r.rx, (ez - r.z) / r.rz) > 0.72) continue
+      const wet = r.pool
+      if (wet && beside([x, 0, z], [ex, 0, ez], wet.x, wet.z) < wet.r * 1.25 + w + 0.5) continue
+      if (this.pillars.some((p) => p.s === s.n && beside([x, 0, z], [ex, 0, ez], p.x, p.z) < p.r0 + w + 0.8))
+        continue
+      // Doors and shafts stay clear.
+      if (
+        [0, 0.33, 0.66, 1].some((u) =>
+          [0, -deep].some((v) =>
+            this.tubes.some(
+              (q) =>
+                Math.abs(q.a[1] - r.floor) < 30 &&
+                this.along(q, x + (ex - x) * u, r.floor + v, z + (ez - z) * u) < q.ra + w + 1,
+            ),
+          ),
+        )
+      )
+        continue
+      if (s.sheets.some((e) => e.room === r.id && beside([x, 0, z], [ex, 0, ez], e.x, e.z) < e.r + w + 1.2))
+        continue
+      const tube = (p: V, q: V, ra: number, steep: boolean) =>
+        this.addTube(
+          { a: p, b: q, ra, rb: ra, flat: 0.72, rough: 0.14, square: false, steep, link: 0, s: s.n },
+          false,
+        )
+      tube([x, r.floor + 0.2, z], [x, r.floor - deep + 0.8, z], w, true)
+      tube([x, r.floor - deep + 0.72, z], [ex, r.floor + 0.9, ez], 0.95, false)
+      this.sheet(s, r, { kind: 'crust', x, z, y: r.floor + 0.16, r: w + 0.75, thick: 0.2 + rand() * 0.4 })
+    }
+  }
   // Columns wait until every passage of their chamber is known, so they never block a door.
-  private later: (Pillar & { s: number })[] = []
+  private later: Pillar[] = []
   private settle(n: number) {
     for (const p of this.later.filter((o) => o.s <= n)) {
       const w = Math.max(p.r0, p.r1) + 1.7
-      if (this.tubes.some((t) => Math.abs(t.a[1] - p.y0) < 24 && this.along(t, p.x, clamp(t.a[1], p.y0, p.y1), p.z) < t.ra + w)) continue
+      if (
+        this.tubes.some(
+          (t) =>
+            Math.abs(t.a[1] - p.y0) < 24 && this.along(t, p.x, clamp(t.a[1], p.y0, p.y1), p.z) < t.ra + w,
+        )
+      )
+        continue
       this.addPillar(p)
     }
     this.later = this.later.filter((o) => o.s > n)
+    if (this.strata[n]?.biome === 'ice')
+      for (const r of this.strata[n].rooms)
+        this.freeze(this.strata[n], r, dice(mix(this.seed, r.id + 70_000)))
   }
   private grow(n: number) {
     const rand = dice(mix(this.seed, n + 1)),
       span = (a: number, b: number) => a + rand() * (b - a)
     const biome = this.biome(n)
-    const s = { n, biome, rooms: [], links: [], bridges: [], drops: [], tubes: [] } as unknown as Stratum
+    const s = {
+      n,
+      biome,
+      rooms: [],
+      links: [],
+      bridges: [],
+      drops: [],
+      sheets: [],
+      tubes: [],
+    } as unknown as Stratum
     this.strata.push(s)
     const used = new Set<RoomKind>()
     const prev = this.strata[n - 1]
@@ -652,14 +984,35 @@ export class Cave {
     if (!prev) {
       here = this.room(s, 'start', 0, -7, 0, this.shape('start', rand, biome), rand)
       // The hole we came through
-      this.addLink({ id: linkId(), s: n, kind: 'shaft', from: here.id, to: here.id, path: [[2, here.y, 1], [2, 8, 1]], r: [1.5, 2.3], biome }, s)
+      this.addLink(
+        {
+          id: linkId(),
+          s: n,
+          kind: 'shaft',
+          from: here.id,
+          to: here.id,
+          path: [
+            [2, here.y, 1],
+            [2, 8, 1],
+          ],
+          r: [1.5, 2.3],
+          biome,
+        },
+        s,
+      )
       heading = rand() * 6.28
     } else {
       // The way down from the last chamber of the stratum above
       const from = prev.last,
         roll = rand()
       const kind: LinkKind =
-        biome === 'ice' && roll < 0.5 ? 'slide' : biome === 'mine' && roll < 0.55 ? 'ladder' : roll < (n === 1 ? 1 : 0.62) ? 'shaft' : 'walk'
+        biome === 'ice' && roll < 0.5
+          ? 'slide'
+          : biome === 'mine' && roll < 0.55
+            ? 'ladder'
+            : roll < (n === 1 ? 1 : 0.62)
+              ? 'shaft'
+              : 'walk'
       const type = this.pickKind(n, biome, rand, false, used)
       const first = type === 'chasm' || type === 'lake' || type === 'falls' ? 'room' : type
       used.add(first)
@@ -681,9 +1034,24 @@ export class Cave {
       used.add(type)
       const roll = rand()
       // Pools on both ends turn a passage into a dive.
-      const dive = type === 'lake' && at.kind !== 'chasm' && !at.pool && at.kind !== 'start' && roll < 0.75 && n > 0
-      const kind: LinkKind = dive ? 'sump' : type !== 'chasm' && at.kind !== 'chasm' && roll > 0.68 ? 'crawl' : 'walk'
-      const next = this.beside(s, at, type, this.shape(type, rand, biome), kind, dive ? 0 : span(1.5, 5.5), heading, rand, linkId)
+      const dive =
+        type === 'lake' && at.kind !== 'chasm' && !at.pool && at.kind !== 'start' && roll < 0.75 && n > 0
+      const kind: LinkKind = dive
+        ? 'sump'
+        : type !== 'chasm' && at.kind !== 'chasm' && roll > 0.68
+          ? 'crawl'
+          : 'walk'
+      const next = this.beside(
+        s,
+        at,
+        type,
+        this.shape(type, rand, biome),
+        kind,
+        dive ? 0 : span(1.5, 5.5),
+        heading,
+        rand,
+        linkId,
+      )
       heading = Math.atan2(next.z - at.z, next.x - at.x) + span(-0.9, 0.9)
       main.push(next)
     }
@@ -695,13 +1063,32 @@ export class Cave {
       const at = options[Math.floor(rand() * options.length)] ?? main[0]
       const type = n % 4 === 3 && i === 0 ? 'camp' : this.pickKind(n, biome, rand, true, used)
       used.add(type)
-      this.beside(s, at, type, this.shape(type, rand, biome), rand() < 0.55 ? 'crawl' : 'walk', span(-2, 3), rand() * 6.28, rand, linkId, true)
+      this.beside(
+        s,
+        at,
+        type,
+        this.shape(type, rand, biome),
+        rand() < 0.55 ? 'crawl' : 'walk',
+        span(-2, 3),
+        rand() * 6.28,
+        rand,
+        linkId,
+        true,
+      )
     }
     if (prev) this.second(s, prev, rand, linkId)
     this.settle(n - 1)
   }
   // Straight down through the floor.
-  private sink(s: Stratum, from: Room, kind: 'shaft' | 'ladder', type: RoomKind, form: ReturnType<Cave['shape']>, rand: () => number, linkId: () => number) {
+  private sink(
+    s: Stratum,
+    from: Room,
+    kind: 'shaft' | 'ladder',
+    type: RoomKind,
+    form: ReturnType<Cave['shape']>,
+    rand: () => number,
+    linkId: () => number,
+  ) {
     const r = kind === 'ladder' ? 1.35 : 1.5 + rand() * 1
     let x = from.x,
       z = from.z,
@@ -715,7 +1102,19 @@ export class Cave {
       // The mouth and the ledge beside it stay dry.
       if (p && Math.hypot(x - p.x, z - p.z) < p.r * 1.25 + r + 0.3) continue
       if (i < 32 && this.doorway(from, x, z, r)) continue
-      if (i < 30 && !this.clear([[x, from.floor - r - 1, z], [x, from.floor - 9, z]], r, from.id, -1)) continue
+      if (
+        i < 30 &&
+        !this.clear(
+          [
+            [x, from.floor - r - 1, z],
+            [x, from.floor - 9, z],
+          ],
+          r,
+          from.id,
+          -1,
+        )
+      )
+        continue
       break
     }
     const pool = from.pool
@@ -739,7 +1138,19 @@ export class Cave {
       if (i > 8) floor -= 1.2
     }
     const room = this.room(s, type, bx, floor, bz, form, rand)
-    const link: Link = { id: linkId(), s: s.n, kind, from: from.id, to: room.id, path: [[x, from.floor + 1, z], [x, room.y, z]], r: [r, r], biome: s.biome }
+    const link: Link = {
+      id: linkId(),
+      s: s.n,
+      kind,
+      from: from.id,
+      to: room.id,
+      path: [
+        [x, from.floor + 1, z],
+        [x, room.y, z],
+      ],
+      r: [r, r],
+      biome: s.biome,
+    }
     this.addLink(link, s)
     this.hang(s, link, from, room.floor, a, kind === 'ladder' ? 'ladder' : undefined)
     return room
@@ -773,12 +1184,28 @@ export class Cave {
   }
   // A chamber next to another one, with a passage between them.
   private beside(
-    s: Stratum, from: Room, type: RoomKind, form: ReturnType<Cave['shape']>, kind: LinkKind, fall: number, heading: number,
-    rand: () => number, linkId: () => number, side = false,
+    s: Stratum,
+    from: Room,
+    type: RoomKind,
+    form: ReturnType<Cave['shape']>,
+    kind: LinkKind,
+    fall: number,
+    heading: number,
+    rand: () => number,
+    linkId: () => number,
+    side = false,
   ) {
     const chasm = from.kind === 'chasm'
     const crawl = kind === 'crawl',
-      r = crawl ? 0.72 + rand() * 0.14 : kind === 'sump' ? 1.35 : kind === 'slide' ? 1.5 : s.biome === 'mine' ? 1.55 : 1.35 + rand() * 1.1
+      r = crawl
+        ? 0.72 + rand() * 0.14
+        : kind === 'sump'
+          ? 1.35
+          : kind === 'slide'
+            ? 1.5
+            : s.biome === 'mine'
+              ? 1.55
+              : 1.35 + rand() * 1.1
     const flat = crawl ? 0.72 : 0.66
     // Passages reach the void halfway up, where the bridge is.
     const out = chasm ? from.floor + from.ry * 0.86 : from.floor
@@ -786,7 +1213,10 @@ export class Cave {
     let best: { x: number; z: number; floor: number } | undefined
     for (let i = 0; i < 36; i++) {
       const a = heading + (rand() - 0.5) * Math.min(6.28, 0.7 + i * 0.28)
-      const gap = (kind === 'slide' ? fall * 1.05 : crawl ? 7 + rand() * 7 : 7 + rand() * 10) + Math.max(0, fall * 1.9 - 9) * (kind === 'slide' ? 0 : 1) + i * 0.35
+      const gap =
+        (kind === 'slide' ? fall * 1.05 : crawl ? 7 + rand() * 7 : 7 + rand() * 10) +
+        Math.max(0, fall * 1.9 - 9) * (kind === 'slide' ? 0 : 1) +
+        i * 0.35
       const d = from.rx + form.rx + gap + 2.4
       const x = from.x + Math.cos(a) * d,
         z = from.z + Math.sin(a) * d,
@@ -796,21 +1226,43 @@ export class Cave {
       if (this.free(x, floor + form.ry * 0.5, z, form.rx, form.ry, from.id)) {
         best = spot
         const probe = { ...form, x, z, floor } as Room
-        if (this.clear(this.route(from, probe, r, flat, 0, () => 0.5, out, floor + into), r, from.id, -1)) break
+        if (
+          this.clear(
+            this.route(from, probe, r, flat, 0, () => 0.5, out, floor + into),
+            r,
+            from.id,
+            -1,
+          )
+        )
+          break
       }
     }
     const room = this.room(s, type, best!.x, best!.floor, best!.z, form, rand, side)
     let path: V[]
     if (kind === 'sump') {
-      const a = (from.pool ??= { x: from.x, z: from.z, r: Math.min(from.rx, from.rz) * 0.5, d: 3, level: from.floor - 0.32 }),
+      const a = (from.pool ??= {
+          x: from.x,
+          z: from.z,
+          r: Math.min(from.rx, from.rz) * 0.5,
+          d: 3,
+          level: from.floor - 0.32,
+        }),
         b = room.pool!
       room.floor = from.floor
       b.level = a.level
       // `from` was indexed before it had a pool. Add the cells below it.
-      this.each(from.x - from.rx, from.floor - 7, from.z - from.rz, from.x + from.rx, from.floor, from.z + from.rz, (k) => {
-        const c = this.bin(k)
-        if (!c.rooms.includes(from)) c.rooms.push(from)
-      })
+      this.each(
+        from.x - from.rx,
+        from.floor - 7,
+        from.z - from.rz,
+        from.x + from.rx,
+        from.floor,
+        from.z + from.rz,
+        (k) => {
+          const c = this.bin(k)
+          if (!c.rooms.includes(from)) c.rooms.push(from)
+        },
+      )
       const low = a.level - a.d - 1.4 - rand() * 2.5
       path = [
         [a.x, a.level - a.d, a.z],
@@ -818,9 +1270,24 @@ export class Cave {
         [a.x + (b.x - a.x) * 0.7, low - 0.4, a.z + (b.z - a.z) * 0.7],
         [b.x, b.level - b.d, b.z],
       ]
-    } else path = this.route(from, room, r, flat, kind === 'slide' ? 1.5 : crawl ? 2.2 : 3.4, rand, out, room.floor + into)
+    } else
+      path = this.route(
+        from,
+        room,
+        r,
+        flat,
+        kind === 'slide' ? 1.5 : crawl ? 2.2 : 3.4,
+        rand,
+        out,
+        room.floor + into,
+      )
     const link: Link = {
-      id: linkId(), s: s.n, kind, from: from.id, to: room.id, path,
+      id: linkId(),
+      s: s.n,
+      kind,
+      from: from.id,
+      to: room.id,
+      path,
       r: path.map((_, i) => (i === 0 || i === path.length - 1 || crawl ? r : r * (0.85 + rand() * 0.4))),
       biome: s.biome,
     }
@@ -841,7 +1308,7 @@ export class Cave {
       reach = 1 / Math.hypot(dx / l / room.rx, dz / l / room.rz)
     const x = room.x + (dx / l) * (reach - 1.2),
       z = room.z + (dz / l) * (reach - 1.2)
-    this.addPillar({ x, z, y0: room.floor - 6, y1: y, r0: 2.2, r1: 3.6, waist: 0.5, rough: 0.35 })
+    this.addPillar({ x, z, y0: room.floor - 6, y1: y, r0: 2.2, r1: 3.6, waist: 0.5, rough: 0.35, s: room.s })
     const tip: V = [room.x + (dx / l) * (reach - 4.3), y, room.z + (dz / l) * (reach - 4.3)]
     if (!this.ledges.has(room.id)) {
       this.ledges.set(room.id, tip)
@@ -849,9 +1316,14 @@ export class Cave {
       const s = this.strata[room.s],
         t = Math.atan2(-dz, -dx) + 0.95
       const d: Drop = {
-        id: s.n * stride + 700 + s.drops.length, s: s.n,
-        x: x + Math.cos(t) * 4.5, z: z + Math.sin(t) * 4.5, top: y + 0.2, bottom: room.floor,
-        lip: [x + Math.cos(t) * 2.5, y + 0.3, z + Math.sin(t) * 2.5], link: 0,
+        id: s.n * stride + 700 + s.drops.length,
+        s: s.n,
+        x: x + Math.cos(t) * 4.5,
+        z: z + Math.sin(t) * 4.5,
+        top: y + 0.2,
+        bottom: room.floor,
+        lip: [x + Math.cos(t) * 2.5, y + 0.3, z + Math.sin(t) * 2.5],
+        link: 0,
       }
       s.drops.push(d)
       this.drops.set(d.id, d)
@@ -869,8 +1341,13 @@ export class Cave {
     const w = Math.min(0.22, 1.35 / l)
     const e: Bridge = {
       id: s.n * stride + 800 + s.bridges.length,
-      s: s.n, a: [a[0], a[1] + 0.06, a[2]], b: [b[0], b[1] + 0.06, b[2]],
-      planks: Math.round(l / 0.42), sag: Math.min(1.1, l * 0.055), rot: rand(), room: room.id,
+      s: s.n,
+      a: [a[0], a[1] + 0.06, a[2]],
+      b: [b[0], b[1] + 0.06, b[2]],
+      planks: Math.round(l / 0.42),
+      sag: Math.min(1.1, l * 0.055),
+      rot: rand(),
+      room: room.id,
       gap: broken ? [gapAt - w, gapAt + w] : undefined,
     }
     s.bridges.push(e)
@@ -898,7 +1375,21 @@ export class Cave {
         path = this.route(a, b, r, kind === 'crawl' ? 0.72 : 0.66, 1.5, rand)
       if (!this.clear(path, r, a.id, b.id)) continue
       if (s.drops.some((o) => beside(path[0], path[1], o.x, o.z) < 3.4)) continue
-      this.addLink({ id: linkId(), s: s.n, kind, from: a.id, to: b.id, path, r: path.map(() => r), biome: s.biome, alt: true, swarm: kind === 'crawl' && rand() < 0.5 }, s)
+      this.addLink(
+        {
+          id: linkId(),
+          s: s.n,
+          kind,
+          from: a.id,
+          to: b.id,
+          path,
+          r: path.map(() => r),
+          biome: s.biome,
+          alt: true,
+          swarm: kind === 'crawl' && rand() < 0.5,
+        },
+        s,
+      )
       return
     }
     // No room for a passage. Someone left a rope in the shaft.
@@ -918,8 +1409,31 @@ export class Cave {
     const props: Prop[] = [],
       haunts: Haunt[] = []
     const depth = -s.rooms[0].floor
+    if (s.biome === 'ice')
+      for (const r of s.rooms)
+        if (r.pool && r.kind !== 'falls' && r.kind !== 'chasm')
+          this.sheet(s, r, {
+            kind: 'lake',
+            x: r.pool.x,
+            z: r.pool.z,
+            y: r.pool.level + 0.04,
+            r: r.pool.r * 1.2,
+            thick: 0.35 + rand() * 0.5,
+          })
     const add = (kind: PropKind, at: V, normal: V, size: number, more: Partial<Prop> = {}) => {
-      const p: Prop = { id: n * stride + props.length, s: n, kind, x: at[0], y: at[1], z: at[2], n: normal, size, turn: rand() * 6.28, seed: rand(), ...more }
+      const p: Prop = {
+        id: n * stride + props.length,
+        s: n,
+        kind,
+        x: at[0],
+        y: at[1],
+        z: at[2],
+        n: normal,
+        size,
+        turn: rand() * 6.28,
+        seed: rand(),
+        ...more,
+      }
       if (props.length < 480) props.push(p)
       return p
     }
@@ -963,15 +1477,26 @@ export class Cave {
     const mineral = (luck = 0): Mineral => {
       const list = mineralIds.filter((m) => minerals[m].from <= depth + luck * 60)
       // Common stone thins out with depth
-      const w = (m: Mineral) => minerals[m].odds * (minerals[m].value < 40 ? Math.max(0.25, 1 - depth / 260) : 1 + depth / 260 + luck)
+      const w = (m: Mineral) =>
+        minerals[m].odds * (minerals[m].value < 40 ? Math.max(0.25, 1 - depth / 260) : 1 + depth / 260 + luck)
       let t = rand() * list.reduce((k, m) => k + w(m), 0)
       for (const m of list) if ((t -= w(m)) < 0) return m
       return 'quartz'
     }
     const loot = (): Item => {
       const list: [Item, number][] = [
-        ['battery', 3], ['rope', 2.6], ['glow', 2], ['flare', 2], ['medkit', 1.7], ['ration', 2.2],
-        ['filter', depth > 60 ? 3 : 0.8], ['mask', depth > 40 ? 0.9 : 0.3], ['tank', 1], ['dynamite', 1.1], ['knife', 0.3], ['pick', 0.5],
+        ['battery', 3],
+        ['rope', 2.6],
+        ['glow', 2],
+        ['flare', 2],
+        ['medkit', 1.7],
+        ['ration', 2.2],
+        ['filter', depth > 60 ? 3 : 0.8],
+        ['mask', depth > 40 ? 0.9 : 0.3],
+        ['tank', 1],
+        ['dynamite', 1.1],
+        ['knife', 0.3],
+        ['pick', 0.5],
       ]
       let t = rand() * list.reduce((k, m) => k + m[1], 0)
       for (const [i, w] of list) if ((t -= w) < 0) return i
@@ -987,7 +1512,10 @@ export class Cave {
       const area = (r.rx * r.rz) / 30
       const ice = s.biome === 'ice'
       // Ceiling and floor spikes
-      const spikes = r.kind === 'works' || r.kind === 'camp' ? 3 : Math.min(34, Math.round(area * (r.kind === 'hall' ? 2 : 3)))
+      const spikes =
+        r.kind === 'works' || r.kind === 'camp'
+          ? 3
+          : Math.min(34, Math.round(area * (r.kind === 'hall' ? 2 : 3)))
       for (let i = 0; i < spikes; i++) {
         const c = spot(r, 1, 0)
         if (!c || c.n[1] > -0.5) continue
@@ -998,7 +1526,18 @@ export class Cave {
           if (f && c.at[1] - f[1] > size * 1.6 + 1.8) {
             const h = size * span(0.3, 0.75)
             add('mite', f, [0, 1, 0], h)
-            if (h > 0.35) this.addStud({ x: f[0], z: f[2], y0: f[1] - 0.3, y1: f[1] + h * 0.85, r0: h * 0.2 + 0.08, r1: 0.05, waist: 0, rough: 0 })
+            if (h > 0.35)
+              this.addStud({
+                x: f[0],
+                z: f[2],
+                y0: f[1] - 0.3,
+                y1: f[1] + h * 0.85,
+                r0: h * 0.2 + 0.08,
+                r1: 0.05,
+                waist: 0,
+                rough: 0,
+                s: n,
+              })
           }
         }
       }
@@ -1008,15 +1547,32 @@ export class Cave {
         if (!c || c.n[1] < 0.6) continue
         const size = span(0.18, 1) ** 2 * 1.5 + 0.12
         add('boulder', c.at, c.n, size)
-        if (size > 0.4) this.addStud({ x: c.at[0], z: c.at[2], y0: c.at[1] - 0.5, y1: c.at[1] + size * 0.55, r0: size * 0.62, r1: size * 0.38, waist: 0, rough: 0 })
+        if (size > 0.4)
+          this.addStud({
+            x: c.at[0],
+            z: c.at[2],
+            y0: c.at[1] - 0.5,
+            y1: c.at[1] + size * 0.55,
+            r0: size * 0.62,
+            r1: size * 0.38,
+            waist: 0,
+            rough: 0,
+            s: n,
+          })
       }
       // Ore in the walls
       const veins = r.kind === 'crystal' ? 15 : r.kind === 'start' ? 3 : Math.round(span(2, 4) + area * 0.35)
       for (let i = 0; i < veins; i++) {
         const c = spot(r, 0, r.kind === 'crystal' ? 1.4 : 0.9, false)
         if (!c || c.at[1] > r.floor + 3.4 + (r.kind === 'crystal' ? 1 : 0)) continue
-        if (props.some((p) => p.kind === 'ore' && Math.hypot(p.x - c.at[0], p.y - c.at[1], p.z - c.at[2]) < 1.1)) continue
-        const m = r.kind === 'crystal' ? (['diamond', 'amethyst', 'diamond', 'emerald', 'amethyst'] as Mineral[])[Math.floor(rand() * 5)] : mineral(r.side ? 1 : 0)
+        if (
+          props.some((p) => p.kind === 'ore' && Math.hypot(p.x - c.at[0], p.y - c.at[1], p.z - c.at[2]) < 1.1)
+        )
+          continue
+        const m =
+          r.kind === 'crystal'
+            ? (['diamond', 'amethyst', 'diamond', 'emerald', 'amethyst'] as Mineral[])[Math.floor(rand() * 5)]
+            : mineral(r.side ? 1 : 0)
         add('ore', c.at, c.n, span(0.8, 1.25), { mineral: m })
       }
       if (r.kind === 'crystal')
@@ -1025,7 +1581,18 @@ export class Cave {
           if (c) add('shard', c.at, c.n, span(0.4, 1.6))
         }
       // Things left behind
-      const crates = r.kind === 'camp' ? 5 : r.kind === 'works' ? 4 : r.kind === 'start' ? 0 : r.side ? 2 : rand() < 0.6 ? 1 : 0
+      const crates =
+        r.kind === 'camp'
+          ? 5
+          : r.kind === 'works'
+            ? 4
+            : r.kind === 'start'
+              ? 0
+              : r.side
+                ? 2
+                : rand() < 0.6
+                  ? 1
+                  : 0
       for (let i = 0; i < crates; i++) {
         const c = spot(r, -1, 0)
         if (c && c.n[1] > 0.6) add('loot', c.at, c.n, 1, { item: loot() })
@@ -1034,10 +1601,34 @@ export class Cave {
         for (let i = 0; i < 4; i++) {
           const c = spot(r, -1, 0)
           if (!c || c.n[1] < 0.7) continue
-          const kind = (r.kind === 'camp' ? ['tent', 'crate', 'crate', 'helmet'] : ['cart', 'crate', 'crate', 'helmet'])[i] as PropKind
+          const kind = (
+            r.kind === 'camp' ? ['tent', 'crate', 'crate', 'helmet'] : ['cart', 'crate', 'crate', 'helmet']
+          )[i] as PropKind
           add(kind, c.at, c.n, 1)
-          if (kind === 'crate') this.addStud({ x: c.at[0], z: c.at[2], y0: c.at[1] - 0.2, y1: c.at[1] + 0.6, r0: 0.45, r1: 0.45, waist: 0, rough: 0 })
-          if (kind === 'cart') this.addStud({ x: c.at[0], z: c.at[2], y0: c.at[1] - 0.2, y1: c.at[1] + 1, r0: 0.75, r1: 0.75, waist: 0, rough: 0 })
+          if (kind === 'crate')
+            this.addStud({
+              x: c.at[0],
+              z: c.at[2],
+              y0: c.at[1] - 0.2,
+              y1: c.at[1] + 0.6,
+              r0: 0.45,
+              r1: 0.45,
+              waist: 0,
+              rough: 0,
+              s: n,
+            })
+          if (kind === 'cart')
+            this.addStud({
+              x: c.at[0],
+              z: c.at[2],
+              y0: c.at[1] - 0.2,
+              y1: c.at[1] + 1,
+              r0: 0.75,
+              r1: 0.75,
+              waist: 0,
+              rough: 0,
+              s: n,
+            })
         }
       if (r.kind === 'camp') {
         const f = ground(r.x, r.y, r.z)
@@ -1081,11 +1672,58 @@ export class Cave {
         const c = spot(r, -1, 0)
         if (c && c.n[1] > 0.6) add('relic', c.at, c.n, 1)
       }
+      // Worth a closer look: fossils, old paintings and small animals
+      const look = (kinds: Sight[]) => {
+        const list = kinds.filter((k) => {
+          const o = sights[k]
+          return o.from <= depth && (!o.in || o.in.includes(s.biome)) && r.rx >= (o.room ?? 0)
+        })
+        let t = rand() * list.reduce((q, k) => q + sights[k].odds, 0)
+        const k = list.find((q) => (t -= sights[q].odds) < 0)
+        if (!k) return
+        const o = sights[k]
+        for (let i = 0; i < 5; i++) {
+          const c = spot(r, o.on === 'floor' ? -1 : o.on === 'roof' ? 1 : 0, 0.5)
+          if (
+            !c ||
+            (o.on === 'floor' && c.n[1] < 0.75) ||
+            (o.on === 'wall' &&
+              (Math.abs(c.n[1]) > 0.5 || c.at[1] > r.floor + 2.6 || c.at[1] < r.floor + 0.5))
+          )
+            continue
+          if (
+            props.some(
+              (p) => p.kind === 'sight' && Math.hypot(p.x - c.at[0], p.y - c.at[1], p.z - c.at[2]) < 2.5,
+            )
+          )
+            continue
+          add('sight', c.at, c.n, span(0.85, 1.15), { sight: k })
+          return
+        }
+      }
+      if (r.kind !== 'start' || n > 0) {
+        if (rand() < (r.side ? 0.85 : 0.5)) look(stones)
+        if (rand() < 0.7) look(critters)
+        if (r.rx > 9 && rand() < 0.6) look(critters)
+      }
       // The living
       const put = (kind: Haunt['kind'], size: number) =>
-        haunts.push({ id: n * stride + 900 + haunts.length, s: n, kind, room: r.id, x: r.x, y: r.y + r.ry * 0.4, z: r.z, size })
+        haunts.push({
+          id: n * stride + 900 + haunts.length,
+          s: n,
+          kind,
+          room: r.id,
+          x: r.x,
+          y: r.y + r.ry * 0.4,
+          z: r.z,
+          size,
+        })
       if (r.kind === 'nest') put(depth > 170 && rand() < 0.5 ? 'matriarch' : 'spider', span(1, 1.35))
-      else if ((r.kind === 'hall' || r.kind === 'chasm' || r.kind === 'icehall' || r.kind === 'works') && depth > 65 && rand() < Math.min(0.7, 0.2 + depth / 500))
+      else if (
+        (r.kind === 'hall' || r.kind === 'chasm' || r.kind === 'icehall' || r.kind === 'works') &&
+        depth > 65 &&
+        rand() < Math.min(0.7, 0.2 + depth / 500)
+      )
         put(rand() < 0.35 ? 'centipede' : 'spider', span(0.8, 1.1) + Math.min(0.6, depth / 600))
       if (r.kind === 'lake') put('olm', 1)
       if ((r.kind === 'room' || r.kind === 'garden') && rand() < 0.45) put('cricket', span(0.7, 1.3))
@@ -1097,7 +1735,13 @@ export class Cave {
         if (rand() < (n === 0 ? 1 : 0.5)) {
           const c = inLink(l, span(0.4, 0.6)),
             f = ground(...c.at)
-          if (f) add('skeleton', [c.at[0], f[1], c.at[2]], [0, 1, 0], 1, { block: true, link: l.id, turn: Math.atan2(c.dir[0], c.dir[2]), item: loot() })
+          if (f)
+            add('skeleton', [c.at[0], f[1], c.at[2]], [0, 1, 0], 1, {
+              block: true,
+              link: l.id,
+              turn: Math.atan2(c.dir[0], c.dir[2]),
+              item: loot(),
+            })
         }
         if (l.swarm)
           for (let i = 0; i < 8; i++) {
@@ -1105,13 +1749,20 @@ export class Cave {
               a = rand() * 6.28,
               t = this.ray(...c.at, Math.cos(a) * c.dir[2], Math.sin(a), -Math.cos(a) * c.dir[0], 3)
             if (t !== Infinity) {
-              const at: V = [c.at[0] + Math.cos(a) * c.dir[2] * t, c.at[1] + Math.sin(a) * t, c.at[2] - Math.cos(a) * c.dir[0] * t]
+              const at: V = [
+                c.at[0] + Math.cos(a) * c.dir[2] * t,
+                c.at[1] + Math.sin(a) * t,
+                c.at[2] - Math.cos(a) * c.dir[0] * t,
+              ]
               add('web', at, this.normal(...at, [0, 0, 0], 0.15, false), span(0.25, 0.6))
             }
           }
       }
       if (l.kind === 'walk') {
-        const long = l.path.reduce((k, p, i) => (i ? k + Math.hypot(p[0] - l.path[i - 1][0], p[2] - l.path[i - 1][2]) : 0), 0)
+        const long = l.path.reduce(
+          (k, p, i) => (i ? k + Math.hypot(p[0] - l.path[i - 1][0], p[2] - l.path[i - 1][2]) : 0),
+          0,
+        )
         if (s.biome === 'mine') {
           const count = Math.floor(long / 3.2)
           for (let i = 1; i < count; i++) {
@@ -1121,13 +1772,25 @@ export class Cave {
             const turn = Math.atan2(c.dir[0], c.dir[2])
             add('frame', f, [0, 1, 0], c.r, { turn })
             add('rail', f, [c.dir[0], c.dir[1], c.dir[2]], 3.2, { turn })
-            if (rand() < 0.22) add('lantern', [f[0] + Math.cos(turn) * c.r * 0.7, f[1], f[2] - Math.sin(turn) * c.r * 0.7], [0, 1, 0], 1)
+            if (rand() < 0.22)
+              add(
+                'lantern',
+                [f[0] + Math.cos(turn) * c.r * 0.7, f[1], f[2] - Math.sin(turn) * c.r * 0.7],
+                [0, 1, 0],
+                1,
+              )
           }
         } else
           for (let i = 0; i < long / 4; i++) {
             const c = inLink(l, rand()),
               t = this.ray(...c.at, 0, 1, 0, 8)
-            if (t !== Infinity && t > 0.9) add(s.biome === 'ice' ? 'icicle' : 'tite', [c.at[0], c.at[1] + t, c.at[2]], [0, -1, 0], span(0.15, 0.45) * t)
+            if (t !== Infinity && t > 0.9)
+              add(
+                s.biome === 'ice' ? 'icicle' : 'tite',
+                [c.at[0], c.at[1] + t, c.at[2]],
+                [0, -1, 0],
+                span(0.15, 0.45) * t,
+              )
           }
         if (rand() < 0.6) {
           const c = inLink(l, rand()),
@@ -1158,7 +1821,20 @@ export class Cave {
 }
 // Height of a bridge deck at t, 0..1, and whether a plank is missing there.
 export const deck = (b: Bridge, t: number) => b.a[1] + (b.b[1] - b.a[1]) * t - b.sag * 4 * t * (1 - t)
+const sightIds = Object.keys(sights) as Sight[],
+  stones = sightIds.filter((k) => !sights[k].alive),
+  critters = sightIds.filter((k) => sights[k].alive)
 export const stratumOf = (id: number) => Math.floor(id / stride)
 export const roomFind: Partial<Record<RoomKind, Find>> = {
-  start: 'daylight', lake: 'lake', hall: 'hall', chasm: 'chasm', crystal: 'crystal', camp: 'camp', falls: 'falls', works: 'mine', icehall: 'icehall', nest: 'nest', garden: 'mushrooms',
+  start: 'daylight',
+  lake: 'lake',
+  hall: 'hall',
+  chasm: 'chasm',
+  crystal: 'crystal',
+  camp: 'camp',
+  falls: 'falls',
+  works: 'mine',
+  icehall: 'icehall',
+  nest: 'nest',
+  garden: 'mushrooms',
 }

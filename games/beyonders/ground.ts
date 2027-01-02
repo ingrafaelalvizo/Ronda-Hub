@@ -100,26 +100,47 @@ export class Ground {
   private grid: (Solid[] | undefined)[] = []
   private noise: Noise
 
-  constructor(readonly id: PlanetId) {
+  done = false
+  private job: Generator<void>
+  constructor(
+    readonly id: PlanetId,
+    now = true,
+  ) {
     const p = planets[id]
     this.noise = new Noise(p.seed)
     const s = (this.shape = shapes[id](this.noise))
     this.water = s.water
     this.lava = s.lava
-    const h = this.heights
-    for (let j = 0, i = 0; j < side; j++)
-      for (let k = 0; k < side; k++) h[i++] = s.raw(k * step - half, j * step - half)
-    this.keep = new Float32Array(side * side)
-    this.level(s)
-    this.lay(s)
-    this.keep = undefined
-    this.build(s)
     const pad = s.marks.find((m) => m.kind === 'pad')!
     this.pad = { x: pad.x, z: pad.z, yaw: pad.yaw ?? 0 }
+    this.job = this.work(s)
+    if (now) this.run()
+  }
+  // Builds for a few milliseconds at a time, or to the end. Says whether everything stands.
+  run(ms = Infinity) {
+    const until = performance.now() + ms
+    while (!this.done) {
+      if (this.job.next().done) this.done = true
+      else if (performance.now() > until) break
+    }
+    return this.done
+  }
+  private *work(s: Shape) {
+    const h = this.heights
+    for (let j = 0, i = 0; j < side; j++) {
+      for (let k = 0; k < side; k++) h[i++] = s.raw(k * step - half, j * step - half)
+      yield
+    }
+    this.keep = new Float32Array(side * side)
+    yield* this.level(s)
+    yield* this.lay(s)
+    this.keep = undefined
+    yield* this.build(s)
   }
   // Flat ground for towns and sites.
-  private level(s: Shape) {
+  private *level(s: Shape) {
     for (const m of [...s.marks].reverse()) {
+      yield
       if (m.raw) continue
       const soft = m.soft ?? 40
       m.y ??= Math.max(
@@ -157,7 +178,7 @@ export class Ground {
       }
   }
   // Worn paths between places. They cut through steep ground and cross gaps on bridges.
-  private lay(s: Shape) {
+  private *lay(s: Shape) {
     const mark = (id: string) => s.marks.find((m) => m.id === id)!
     const port = (m: Mark, to: Mark) => {
       const dx = to.x - m.x,
@@ -184,6 +205,7 @@ export class Ground {
           for (let d = 0; d < 96; d += 3) this.pave(m.x + ux * d, m.z + uz * d, 3.4, 7, 255)
     for (const m of s.marks) if (m.kind === 'town' && !m.raw) this.pave(m.x, m.z, 15, 19, 255)
     for (const [from, to, bend = 0] of s.roads) {
+      yield
       const A = mark(from),
         B = mark(to),
         a = port(A, B),
@@ -310,7 +332,7 @@ export class Ground {
       },
     })
   }
-  private build(s: Shape) {
+  private *build(s: Shape) {
     const { id } = this,
       p = planets[id]
     this.grid = new Array(cells * cells)
@@ -335,6 +357,7 @@ export class Ground {
     this.works.unshift(...all)
     const made = new Map<Work, SolidKit>()
     for (const w of this.works) {
+      yield
       const k = new SolidKit((x, z) => this.height(x, z))
       Object.assign(k, { x: w.x, y: w.y, z: w.z, yaw: w.yaw })
       w.draw(k, rng(w.seed))
@@ -342,7 +365,8 @@ export class Ground {
       for (const o of k.solids) this.add(o)
       for (const q of k.plants) this.plant(q.kind as FloraId, q.x, q.z, q.s, q.x * 7, q.y)
     }
-    this.scatter(s)
+    yield* this.scatter(s)
+    yield
     const dry = (this.water ?? -999) + 0.5
     const posts = (list: SolidKit['posts'], kind: string) =>
       list
@@ -352,7 +376,8 @@ export class Ground {
           return { x, z, yaw: q.yaw, y: this.floor(x, z, q.y + 0.4) }
         })
         .filter((q) => q.y > dry && !this.blocked(q.x, q.z, q.y + climb, q.y + 1.8, 0.4))
-    s.marks.forEach((m, i) => {
+    for (const [i, m] of s.marks.entries()) {
+      yield
       const k = made.get(all[i])!
       if (m.kind === 'town') {
         // One merchant and one vault per town answer to its id.
@@ -404,7 +429,7 @@ export class Ground {
           posts: found,
         })
       }
-    })
+    }
     let count = 0
     for (const q of this.spots) {
       q.id ||= q.kind + ':' + count++
@@ -454,12 +479,13 @@ export class Ground {
     this.plants.push({ kind, x, y, z, s, yaw })
     if (f.r) this.add({ x, z, y0: y - 2, y1: y + f.h * s, r: f.r * s })
   }
-  private scatter(s: Shape) {
+  private *scatter(s: Shape) {
     const { id, noise: n } = this,
       r = rng(planets[id].seed + 77),
       gapSize = id === 'veyra' ? 13 : 15,
       dry = (this.water ?? -999) + 1.2
-    for (let gz = -1200; gz < 1200; gz += gapSize)
+    for (let gz = -1200; gz < 1200; gz += gapSize) {
+      yield
       for (let gx = -1200; gx < 1200; gx += gapSize) {
         const x = gx + r() * gapSize,
           z = gz + r() * gapSize,
@@ -535,6 +561,7 @@ export class Ground {
         )
           this.plant(kind, x, z, size, yaw)
       }
+    }
   }
   // Nudges a standing place out of walls.
   private clear(x: number, z: number, y: number): [number, number] {
@@ -789,5 +816,12 @@ const made = new Map<PlanetId, Ground>()
 export function ground(id: PlanetId): Ground {
   let g = made.get(id)
   if (!g) made.set(id, (g = new Ground(id)))
+  g.run()
   return g
+}
+// Gets a world ready in small steps while somebody is on the way, so a landing never stops the game.
+export function prepare(id: PlanetId, ms: number) {
+  let g = made.get(id)
+  if (!g) made.set(id, (g = new Ground(id, false)))
+  return g.run(ms)
 }

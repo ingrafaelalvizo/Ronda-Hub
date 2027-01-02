@@ -245,9 +245,14 @@ describe('crews', () => {
     for (const id of ['a', 'b', 'c']) g.join(id, 'trooper')
     g.join('x', 'dread')
     g.sim.action('a', { type: 'crewmake', name: 'Dust Devils' })
-    const id = g.sim.view('a').crews[0].id
+    const id = g.sim.crews.of('a')!.id
     g.sim.action('x', { type: 'crewjoin', id })
-    expect(g.sim.view('a').crews[0].members).toEqual(['a'])
+    // Any side may join, and a crew holds its fire among itself.
+    const mine = () => g.sim.view('a').crews.find((c) => c.id === id)!
+    expect(mine().members).toEqual(['a', 'x'])
+    expect(g.sim.rival('a', 'x')).toBe(false)
+    g.sim.action('a', { type: 'crewkick', id: 'x' })
+    expect(g.sim.rival('a', 'x')).toBe(true)
     g.sim.action('b', { type: 'crewjoin', id })
     g.sim.action('a', { type: 'crewopen', on: false })
     g.sim.action('c', { type: 'crewjoin', id })

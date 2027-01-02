@@ -189,8 +189,8 @@ export function CrewSheet({ live, link, send, close }: Page) {
                       {room === false
                         ? `The captain's ship has one seat. Fly beside it, or ask them to bring a bigger one.`
                         : bay
-                          ? `${bay.u} stands on pad ${bay.pad + 1}. Hold E at its ramp to board.`
-                          : `Hold E at the captain's ship in the hangar, or beam aboard from here.`}{' '}
+                          ? `${bay.u} stands on pad ${bay.pad + 1}. Hold E at its ramp, or H anywhere, to board.`
+                          : `Hold H on foot to beam aboard, or use the button here.`}{' '}
                       Take a turret or the engine.
                     </dd>
                     {room !== false && mine.ship && place !== 'ship:' + mine.ship && (
@@ -225,7 +225,8 @@ export function CrewSheet({ live, link, send, close }: Page) {
                 <h2>Start a crew</h2>
               </div>
               <p className="by-note">
-                Share one ship or fly side by side. Everyone keeps their own ship, rank and credits.
+                Share one ship or fly side by side. Everyone keeps their own ship, rank and credits. Inside a
+                crew nobody is an enemy, whatever side they picked.
               </p>
               <form
                 className="by-make"
@@ -257,7 +258,6 @@ export function CrewSheet({ live, link, send, close }: Page) {
           {!others.length && <Empty>No other crew yet.</Empty>}
           {others.map((c) => {
             const f = sideOf(c),
-              same = f === faction,
               full = c.members.length >= crewSize
             return (
               <article
@@ -282,18 +282,14 @@ export function CrewSheet({ live, link, send, close }: Page) {
                     )
                   })}
                 </span>
-                {same ? (
-                  <Btn
-                    size="small"
-                    tone={c.open ? 'primary' : 'plain'}
-                    disabled={full}
-                    onClick={() => send({ type: 'crewjoin', id: c.id })}
-                  >
-                    {full ? 'Full' : c.open ? (mine ? 'Switch' : 'Join') : 'Ask to join'}
-                  </Btn>
-                ) : (
-                  <small>Another side</small>
-                )}
+                <Btn
+                  size="small"
+                  tone={c.open ? 'primary' : 'plain'}
+                  disabled={full}
+                  onClick={() => send({ type: 'crewjoin', id: c.id })}
+                >
+                  {full ? 'Full' : c.open ? (mine ? 'Switch' : 'Join') : 'Ask to join'}
+                </Btn>
               </article>
             )
           })}
@@ -315,7 +311,7 @@ export function CrewSheet({ live, link, send, close }: Page) {
           <p className="by-emotes">
             {['Wave', 'Cheer', 'Dance', 'Salute'].map((t, i) => (
               <span key={t}>
-                <Keys k={String(i + 1)} /> {t}
+                <Keys k={String(i + 2)} /> {t}
               </span>
             ))}
           </p>

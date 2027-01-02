@@ -59,7 +59,7 @@ export function cleanPrefs(raw: unknown): Prefs {
   const want = (o.keys && typeof o.keys === 'object' ? o.keys : {}) as Record<string, unknown>,
     keys = p.keys as Record<string, string>,
     valid = (k: unknown): k is string =>
-      typeof k === 'string' && /^(Key[A-Z]|Digit[5-9]|F[1-4]|Mouse[34])$/.test(k) && !fixed.includes(k)
+      typeof k === 'string' && /^(Key[A-Z]|Digit[6-9]|F[1-4]|Mouse[34])$/.test(k) && !fixed.includes(k)
   for (const id of ids) {
     const k = want[id]
     if (valid(k) && !Object.values(keys).includes(k)) keys[id] = k

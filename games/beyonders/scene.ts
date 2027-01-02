@@ -30,7 +30,7 @@ import { Feet } from './feet'
 import { boltColor } from './field'
 import { Fleet, shotSpeed, type Craft } from './fleet'
 import { specOf, type Quat } from './flight'
-import { ground } from './ground'
+import { ground, prepare } from './ground'
 import { GunFeel } from './gunfeel'
 import { Helm } from './helm'
 import { offers } from './offers'
@@ -93,9 +93,15 @@ export const build =
       swingAt = 0,
       kick = 0,
       calmAt = 0,
+      stowed = false, // hidden on purpose, also in first person
       blocking = false,
       usingAt = 0,
       holding = '',
+      wanted = false, // the use key is down and has not done anything yet
+      reached = 0, // how far the server says the hold came
+      longHold = false,
+      lostAt = 0,
+      offered = '',
       holdAt = 0,
       releaseAt = 0,
       bodyYaw = 0,
@@ -233,6 +239,9 @@ export const build =
       holdAt = now
       // Quick actions finish even when the key is only tapped.
       releaseAt = need < 0.35 ? 0.45 : 0
+      wanted = false
+      reached = 0
+      longHold = need > 0.35
       send({ type: 'hold', key, on: true })
     }
     const endHold = (force = false) => {
@@ -247,8 +256,12 @@ export const build =
         pilot = me.seat === 'pilot'
       if (me.dead !== undefined) return
       const act = actionOf(k)
-      if (act === 'aid' && link.prompt && link.prompt.press !== 'H')
-        return startHold(link.prompt.key, link.prompt.need)
+      if (act === 'aid') {
+        // Pressed a little early? The hold starts as soon as there is something to use.
+        wanted = true
+        if (link.prompt?.key && link.prompt.press !== 'H') startHold(link.prompt.key, link.prompt.need)
+        return
+      }
       if (act === 'map') return link.open('map')
       if (act === 'jobs') return (send({ type: 'board' }), link.open('jobs'))
       if (act === 'crew') return link.open('crew')
@@ -301,6 +314,7 @@ export const build =
         return
       }
       if (act === 'beam' && me.place.startsWith('planet:')) return startHold('beamup', 2.2)
+      if (act === 'beam' && !me.seat) return startHold('ride', 1.5)
       if (k === 'KeyC' && prefs().crouchToggle && feet) feet.sneak = !feet.sneak
       if (act === 'sit') {
         if (!feet?.ground) return
@@ -325,9 +339,11 @@ export const build =
         send({ type: 'vent' })
         return me.vent ? undefined : w.sfx('reload', undefined, { gain: 0.5 })
       }
-      if (act === 'draw') {
+      if (act === 'draw' || k === 'Digit1') {
         if (!me.tool) return
-        link.drawn = !link.drawn
+        // In first person the weapon stays in view between fights, until you hide it yourself.
+        link.drawn = link.first ? stowed : !link.drawn
+        stowed = !link.drawn
         calmAt = link.drawn ? 1e9 : 0
         send({ type: 'draw', on: link.drawn })
         return w.sfx(tool() === 'saber' ? (link.drawn ? 'power' : 'powerdown') : 'servo', undefined, {
@@ -353,11 +369,12 @@ export const build =
         link.drawn = true
         send({ type: 'block', on: true })
       }
-      const emote = { Digit1: 'wave', Digit2: 'cheer', Digit3: 'dance', Digit4: 'hail' }[k]
+      const emote = { Digit2: 'wave', Digit3: 'cheer', Digit4: 'dance', Digit5: 'hail' }[k]
       if (emote) send({ type: 'emote', e: emote })
     }
     w.onUp = (k) => {
       const act = actionOf(k)
+      if (act === 'aid') wanted = false
       if (act === 'aid' || act === 'beam') endHold()
       if (act === 'power1') send({ type: 'power', i: 0, on: false })
       if (act === 'power2') send({ type: 'power', i: 1, on: false })
@@ -852,6 +869,7 @@ export const build =
       link.yaw = f.yaw
       if (me.down > 0 && !wasDown) w.sfx('fail', undefined, { gain: 0.6 })
       wasDown = me.down > 0
+      if (link.drawn) stowed = false
       if (link.drawn && now > calmAt && !blocking) {
         link.drawn = false
         send({ type: 'draw', on: false })
@@ -916,7 +934,7 @@ export const build =
           : 0
         if (hands) {
           hands.root.visible = f.first && !f.ride && f.aim < (tool() === 'sniper' ? 0.5 : 2)
-          if (hands.root.visible) hands.pose({ ...look, drawn: true }, dt, t)
+          if (hands.root.visible) hands.pose({ ...look, drawn: !stowed }, dt, t)
         }
       }
       // Saber hum and jetpack.
@@ -1388,7 +1406,11 @@ export const build =
       } else if (feet && !me.beam && me.down <= 0 && me.dead === undefined && !me.rest) {
         if (!feet.ride || vehicles[feet.ride.kind].guns)
           overlay.cross(
-            tool() === 'saber' ? 'saber' : gun() && (link.drawn || link.first) ? prefs().sight : 'none',
+            tool() === 'saber'
+              ? 'saber'
+              : gun() && (link.drawn || (link.first && !stowed))
+                ? prefs().sight
+                : 'none',
             clamp(feet.speed / 9 + kick * 0.5 - feet.aim * 0.6, 0, 1),
             clamp(1 - (t - link.hitAt) * 5, 0, 1),
             clamp(1 - (t - link.killAt) * 2.6, 0, 1),
@@ -1427,9 +1449,36 @@ export const build =
         return
       }
       const me = v.me
-      if (releaseAt && holding && now - holdAt > releaseAt && !w.keys.has('KeyE')) {
+      // Build the world below a little every frame, so beaming down does not stutter.
+      if (!me.place.startsWith('planet:')) {
+        const to = me.jump?.[0] ?? me.sector
+        if (to) prepare(to, 2)
+      }
+      if (releaseAt && holding && now - holdAt > releaseAt && !w.keys.has(keyOf('aid'))) {
         releaseAt = 0
         endHold(true)
+      }
+      // Keep asking while the key is down. Lag, a bump or a step out of reach must not need a second press.
+      if (holding && longHold) {
+        if (me.hold?.[0] === holding) ((reached = me.hold[1]), (lostAt = now))
+        else if (reached < 0.7 && now - Math.max(holdAt, lostAt) > 0.4 && offered === holding) {
+          holdAt = now
+          reached = 0
+          send({ type: 'hold', key: holding, on: true })
+        } else if (holding.startsWith('join:') && offered.startsWith('ship:')) {
+          // Joined. The same press walks you up the ramp.
+          startHold(offered, 0.5)
+        } else if (
+          reached < 0.7 &&
+          offered &&
+          offered !== holding &&
+          now - Math.max(holdAt, lostAt) > 0.4 &&
+          holding !== 'ride' &&
+          holding !== 'beamup'
+        ) {
+          holding = ''
+          wanted = true
+        }
       }
       if (v !== view) {
         view = v
@@ -1729,6 +1778,9 @@ export const build =
       w.look.hurt = lerp(w.look.hurt, low + body.hurt * 0.35, dt * 10)
       w.look.saturation = lerp(w.look.saturation, me.dead !== undefined ? 0 : me.down > 0 ? 0.3 : 1.1, dt * 3)
       link.prompt = offers(v, feet, spots(v), crowd, fleet, link)
+      offered = link.prompt?.key ?? ''
+      if (wanted && !holding && !typing() && link.prompt?.key && link.prompt.press !== 'H')
+        startHold(link.prompt.key, link.prompt.need)
       hot = feet && !seat && link.drawn ? sight(90).on : undefined
       if (hot && !(hot.v.f & F.hostile)) hot = undefined
       if (!w.props.paused) gauge(v, mine, t)

@@ -74,10 +74,19 @@ test('Hollowdeep and Poor Norbert run in local solo', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Your pack' })).toBeVisible()
   await page.getByRole('button', { name: 'Rope', exact: true }).click()
   await expect(page.locator('.cv-pack aside')).toContainText('Not tested')
+  // Any item can hang on the belt, and the choice is remembered.
+  await page.getByRole('button', { name: /^Place 1:/ }).click()
+  await expect(page.getByRole('button', { name: 'Place 1: Rope' })).toBeVisible()
+  await page
+    .getByRole('button', { name: 'Glowstick', exact: true })
+    .dragTo(page.getByRole('button', { name: /^Place 5:/ }))
+  await expect(page.getByRole('button', { name: 'Place 5: Glowstick' })).toBeVisible()
   // The trip ends with dynamite, then the results show the depth.
   await page.getByRole('button', { name: 'End the trip' }).click()
   await page.getByRole('button', { name: 'Light it' }).click()
   await expect(page.locator('.cv-end')).toContainText('You', { timeout: 15000 })
+  // The results give the mouse back, so Leave can be clicked.
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement === null)).toBe(true)
   await leave(page)
   await play(page, 'buddy')
   await expect(page.locator('.gamebar')).toContainText('Solo · local')

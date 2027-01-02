@@ -4,6 +4,7 @@ import type { GameProps } from '../../packages/game-sdk'
 import { Stage, type World } from '../common/stage'
 import { Btn, Hud, useFeed } from '../common/ui'
 import { CrewSheet } from './crew'
+import { crewSize } from './crews'
 import {
   factions,
   powers,
@@ -87,14 +88,15 @@ function Enlist({
       : kitFor(r)
   }
   const [kit, set] = useState<Kit>(() => before(role)),
-    [crew, board] = useState(''),
+    [crew, board] = useState<string>(),
     [sent, send] = useState(false)
   const faction = roles[role].faction,
     others = (v?.crew ?? []).filter((c) => c.id !== p.me.id && c.ready),
     sideOf = (captain: string) => others.find((c) => c.id === captain)?.faction,
     crews = (v?.crews ?? []).filter((c) => sideOf(c.captain)),
-    mine = crews.filter((c) => sideOf(c.captain) === faction),
-    chosen = mine.find((c) => c.id === crew)
+    mine = crews.filter((c) => c.members.length < crewSize),
+    // Friends fly together unless somebody wants to go alone.
+    chosen = crew === undefined ? mine[0] : mine.find((c) => c.id === crew)
   const choose = (r: Role) => {
     if (r === role) return
     pick(r)

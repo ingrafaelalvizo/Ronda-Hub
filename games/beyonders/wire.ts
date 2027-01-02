@@ -124,7 +124,7 @@ export type CrewView = {
   captain: string
   ship?: string // the captain's ship
   members: string[] // player ids, captain first
-  open: boolean // anyone on the same side may join
+  open: boolean // anyone may join
   asks: string[] // ids waiting for the captain, only the captain sees them
 }
 export type ShipView = {
