@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { ShaderChunk } from 'three'
 import { Cave, type V } from './cave'
+import { looped } from './light'
 import { airAt, B, itemIds, limits, mineralIds, type Opts } from './data'
 import server from './server'
 import { Sim, type Caver } from './sim'
@@ -28,6 +30,15 @@ const act = (s: Sim, c: Caver, m: Partial<Move> = {}) => {
 }
 const put = (c: Caver, p: V) => Object.assign(c.b, { x: p[0], y: p[1], z: p[2], vx: 0, vy: 0, vz: 0, air: 0 })
 
+describe('loading', () => {
+  // A new three.js version may word this differently. Then a first visit takes half a minute again.
+  it('lets lamps without a shadow share one loop', () => {
+    const chunk = looped(ShaderChunk.lights_fragment_begin)
+    expect(chunk).not.toBe(ShaderChunk.lights_fragment_begin)
+    expect(chunk).not.toContain('getPointShadow')
+    expect(chunk).toContain('getShadow( spotShadowMap')
+  })
+})
 describe('standing, ice and the way back', () => {
   const free: Dyn = { broken: new Set(), moved: new Set(), ropes: new Set() }
   const still: Move = { mx: 0, my: 0, yaw: 0, pitch: 0, b: 0 }

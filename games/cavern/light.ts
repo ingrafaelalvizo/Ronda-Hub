@@ -1,6 +1,26 @@
 // Headlamps: how they spread, how they glare and how they fail.
 import * as T from 'three'
 
+// three.js writes the code for every lamp out in full, and each shader of the cave has twelve of them. Graphics
+// drivers needed half a minute for that on a first visit. Lamps without a shadow share one loop instead.
+const unrolled =
+  /#pragma unroll_loop_start\s*for \( int i = 0; i < NUM_POINT_LIGHTS; i \+\+ \) \{[\s\S]*?#pragma unroll_loop_end/
+export const looped = (chunk: string) =>
+  chunk.replace(
+    unrolled,
+    `for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
+		pointLight = pointLights[ i ];
+		getPointLightInfo( pointLight, geometryPosition, directLight );
+		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+	}`,
+  )
+// Only while this game is open. The others keep the original.
+export function shareLamps(signal: AbortSignal) {
+  const old = T.ShaderChunk.lights_fragment_begin
+  T.ShaderChunk.lights_fragment_begin = looped(old)
+  signal.addEventListener('abort', () => (T.ShaderChunk.lights_fragment_begin = old), { once: true })
+}
+
 const roll = (n: number, seed: number) => {
   const s = Math.sin(n * 127.1 + seed * 311.7) * 43758.5453
   return s - Math.floor(s)

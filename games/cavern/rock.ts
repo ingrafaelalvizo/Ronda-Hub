@@ -1,5 +1,6 @@
 // Rock, ice and water surfaces, plus the chunks that stream in around the caver.
 import * as T from 'three'
+import { looped } from './light'
 import { noise, type Cave, type Crater } from './cave'
 import { chunk, type Mesh } from './mesher'
 import type { Ask } from './mesh.worker'
@@ -87,7 +88,7 @@ export const stirs = { value: Array.from({ length: 6 }, () => new T.Vector4(0, -
 export const mirror = { value: new T.Color(0, 0, 0) }
 
 // Lamps that do not reach a spot cost nothing there. Most of them are off most of the time.
-const lean = T.ShaderChunk.lights_fragment_begin.replace(
+const lean = looped(T.ShaderChunk.lights_fragment_begin).replace(
   /RE_Direct\(/g,
   'if (directLight.visible) RE_Direct(',
 )
@@ -234,6 +235,7 @@ export function waterMaterial(kind: 'pool' | 'stream' | 'fall' = 'pool') {
     metalness: 0,
     transparent: true,
     side: T.DoubleSide,
+    forceSinglePass: true,
     depthWrite: false,
   })
   m.customProgramCacheKey = () => 'cavern-water-' + kind
@@ -272,10 +274,10 @@ export function waterMaterial(kind: 'pool' | 'stream' | 'fall' = 'pool') {
            float d = max(0., vDeep.x), far = clamp(1.25 - length(fwidth(vAt)) * 10., .15, 1.);
            ${
              pool
-               ? 'g *= 1. + vDeep.z * 2.; vec3 wn = normalize(vec3(g.x * far, 1., g.y * far)); normal = normalize((viewMatrix * vec4(wn, 0.)).xyz) * (gl_FrontFacing ? 1. : -1.); float foam = smoothstep(.05, .0, d) * .25 + vDeep.z * smoothstep(.45, .95, n2(q * 7. + clock * vec2(.9, -.6)) * .42 + n2(q * 19. - clock * 1.6) * .33 + n2(q * 47. + clock * 2.6) * .25 + vDeep.z * .28) * .8;'
+               ? 'g *= 1. + vDeep.z * 2.; vec3 wn = normalize(vec3(g.x * far, 1., g.y * far)); normal = normalize((viewMatrix * vec4(wn, 0.)).xyz); float foam = smoothstep(.05, .0, d) * .25 + vDeep.z * smoothstep(.45, .95, n2(q * 7. + clock * vec2(.9, -.6)) * .42 + n2(q * 19. - clock * 1.6) * .33 + n2(q * 47. + clock * 2.6) * .25 + vDeep.z * .28) * .8;'
                : fall
                  ? 'normal = normalize(normal + vec3(g.x * .05, 0., 0.)); float foam = smoothstep(.36, .72, a);'
-                 : 'vec3 wn = normalize(normalize(vFaceW) + (vSideW * g.x + vDownW * g.y) * far); normal = normalize((viewMatrix * vec4(wn, 0.)).xyz) * (gl_FrontFacing ? 1. : -1.); float foam = smoothstep(.6, .95, n2(vec2(q.x * 9., q.y * 1.7 - clock * 2.6)) * .5 + n2(vec2(q.x * 26., q.y * 6. - clock * 6.)) * .5 + vDeep.z * .42 - .1) * smoothstep(.12, .6, vDeep.z) * (.35 + .65 * n2(q * vec2(70., 40.) - vec2(0., clock * 28.)));'
+                 : 'vec3 wn = normalize(normalize(vFaceW) + (vSideW * g.x + vDownW * g.y) * far); normal = normalize((viewMatrix * vec4(wn, 0.)).xyz); float foam = smoothstep(.6, .95, n2(vec2(q.x * 9., q.y * 1.7 - clock * 2.6)) * .5 + n2(vec2(q.x * 26., q.y * 6. - clock * 6.)) * .5 + vDeep.z * .42 - .1) * smoothstep(.12, .6, vDeep.z) * (.35 + .65 * n2(q * vec2(70., 40.) - vec2(0., clock * 28.)));'
            }
            vec3 murk = mix(vec3(.2,.165,.1), vec3(.135,.13,.08), smoothstep(.15, 1.1, d)); murk = mix(murk, vec3(.03,.045,.03), smoothstep(.9, 3., d)); murk = mix(murk, mix(vec3(.1,.27,.3), vec3(.01,.07,.1), smoothstep(.2, 2.4, d)), vDeep.y);
            murk *= .78 + n2(vAt.xz * .9 + clock * .05) * .44;

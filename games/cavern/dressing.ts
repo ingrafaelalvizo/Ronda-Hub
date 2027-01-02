@@ -246,12 +246,20 @@ export class Dressing {
       transparent: true,
       opacity: 0.5,
       side: T.DoubleSide,
+      forceSinglePass: true,
       depthWrite: false,
       roughness: 0.6,
     })
   }
+  // What nobody meets in the first seconds. It stays hidden until its shaders are ready.
+  private get rare() {
+    return [this.web, this.rope, this.flow, this.sheet, this.lid, this.ice]
+  }
+  reveal(on: boolean) {
+    for (const m of this.rare) m.visible = on
+  }
   // One of everything, so no shader has to compile in the middle of a climb.
-  samples() {
+  samples(late: boolean) {
     const g = new T.BoxGeometry(1, 1, 1),
       paint = sculpture('prop/anchor', 2),
       size = g.getAttribute('position').count,
@@ -264,15 +272,15 @@ export class Dressing {
     for (const k of ['deep', 'side'])
       g.setAttribute(k, new T.BufferAttribute(new Float32Array(size * 3).fill(0.5), 3))
     g.setAttribute('color', new T.BufferAttribute(new Float32Array(size * 3).fill(0.5), 3))
+    if (late) return [many(rock('icicle', 2), this.ice, true), ...this.rare.map((m) => new T.Mesh(g, m))]
     return [
       many(g, this.rocks.stone, true),
       many(g, this.leaf, false),
       new T.Mesh(paint, this.material),
       many(paint, this.material, true),
       many(paint, this.material, false),
-      many(rock('icicle', 2), this.ice, true),
       new T.Mesh(g, this.decals.chalk),
-      ...[this.web, this.rope, this.water, this.flow, this.sheet, this.lid].map((m) => new T.Mesh(g, m)),
+      new T.Mesh(g, this.water),
     ]
   }
   update(y: number) {

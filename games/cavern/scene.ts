@@ -10,7 +10,7 @@ import { look, type Near, type Thing } from './focus'
 import { Climb, Hands } from './hands'
 import { handy, type Live } from './live'
 import { rock, suits } from './models'
-import { cookie, flicker, Glare } from './light'
+import { cookie, flicker, Glare, shareLamps } from './light'
 import { clock, mirror, rockMaterial, stirs, Terrain } from './rock'
 import { sculpture, surface } from './sculpted'
 import type { View } from './sim'
@@ -56,6 +56,7 @@ const canvas = () => {
 export function build(live: Live) {
   return (w: World): Frame => {
     const view = () => w.props.state as View
+    shareLamps(w.controller.signal)
     const cave = new Cave(view().seed)
     const ears = new Ears(w, cave)
     live.audio = w.audio
@@ -911,23 +912,35 @@ export function build(live: Live) {
         color: suits[k[8] % suits.length],
       }))
     }
-    const warm = new T.Group()
-    warm.add(
-      ...dressing.samples(),
-      new T.Mesh(blanket.geometry, blanket.material),
-      new T.Mesh(stone, rubble),
-      new T.Mesh(new T.CylinderGeometry(1, 1, 1, 6, 1, true), beam),
-    )
-    const model = new Figure(0, paintwork, beam)
-    warm.add(model.root)
-    warm.traverse((o) => {
-      o.frustumCulled = false
-      o.castShadow = o.receiveShadow = true
-    })
-    warm.scale.setScalar(1e-4)
-    warm.position.set(0, 0, -1)
+    // Shaders compile in two goes: what stands around the start, then the rest while you already walk.
+    const model = new Figure(0, paintwork, beam),
+      tiny = (...list: T.Object3D[]) => {
+        const g = new T.Group()
+        g.add(...list)
+        g.traverse((o) => {
+          o.frustumCulled = false
+          o.castShadow = o.receiveShadow = true
+        })
+        g.scale.setScalar(1e-4)
+        g.position.set(0, 0, -1)
+        return g
+      },
+      warm = tiny(
+        ...dressing.samples(false),
+        new T.Mesh(stone, terrain.material),
+        new T.Mesh(new T.CylinderGeometry(1, 1, 1, 6, 1, true), beam),
+        model.root,
+      ),
+      later = tiny(
+        ...dressing.samples(true),
+        new T.Mesh(blanket.geometry, blanket.material),
+        new T.Mesh(stone, rubble),
+      )
+    dressing.reveal(false)
     w.camera.add(warm)
     w.hold = true
+    let stage: 'start' | 'rest' | 'touch' | 'done' = 'start',
+      touched = 0
     if (import.meta.env?.DEV)
       Object.assign(window, { __lab: { w, terrain, dressing, beasts, lamp, others, hands } })
     let frames = 0
@@ -949,10 +962,21 @@ export function build(live: Live) {
 
     return (dt, t) => {
       const v = view()
-      if (++frames === 2) void w.pipe.prepare(w.scene, w.camera, w.scene).then(() => (w.hold = false))
+      if (++frames === 2) void w.pipe.prepare(w.scene, w.camera, w.scene, 45_000).then(() => (w.hold = false))
       if (!w.hold && warm.parent && (drawn += 1) > 12) {
         warm.removeFromParent()
         model.dispose()
+      }
+      if (stage === 'start' && live.ready && !warm.parent) {
+        stage = 'rest'
+        void w.pipe.prepare(later, w.camera, w.scene, 45_000).then(() => {
+          stage = 'touch'
+          dressing.reveal(true)
+          w.camera.add(later)
+        })
+      } else if (stage === 'touch' && (touched += 1) > 3) {
+        stage = 'done'
+        later.removeFromParent()
       }
       if (v !== last) {
         last = v
